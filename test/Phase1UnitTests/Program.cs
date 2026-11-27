@@ -1273,6 +1273,104 @@ internal static class Program
                     Require(modeCombo.Items.Count == 3 && ((ComboBoxItem)modeCombo.Items[2]).Content?.ToString() == "永久删除",
                         $"永久删除下拉项不应包含长按确认提示，实际为：{((ComboBoxItem)modeCombo.Items[2]).Content}");
 
+                    var verVm = (MigrationVerificationViewModel)verWindow.DataContext;
+                    var completedStamp = FindLogicalChildByAutomationId<FrameworkElement>(verWindow, "VerificationCompletedStamp")
+                        ?? throw new InvalidOperationException("找不到 VerificationCompletedStamp 圆形已完成印章");
+                    Require(!completedStamp.IsHitTestVisible, "已完成圆形印章不应拦截鼠标事件 (IsHitTestVisible=False)");
+                    Require(!verVm.IsVerificationCompleted, "未加载记录时已完成圆形印章状态应默认关闭");
+                    Require(System.Windows.Data.BindingOperations.GetBinding(completedStamp, UIElement.VisibilityProperty)?.Path?.Path == nameof(MigrationVerificationViewModel.IsVerificationCompleted),
+                        "已完成圆形印章应绑定 IsVerificationCompleted");
+
+                    var unverifiedStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { UserVerifiedAtUtc = null, BackupState = BackupState.RetainedUnverified }, null);
+                    Require(!unverifiedStamp.IsCompleted, "未确认验证时不应显示已完成印章");
+                    var retainedStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { BackupState = BackupState.UserVerified }, null);
+                    Require(!retainedStamp.IsCompleted, "仅验证但备份仍保留时不应显示已完成印章");
+                    var recycledStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { BackupState = BackupState.Recycled }, null);
+                    Require(recycledStamp.IsCompleted && recycledStamp.SubText == "已移入回收站",
+                        $"已验证且移入回收站应显示已完成印章，实际为：{recycledStamp}");
+                    var deletedStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { BackupState = BackupState.Deleted }, null);
+                    Require(deletedStamp.IsCompleted && deletedStamp.SubText == "已永久删除",
+                        $"已验证且永久删除应显示已完成印章，实际为：{deletedStamp}");
+                    var noBackupStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { BackupPath = null, BackupState = BackupState.UserVerified }, null);
+                    Require(noBackupStamp.IsCompleted && noBackupStamp.SubText == "已确认验证",
+                        $"无备份记录且已验证应显示已完成印章，实际为：{noBackupStamp}");
+                    var partialStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
+                        sampleRecord with { BackupState = BackupState.PartiallyDeleted }, null);
+                    Require(!partialStamp.IsCompleted, "部分删除状态不应显示已完成印章");
+
+                    var guideHint = FindLogicalChildByAutomationId<FrameworkElement>(verWindow, "CheckboxGuideHint")
+                        ?? throw new InvalidOperationException("找不到 CheckboxGuideHint 勾选引导标签");
+                    Require(!verVm.IsStep1Active && !verVm.NeedsCheckboxAttention, "未加载记录时步骤 1 勾选引导状态应默认关闭");
+                    Require(System.Windows.Data.BindingOperations.GetBinding(guideHint, UIElement.VisibilityProperty)?.Path?.Path == nameof(MigrationVerificationViewModel.IsStep1Active),
+                        "勾选引导标签应绑定 IsStep1Active");
+
+                    var completedTask = new QuickMigrateTask
+                    {
+                        SourcePath = sampleRecord.SourcePath,
+                        TargetPath = sampleRecord.TargetPath,
+                        BackupPath = sampleRecord.BackupPath,
+                        Transaction = sampleRecord with { BackupState = BackupState.Recycled }
+                    };
+                    Require(completedTask.IsVerificationAndBackupCompleted, "已验证且移入回收站的任务应标记 IsVerificationAndBackupCompleted=true");
+                    Require(completedTask.MainVerifyActionButtonText.Contains("已处理备份"),
+                        $"主页面已完成备份按钮应变为已处理备份提示，实际为：{completedTask.MainVerifyActionButtonText}");
+                    Require(completedTask.TransactionStatusText.Contains("已移入回收站"),
+                        $"主页面状态标题应同步更新为已移入回收站，实际为：{completedTask.TransactionStatusText}");
+
+                    var pendingTask = new QuickMigrateTask
+                    {
+                        SourcePath = sampleRecord.SourcePath,
+                        TargetPath = sampleRecord.TargetPath,
+                        BackupPath = sampleRecord.BackupPath,
+                        Transaction = sampleRecord with { UserVerifiedAtUtc = null, BackupState = BackupState.RetainedUnverified }
+                    };
+                    Require(!pendingTask.IsVerificationAndBackupCompleted, "未验证任务不应标记 IsVerificationAndBackupCompleted");
+                    Require(pendingTask.MainVerifyActionButtonText == "验证迁移并管理备份…",
+                        $"未验证迁移任务的按钮文案应为默认引导文案，实际为：{pendingTask.MainVerifyActionButtonText}");
+
+                    var sampleBatch = new MigrationCore.Models.Cleanup.QuarantineBatchRecord(
+                        SchemaVersion: 1,
+                        BatchId: "q-test-fail",
+                        DriveRoot: @"C:\",
+                        QuarantineDirectoryPath: @"C:\.MoveFolderQuarantine\q-test-fail",
+                        DisplayTitle: "用户与系统临时文件 (>24 小时)",
+                        SourceDisplaySummary: "1 个文件 · C:\\",
+                        RuleId: "windows-temp",
+                        IsFromAiSuspectedResidual: false,
+                        CreatedAtUtc: DateTimeOffset.UtcNow,
+                        TotalBytes: 1024,
+                        ItemCount: 1,
+                        Entries: []);
+                    var sampleInsp = new MigrationCore.Models.Cleanup.QuarantineBatchInspection(sampleBatch, false, 0, [], false);
+                    var normalQRow = new QuarantineBatchRowViewModel(sampleInsp);
+                    Require(!normalQRow.HasLastDeleteFailure, "默认隔离区行不应标记删除失败");
+
+                    var failedDeleteRes = new MigrationCore.Models.Cleanup.QuarantineDeleteResult(
+                        BatchId: sampleBatch.BatchId,
+                        FullyDeleted: false,
+                        PartiallyDeleted: false,
+                        FreedBytesEstimate: 0,
+                        DeletedEntryCount: 0,
+                        FailedEntryCount: 1,
+                        Message: "未能删除（1 项被进程占用）",
+                        Details: ["删除失败（已保留）：测试文件被占用"]);
+                    QuarantineBatchRowViewModel? clickedFailureRow = null;
+                    var failedQRow = new QuarantineBatchRowViewModel(
+                        sampleInsp,
+                        lastFailedDeleteResult: failedDeleteRes,
+                        viewFailureDetailsCallback: r => clickedFailureRow = r);
+                    Require(failedQRow.HasLastDeleteFailure, "带失败结果的隔离区行应显示失败标记");
+                    Require(failedQRow.LastDeleteFailureBadgeText == "删除失败 (1)",
+                        $"失败图标标签文案应为「删除失败 (1)」，实际为：{failedQRow.LastDeleteFailureBadgeText}");
+                    Require(failedQRow.RowBg == "#FFF5F5", $"删除失败行背景应轻微标红，实际为：{failedQRow.RowBg}");
+                    failedQRow.ViewLastDeleteFailureCommand.Execute(null);
+                    Require(ReferenceEquals(clickedFailureRow, failedQRow), "点击删除失败图标应触发重开失败明细弹窗回调");
+
                     var scanPage = new DiskScanPage();
                     var scanVm = (DiskScanViewModel)scanPage.DataContext;
 

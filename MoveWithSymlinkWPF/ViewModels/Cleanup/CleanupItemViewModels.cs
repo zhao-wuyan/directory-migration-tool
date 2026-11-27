@@ -622,6 +622,7 @@ public partial class CleanupDriveFilterChip : ObservableObject
 public sealed partial class QuarantineBatchRowViewModel : ObservableObject
 {
     private readonly Action? _selectionChangedCallback;
+    private readonly Action<QuarantineBatchRowViewModel>? _viewFailureDetailsCallback;
 
     public QuarantineBatchInspection Inspection { get; }
     public QuarantineBatchRecord Batch => Inspection.Batch;
@@ -629,6 +630,18 @@ public sealed partial class QuarantineBatchRowViewModel : ObservableObject
     public string DisplayTitle => Batch.DisplayTitle;
     public bool HasRestoreConflict => Inspection.HasRestoreConflict;
     public bool IsFromAi => Batch.IsFromAiSuspectedResidual;
+    public QuarantineDeleteResult? LastFailedDeleteResult { get; }
+    public bool HasLastDeleteFailure => LastFailedDeleteResult is not null;
+
+    public string LastDeleteFailureBadgeText => LastFailedDeleteResult is not { } result
+        ? string.Empty
+        : result.PartiallyDeleted
+            ? (result.FailedEntryCount > 0 ? $"部分失败 ({result.FailedEntryCount})" : "部分失败")
+            : (result.FailedEntryCount > 0 ? $"删除失败 ({result.FailedEntryCount})" : "删除失败");
+
+    public string LastDeleteFailureTooltip => LastFailedDeleteResult is not { } result
+        ? string.Empty
+        : $"上次永久删除未完成：{result.Message}\n点击打开失败明细与占用进程提示";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RowBg))]
@@ -641,15 +654,34 @@ public sealed partial class QuarantineBatchRowViewModel : ObservableObject
         : Batch.SourceDisplaySummary;
 
     public string SourceSummaryFg => HasRestoreConflict ? "#B45309" : "#64748B";
-    public string RowBg => HasRestoreConflict ? "#FFFBEB" : (IsChecked ? "#FEF2F2" : "#FFFFFF");
+    public string RowBg => HasLastDeleteFailure
+        ? (IsChecked ? "#FEE2E2" : "#FFF5F5")
+        : HasRestoreConflict
+            ? "#FFFBEB"
+            : (IsChecked ? "#FEF2F2" : "#FFFFFF");
     public string VolumeAndTimeText => $"{Batch.DriveRoot.TrimEnd('\\')} · {FormatRelativeTime(Batch.CreatedAtUtc)}";
     public string SizeText => FileStatsService.FormatBytes(Batch.TotalBytes);
     public string RestoreButtonText => HasRestoreConflict ? "对比后恢复" : "一键恢复";
 
-    public QuarantineBatchRowViewModel(QuarantineBatchInspection inspection, Action? selectionChangedCallback = null)
+    public QuarantineBatchRowViewModel(
+        QuarantineBatchInspection inspection,
+        Action? selectionChangedCallback = null,
+        QuarantineDeleteResult? lastFailedDeleteResult = null,
+        Action<QuarantineBatchRowViewModel>? viewFailureDetailsCallback = null)
     {
         Inspection = inspection;
         _selectionChangedCallback = selectionChangedCallback;
+        LastFailedDeleteResult = lastFailedDeleteResult;
+        _viewFailureDetailsCallback = viewFailureDetailsCallback;
+    }
+
+    [RelayCommand]
+    private void ViewLastDeleteFailure()
+    {
+        if (HasLastDeleteFailure)
+        {
+            _viewFailureDetailsCallback?.Invoke(this);
+        }
     }
 
     private static string FormatRelativeTime(DateTimeOffset utc)

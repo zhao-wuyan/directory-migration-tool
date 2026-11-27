@@ -454,95 +454,201 @@
                 </Border>
 
                 <!-- 3. 核心操作区：步骤 1 验证确认 + 步骤 2 备份处理 -->
-                <Border Style="{StaticResource CardBorder}" Padding="12,10">
+                <Border Style="{StaticResource CardBorder}" Padding="10,9">
                     <StackPanel>
                         <!-- 步骤 1：确认实际使用验证 -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                    <TextBlock Text="1. 确认实际使用验证" Style="{StaticResource SectionLabel}"/>
-                                    <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
-                                            ToolTip="确认成功后将记录时间，不能重复确认；确认本身不会删除备份。">
-                                        <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                </StackPanel>
-                                <CheckBox Content="我已使用所属软件或打开实际文件验证，确认迁移后可正常使用"
-                                          IsChecked="{Binding Acknowledged}" IsEnabled="{Binding CanAcknowledge}"
-                                          VerticalContentAlignment="Center" FontSize="12.5" Foreground="#1F2937"
-                                          AutomationProperties.AutomationId="VerificationAcknowledgement">
-                                    <CheckBox.Resources>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="TextWrapping" Value="Wrap"/>
-                                        </Style>
-                                    </CheckBox.Resources>
-                                </CheckBox>
-                            </StackPanel>
-
-                            <Button Grid.Column="1" Content="确认已验证" Command="{Binding ConfirmVerificationCommand}"
-                                    Style="{StaticResource CompactPrimaryButton}" Width="142" VerticalAlignment="Center"
-                                    ToolTip="记录实际使用验证时间，不删除备份"
-                                    AutomationProperties.AutomationId="ConfirmMigrationVerification"/>
-                        </Grid>
-
-                        <Border Height="1" Background="#F1F5F9" Margin="0,10"/>
-
-                        <!-- 步骤 2：备份处理 -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="2. 原始备份处理" Style="{StaticResource SectionLabel}"/>
-                                <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
-                                        ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可处理原始备份；永久删除需勾选核对原目录名并长按 1.5 秒，回收失败会保留备份，不会自动永久删除。">
-                                    <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                            </StackPanel>
-
-                            <ComboBox Grid.Column="1" SelectedIndex="{Binding BackupModeIndex}"
-                                      IsEnabled="{Binding CanOpenPaths}"
-                                      Height="30" MaxWidth="260" HorizontalAlignment="Left" MinWidth="210"
-                                      VerticalContentAlignment="Center" FontSize="12.5"
-                                      AutomationProperties.AutomationId="VerificationBackupMode">
-                                <ComboBoxItem Content="保留备份（推荐，不处理）"/>
-                                <ComboBoxItem Content="移入回收站"/>
-                                <ComboBoxItem Content="永久删除"/>
-                            </ComboBox>
-
-                            <Button Grid.Column="2" Content="{Binding ManageBackupButtonText}" Click="ManageBackup_Click"
-                                    IsEnabled="{Binding CanManageBackup}"
-                                    Style="{StaticResource CompactPrimaryButton}" Width="142" VerticalAlignment="Center" Margin="12,0,0,0"
-                                    ToolTip="验证通过后进入确认窗口；永久删除需勾选核对并长按 1.5 秒，未选择回收或永久删除时不可点击"
-                                    AutomationProperties.AutomationId="ManageVerifiedBackup"/>
-                        </Grid>
-
-                        <!-- 仅在有实际处理反馈/取消记录时展示一行摘要，并支持弹窗查看虚拟化完整明细 -->
-                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5"
-                                Padding="8,5" Margin="0,8,0,0"
-                                Visibility="{Binding HasDeletionFeedback, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,8">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsStep1Active}" Value="True">
+                                            <Setter Property="Background" Value="#F0F7FF"/>
+                                            <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{Binding DeletionFeedbackShortText}" FontSize="12" Foreground="#475569"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding DeletionFeedbackShortText}"/>
-                                <Button Grid.Column="1" Content="查看明细…" Click="ViewDeletionDetails_Click"
-                                        Style="{StaticResource CompactSecondaryButton}" Height="24" MinWidth="72"
-                                        FontSize="11.5" Padding="8,0" Margin="8,0,0,0"
-                                        Visibility="{Binding HasDeletionResultItems, Converter={StaticResource BoolToVisibilityConverter}}"/>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="1. 确认实际使用验证" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
+                                                ToolTip="确认成功后将记录时间，不能重复确认；确认本身不会删除备份。">
+                                            <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+
+                                        <!-- 步骤 1 动态引导标签 -->
+                                        <Border Background="#DBEAFE" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="4"
+                                                Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="CheckboxGuideHint"
+                                                Visibility="{Binding IsStep1Active, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="当前步骤 · 请先勾选下方确认框"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding NeedsConfirmButtonAttention}" Value="True">
+                                                                <Setter Property="Text" Value="当前步骤 · 请点击右侧「确认已验证」"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+
+                                        <!-- 步骤 1 已完成标签 -->
+                                        <Border Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="4"
+                                                Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding IsUserVerified, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock Text="✓ 已完成" FontSize="11" FontWeight="SemiBold" Foreground="#166534"/>
+                                        </Border>
+                                    </WrapPanel>
+
+                                    <!-- 勾选框 + 轻呼吸脉冲引导框（未勾选时柔和提示，勾选后立即停止） -->
+                                    <Grid HorizontalAlignment="Left">
+                                        <Border CornerRadius="6" BorderThickness="1.5" BorderBrush="#2563EB" Background="#DBEAFE"
+                                                IsHitTestVisible="False">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Opacity" Value="0"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NeedsCheckboxAttention}" Value="True">
+                                                            <DataTrigger.EnterActions>
+                                                                <BeginStoryboard x:Name="CheckboxPulseStoryboard">
+                                                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                                                         From="0.16" To="0.82" Duration="0:0:1.05">
+                                                                            <DoubleAnimation.EasingFunction>
+                                                                                <SineEase EasingMode="EaseInOut"/>
+                                                                            </DoubleAnimation.EasingFunction>
+                                                                        </DoubleAnimation>
+                                                                    </Storyboard>
+                                                                </BeginStoryboard>
+                                                            </DataTrigger.EnterActions>
+                                                            <DataTrigger.ExitActions>
+                                                                <StopStoryboard BeginStoryboardName="CheckboxPulseStoryboard"/>
+                                                            </DataTrigger.ExitActions>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                        </Border>
+                                        <CheckBox Content="我已使用所属软件或打开实际文件验证，确认迁移后可正常使用"
+                                                  IsChecked="{Binding Acknowledged}" IsEnabled="{Binding CanAcknowledge}"
+                                                  Padding="6,4" Margin="2"
+                                                  VerticalContentAlignment="Center" FontSize="12.5" Foreground="#1F2937"
+                                                  AutomationProperties.AutomationId="VerificationAcknowledgement">
+                                            <CheckBox.Resources>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                                </Style>
+                                            </CheckBox.Resources>
+                                        </CheckBox>
+                                    </Grid>
+                                </StackPanel>
+
+                                <Button Grid.Column="1" Content="确认已验证" Command="{Binding ConfirmVerificationCommand}"
+                                        Style="{StaticResource CompactPrimaryButton}" Width="142" VerticalAlignment="Center"
+                                        ToolTip="记录实际使用验证时间，不删除备份"
+                                        AutomationProperties.AutomationId="ConfirmMigrationVerification"/>
                             </Grid>
+                        </Border>
+
+                        <Border Height="1" Background="#F1F5F9" Margin="2,6"/>
+
+                        <!-- 步骤 2：备份处理 -->
+                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,8">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                    <Setter Property="Opacity" Value="1"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsStep2Active}" Value="True">
+                                            <Setter Property="Background" Value="#F0F7FF"/>
+                                            <Setter Property="BorderBrush" Value="#93C5FD"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsStep2Locked}" Value="True">
+                                            <Setter Property="Opacity" Value="0.60"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                    <TextBlock Text="2. 原始备份处理" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                                    <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
+                                            ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可处理原始备份；永久删除需勾选核对原目录名并长按 1.5 秒，回收失败会保留备份，不会自动永久删除。">
+                                        <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border Background="#F3F4F6" BorderBrush="#D1D5DB" BorderThickness="1" CornerRadius="4"
+                                            Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsStep2Locked, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="完成步骤 1 后可操作" FontSize="11" Foreground="#6B7280"/>
+                                    </Border>
+                                    <Border Background="#DBEAFE" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="4"
+                                            Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsStep2Active, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="当前步骤（可选）· 按需处理或保留备份" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                    </Border>
+                                    <Border Background="#DCFCE7" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="4"
+                                            Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Visibility="{Binding IsBackupProcessed, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="✓ 已处理" FontSize="11" FontWeight="SemiBold" Foreground="#166534"/>
+                                    </Border>
+                                </WrapPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <ComboBox Grid.Column="0" SelectedIndex="{Binding BackupModeIndex}"
+                                              IsEnabled="{Binding CanOpenPaths}"
+                                              Height="30" MaxWidth="260" HorizontalAlignment="Left" MinWidth="220"
+                                              VerticalContentAlignment="Center" FontSize="12.5"
+                                              AutomationProperties.AutomationId="VerificationBackupMode">
+                                        <ComboBoxItem Content="保留备份（推荐，不处理）"/>
+                                        <ComboBoxItem Content="移入回收站"/>
+                                        <ComboBoxItem Content="永久删除"/>
+                                    </ComboBox>
+
+                                    <Button Grid.Column="1" Content="{Binding ManageBackupButtonText}" Click="ManageBackup_Click"
+                                            IsEnabled="{Binding CanManageBackup}"
+                                            Style="{StaticResource CompactPrimaryButton}" Width="142" VerticalAlignment="Center" Margin="12,0,0,0"
+                                            ToolTip="验证通过后进入确认窗口；永久删除需勾选核对并长按 1.5 秒，未选择回收或永久删除时不可点击"
+                                            AutomationProperties.AutomationId="ManageVerifiedBackup"/>
+                                </Grid>
+
+                                <!-- 仅在有实际处理反馈/取消记录时展示一行摘要，并支持弹窗查看虚拟化完整明细 -->
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5"
+                                        Padding="8,5" Margin="0,8,0,0"
+                                        Visibility="{Binding HasDeletionFeedback, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding DeletionFeedbackShortText}" FontSize="12" Foreground="#475569"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding DeletionFeedbackShortText}"/>
+                                        <Button Grid.Column="1" Content="查看明细…" Click="ViewDeletionDetails_Click"
+                                                Style="{StaticResource CompactSecondaryButton}" Height="24" MinWidth="72"
+                                                FontSize="11.5" Padding="8,0" Margin="8,0,0,0"
+                                                Visibility="{Binding HasDeletionResultItems, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                 </Border>
@@ -585,6 +691,53 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!-- 已完成透明绿色圆形印章水印（纯视觉提示，不拦截鼠标与键盘交互） -->
+        <Grid Grid.Row="1"
+              Width="188" Height="188"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Panel.ZIndex="10"
+              Opacity="0.30"
+              IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5"
+              AutomationProperties.AutomationId="VerificationCompletedStamp"
+              Visibility="{Binding IsVerificationCompleted, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+            <Grid.RenderTransform>
+                <RotateTransform Angle="-18"/>
+            </Grid.RenderTransform>
+            <!-- 外圈粗绿环 + 极淡透明绿底 -->
+            <Ellipse Stroke="#059669" StrokeThickness="4.5" Fill="#1F10B981"/>
+            <!-- 内圈细绿环 -->
+            <Ellipse Margin="8" Stroke="#10B981" StrokeThickness="1.5"/>
+            <!-- 内圈装饰虚线环 -->
+            <Ellipse Margin="14" Stroke="#34D399" StrokeThickness="1" StrokeDashArray="3,3"/>
+            <!-- 中心印章勾号、主标题与处理结果副标题 -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                <Path Data="M 2,9 L 7,14 L 16,3"
+                      Width="20" Height="16"
+                      Stretch="Uniform"
+                      Stroke="#059669"
+                      StrokeThickness="2.8"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"
+                      HorizontalAlignment="Center"
+                      Margin="0,0,0,5"/>
+                <Border Width="134" Height="1.5" Background="#059669" Margin="0,0,0,5"/>
+                <TextBlock Text="已 完 成"
+                           FontSize="27"
+                           FontWeight="ExtraBold"
+                           Foreground="#047857"
+                           HorizontalAlignment="Center"/>
+                <Border Width="134" Height="1.5" Background="#059669" Margin="0,5,0,5"/>
+                <TextBlock Text="{Binding CompletedStampSubText}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           Foreground="#047857"
+                           HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+
         <!-- 底部栏 -->
         <Border Grid.Row="2" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,8,0,0">
             <Grid>
@@ -607,8 +760,50 @@
                 </StackPanel>
 
                 <Button Grid.Column="1" Content="完成 / 关闭" Click="Close_Click" VerticalAlignment="Center"
-                        IsEnabled="{Binding CanOpenPaths}" Style="{StaticResource CompactPrimaryButton}" MinWidth="96"
-                        AutomationProperties.AutomationId="CloseMigrationVerification"/>
+                        IsEnabled="{Binding CanOpenPaths}" MinWidth="96"
+                        AutomationProperties.AutomationId="CloseMigrationVerification">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource CompactPrimaryButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsClosePrimary}" Value="False">
+                                    <Setter Property="Background" Value="White"/>
+                                    <Setter Property="Foreground" Value="#374151"/>
+                                    <Setter Property="BorderBrush" Value="#D1D5DB"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="border"
+                                                        Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="6"
+                                                        Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                      TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="border" Property="Background" Value="#F3F4F6"/>
+                                                        <Setter TargetName="border" Property="BorderBrush" Value="#9CA3AF"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsPressed" Value="True">
+                                                        <Setter TargetName="border" Property="Background" Value="#E5E7EB"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsEnabled" Value="False">
+                                                        <Setter TargetName="border" Property="Background" Value="#F9FAFB"/>
+                                                        <Setter TargetName="border" Property="BorderBrush" Value="#E5E7EB"/>
+                                                        <Setter Property="Foreground" Value="#9CA3AF"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </Grid>
         </Border>
     </Grid>

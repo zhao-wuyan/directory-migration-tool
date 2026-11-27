@@ -60,6 +60,66 @@ public sealed class MigrationTransactionStore
         return await ReadAllUnlocked(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 判断事务是否为仅停留在 Prepared 阶段且尚未产生任何临时目录、备份或符号链接的“空准备残留”候选。
+    /// 仅此类事务在核实原目录完好且无并发操作时允许用户一键安全关闭。
+    /// </summary>
+    public static bool IsStalePreparedCandidate(MigrationTransactionRecord record) =>
+        record.Stage == MigrationStage.Prepared
+        && !record.BackupDeletionInProgress
+        && record.StagingPath is null
+        && record.StagingIdentity is null
+        && record.BackupPath is null
+        && record.BackupIdentity is null
+        && record.TargetIdentity is null
+        && record.LinkIdentity is null;
+
+    /// <summary>
+    /// 核实磁盘现场原目录完好且无 probe 残留后，将因上次进程崩溃遗留的空 Prepared 活动事务安全关闭为 Failed。
+    /// </summary>
+    public async Task<(bool Closed, string Message)> CloseStalePreparedAsync(Guid transactionId, CancellationToken ct = default)
+    {
+        if (OperationExecutionGate.Shared.IsBusy)
+            return (false, "当前有正在执行的迁移、清理或备份操作，请等待完成后再关闭残留事务。");
+
+        MigrationTransactionRecord? record = await LoadAsync(transactionId, ct).ConfigureAwait(false);
+        if (record is null)
+            return (false, "未找到对应的事务记录。");
+        if (!record.IsActive)
+            return (true, "该事务已处于非活动状态。");
+        if (!IsStalePreparedCandidate(record))
+            return (false, $"该事务处于 {record.Stage} 阶段或已包含临时/备份实体，禁止自动关闭，请前往「备份管理」核查。");
+
+        if (record.ProbePath is not null && _identity.ReadIfExists(record.ProbePath) is not null)
+            return (false, $"检测到试改名路径仍存在（{record.ProbePath}），禁止自动关闭，请先检查磁盘现场。");
+
+        try
+        {
+            if (record.Mode == MigrationMode.Restore)
+            {
+                if (record.TargetIdentity is null || _identity.ReadDirectory(record.TargetPath, false) != record.TargetIdentity)
+                    return (false, "原目标目录身份已变化，禁止自动关闭该残留事务。");
+            }
+            else
+            {
+                if (record.SourceIdentity is null || _identity.ReadDirectory(record.SourcePath, false) != record.SourceIdentity)
+                    return (false, "源目录身份已变化或不存在，禁止自动关闭该残留事务。");
+            }
+        }
+        catch (Exception ex)
+        {
+            return (false, $"无法核实目录现场身份，禁止自动关闭：{ex.Message}");
+        }
+
+        await SaveAsync(record with
+        {
+            Stage = MigrationStage.Failed,
+            LastError = "上次进程在准备阶段异常中断，已核实原目录完好且未产生临时数据，已由用户关闭残留活动事务。"
+        }, record.Revision, ct).ConfigureAwait(false);
+
+        return (true, "已安全关闭残留的空准备事务。");
+    }
+
     public async Task<MigrationTransactionRecord> SaveAsync(MigrationTransactionRecord record, long expectedRevision, CancellationToken ct = default)
     {
         Validate(record);

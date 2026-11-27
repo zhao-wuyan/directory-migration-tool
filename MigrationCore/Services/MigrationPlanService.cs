@@ -211,6 +211,7 @@ public sealed class MigrationPlanService
             }
 
             // 6. 与既有活动事务重叠检查
+            Guid? blockingStalePreparedTxId = null;
             if (blockingReason is null && existingTransactions is not null)
             {
                 foreach (MigrationTransactionRecord active in existingTransactions.Where(t => t.IsActive))
@@ -218,7 +219,15 @@ public sealed class MigrationPlanService
                     if (PathsOverlap(sourcePath, active.SourcePath) || PathsOverlap(sourcePath, active.TargetPath)
                         || PathsOverlap(targetPath, active.SourcePath) || PathsOverlap(targetPath, active.TargetPath))
                     {
-                        blockingReason = $"与活动事务 {active.TransactionId:D} 存在路径重叠。";
+                        if (MigrationTransactionStore.IsStalePreparedCandidate(active))
+                        {
+                            blockingStalePreparedTxId = active.TransactionId;
+                            blockingReason = $"检测到上次异常中断残留的空准备事务 {active.TransactionId:D}（尚未开始复制），可一键关闭以解除阻断。";
+                        }
+                        else
+                        {
+                            blockingReason = $"与活动事务 {active.TransactionId:D} 存在路径重叠。";
+                        }
                         break;
                     }
                 }
@@ -264,7 +273,8 @@ public sealed class MigrationPlanService
                 BlockingReason: blockingReason,
                 IsCompressedOrSparse: draft.IsCompressedOrSparse,
                 ExpectedFileCount: draft.ExpectedFileCount,
-                HasReparseDescendants: draft.HasReparseDescendants));
+                HasReparseDescendants: draft.HasReparseDescendants,
+                BlockingStalePreparedTransactionId: blockingStalePreparedTxId));
         }
 
         // 7. 跨项检查：双向父子重叠（源-源、源-目标、目标-目标）与多源撞同一目标碰撞

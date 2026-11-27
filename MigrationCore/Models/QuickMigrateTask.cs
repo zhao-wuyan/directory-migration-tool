@@ -137,6 +137,8 @@ public partial class QuickMigrateTask : ObservableObject
     [NotifyPropertyChangedFor(nameof(BackupShortBadgeText))]
     [NotifyPropertyChangedFor(nameof(HasBackupShortBadge))]
     [NotifyPropertyChangedFor(nameof(VerifyActionButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsVerificationAndBackupCompleted))]
+    [NotifyPropertyChangedFor(nameof(MainVerifyActionButtonText))]
     [NotifyPropertyChangedFor(nameof(DisplayMigratedAt))]
     [NotifyPropertyChangedFor(nameof(HasDisplayMigratedAt))]
     [NotifyPropertyChangedFor(nameof(DisplayMigratedTarget))]
@@ -152,7 +154,10 @@ public partial class QuickMigrateTask : ObservableObject
     public string TransactionStatusText => Transaction is null ? "无可信事务；不能认领或删除候选备份"
         : Transaction.BackupDeletionInProgress ? "备份处理未确认结束，禁止重试，请核对实际位置"
         : Transaction.Stage != MigrationStage.AwaitingUserVerification ? $"待恢复/未完成：{Transaction.Stage}"
-        : Transaction.UserVerifiedAtUtc is null ? "技术完成，待用户验证" : "用户已验证；处理备份仍需独立双确认";
+        : Transaction.UserVerifiedAtUtc is null ? "技术完成，待用户验证"
+        : IsBackupCleaned ? (BackupState == Models.BackupState.Recycled ? "用户已验证，备份已移入回收站" : "用户已验证，备份已永久删除")
+        : Transaction.BackupPath is null ? "用户已验证，无需处理备份"
+        : "用户已验证；处理备份仍需独立双确认";
     public string BackupStatusText => BackupState switch
     {
         Models.BackupState.RetainedUnverified => "原件备份保留，待用户验证",
@@ -184,6 +189,14 @@ public partial class QuickMigrateTask : ObservableObject
     public bool HasRetainedBackup => BackupState is Models.BackupState.RetainedUnverified or Models.BackupState.UserVerified
         or Models.BackupState.DeleteRequested or Models.BackupState.DeleteFailed;
     public bool IsBackupCleaned => BackupState is Models.BackupState.Recycled or Models.BackupState.Deleted;
+    public bool IsVerificationAndBackupCompleted => IsUserVerified && (IsBackupCleaned || !HasBackupPath);
+    public string MainVerifyActionButtonText => Transaction is null
+        ? "验证迁移并管理备份…"
+        : IsVerificationAndBackupCompleted
+            ? (IsBackupCleaned ? "✓ 已处理备份（查看记录）" : "✓ 已完成验证（查看记录）")
+            : Transaction.UserVerifiedAtUtc is null
+                ? (Transaction.Mode == MigrationMode.Restore ? "验证还原并管理备份…" : "验证迁移并管理备份…")
+                : (Transaction.Mode == MigrationMode.Restore ? "管理还原备份…" : "管理原始备份…");
     public bool ShowPendingVerificationEntry => Transaction is { Mode: MigrationMode.Restore, Stage: MigrationStage.AwaitingUserVerification }
         && (Transaction.UserVerifiedAtUtc is null || HasRetainedBackup || Transaction.BackupDeletionInProgress);
     public bool ShowPendingHistoryNotice => !ShowPendingVerificationEntry && Transaction is { Stage: MigrationStage.Cancelled or MigrationStage.Failed };
@@ -232,6 +245,8 @@ public partial class QuickMigrateTask : ObservableObject
     [NotifyPropertyChangedFor(nameof(BackupStatusText))]
     [NotifyPropertyChangedFor(nameof(BackupShortBadgeText))]
     [NotifyPropertyChangedFor(nameof(HasBackupShortBadge))]
+    [NotifyPropertyChangedFor(nameof(IsVerificationAndBackupCompleted))]
+    [NotifyPropertyChangedFor(nameof(MainVerifyActionButtonText))]
     [NotifyPropertyChangedFor(nameof(ShowMigratedWarningBanner))]
     private string? _backupPath;
 

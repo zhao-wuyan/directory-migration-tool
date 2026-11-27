@@ -368,7 +368,17 @@ public static class MigrationWorkflowHelper
                 if (backupPath != record.SourcePath + ".bak_" + record.TransactionId.ToString("D"))
                     throw new IOException("备份意图路径不属于本事务。");
                 identity.RequireMissing(backupPath);
-                Directory.Move(record.SourcePath, backupPath);
+                await DirectoryMoveHelper.MoveWithRetryAsync(
+                    record.SourcePath,
+                    backupPath,
+                    beforeAttempt: () =>
+                    {
+                        RequireParents(record, identity);
+                        identity.RequireSame(record.SourcePath, record.SourceIdentity);
+                        identity.RequireMissing(backupPath);
+                    },
+                    cancellationToken: ct,
+                    maxAttempts: 5).ConfigureAwait(false);
                 identity.RequireSame(backupPath, record.SourceIdentity);
                 record = await new MigrationTransactionStore().SaveAsync(record with
                 {
@@ -437,7 +447,17 @@ public static class MigrationWorkflowHelper
         identity.RequireSame(record.StagingPath!, record.StagingIdentity);
         identity.RequireMissing(record.SourcePath);
         await RequireUnchangedAsync(before, record.TargetPath, record.StagingPath!, ct).ConfigureAwait(false);
-        Directory.Move(record.StagingPath!, record.SourcePath);
+        await DirectoryMoveHelper.MoveWithRetryAsync(
+            record.StagingPath!,
+            record.SourcePath,
+            beforeAttempt: () =>
+            {
+                RequireParents(record, identity);
+                identity.RequireSame(record.StagingPath!, record.StagingIdentity);
+                identity.RequireMissing(record.SourcePath);
+            },
+            cancellationToken: ct,
+            maxAttempts: 8).ConfigureAwait(false);
         identity.RequireSame(record.SourcePath, record.StagingIdentity);
         record = await store.SaveAsync(record with { LinkIdentity = null }, record.Revision,
             CancellationToken.None).ConfigureAwait(false);
@@ -446,7 +466,17 @@ public static class MigrationWorkflowHelper
         RequireParents(record, identity);
         identity.RequireSame(record.TargetPath, record.TargetIdentity);
         identity.RequireMissing(backupPath);
-        Directory.Move(record.TargetPath, backupPath);
+        await DirectoryMoveHelper.MoveWithRetryAsync(
+            record.TargetPath,
+            backupPath,
+            beforeAttempt: () =>
+            {
+                RequireParents(record, identity);
+                identity.RequireSame(record.TargetPath, record.TargetIdentity);
+                identity.RequireMissing(backupPath);
+            },
+            cancellationToken: ct,
+            maxAttempts: 5).ConfigureAwait(false);
         identity.RequireSame(backupPath, record.TargetIdentity);
         return await store.SaveAsync(record with
         {
@@ -481,7 +511,17 @@ public static class MigrationWorkflowHelper
             }
             identity.RequireMissing(record.SourcePath);
             identity.RequireSame(record.BackupPath, record.BackupIdentity ?? record.SourceIdentity);
-            Directory.Move(record.BackupPath, record.SourcePath);
+            await DirectoryMoveHelper.MoveWithRetryAsync(
+                record.BackupPath,
+                record.SourcePath,
+                beforeAttempt: () =>
+                {
+                    RequireParents(record, identity);
+                    identity.RequireMissing(record.SourcePath);
+                    identity.RequireSame(record.BackupPath, record.BackupIdentity ?? record.SourceIdentity);
+                },
+                cancellationToken: ct,
+                maxAttempts: 5).ConfigureAwait(false);
             identity.RequireSame(record.SourcePath, record.SourceIdentity);
             await new MigrationTransactionStore().SaveAsync(record with
             {

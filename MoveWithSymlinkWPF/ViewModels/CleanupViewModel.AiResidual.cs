@@ -195,6 +195,14 @@ public partial class CleanupViewModel
             QuarantineBatches.Where(b => b.IsChecked).Select(b => b.BatchId),
             StringComparer.OrdinalIgnoreCase);
 
+        var activeBatchIds = new HashSet<string>(
+            inspections.Select(i => i.Batch.BatchId),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (string staleId in _lastFailedDeleteResults.Keys.Where(id => !activeBatchIds.Contains(id)).ToArray())
+        {
+            _lastFailedDeleteResults.Remove(staleId);
+        }
+
         _isBatchUpdatingQuarantineSelection = true;
         try
         {
@@ -204,7 +212,12 @@ public partial class CleanupViewModel
 
             foreach (QuarantineBatchInspection insp in inspections)
             {
-                var row = new QuarantineBatchRowViewModel(insp, RecalculateQuarantineSelectionSummary);
+                _lastFailedDeleteResults.TryGetValue(insp.Batch.BatchId, out QuarantineDeleteResult? lastFailure);
+                var row = new QuarantineBatchRowViewModel(
+                    insp,
+                    RecalculateQuarantineSelectionSummary,
+                    lastFailure,
+                    OpenLastDeleteFailureDetails);
                 if (preservedCheckedIds.Contains(row.BatchId))
                 {
                     row.IsChecked = true;

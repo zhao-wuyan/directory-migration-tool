@@ -198,9 +198,16 @@
                                 <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,7,0,0"
                                         Visibility="{Binding HasBlockingReason, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="重新检测进程"
-                                                Command="{Binding DataContext.FreezeAndPreflightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                Style="{StaticResource FluentLinkButtonStyle}" FontSize="11.5" FontWeight="SemiBold"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button Content="关闭残留事务"
+                                                    Command="{Binding CloseStaleTransactionCommand}"
+                                                    Visibility="{Binding HasStalePreparedTransaction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                    Style="{StaticResource FluentLinkButtonStyle}" FontSize="11.5" FontWeight="SemiBold" Foreground="#C42B1C" Margin="0,0,10,0"
+                                                    ToolTip="核实原目录完好且尚未复制后，安全关闭上次进程异常中断残留的空准备事务并自动重新预检"/>
+                                            <Button Content="重新检测进程"
+                                                    Command="{Binding DataContext.FreezeAndPreflightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    Style="{StaticResource FluentLinkButtonStyle}" FontSize="11.5" FontWeight="SemiBold"/>
+                                        </StackPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="{StaticResource IconTriangleAlert}" Width="13" Height="13" Stretch="Uniform" Stroke="#B45309" StrokeThickness="1.8" Margin="0,0,6,0"/>
                                             <TextBlock Text="{Binding BlockingReason}" FontSize="11.5" FontWeight="Medium" Foreground="#B45309" TextWrapping="Wrap"/>

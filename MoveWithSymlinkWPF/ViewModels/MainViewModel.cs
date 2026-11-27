@@ -398,6 +398,7 @@ public partial class MainViewModel : ObservableObject
     private void ShowDiskScan()
     {
         SetActiveMode(diskScan: true);
+        _ = RefreshGlobalStatusAsync();
     }
 
     [RelayCommand]
@@ -601,7 +602,7 @@ public partial class MainViewModel : ObservableObject
             var records = await new MigrationTransactionStore().ReadAllAsync().ConfigureAwait(false);
             int unverifiedCount = await Task.Run(() => UnverifiedExitConfirmation.SelectPendingUnverified(records).Length).ConfigureAwait(false);
             var recoveryCount = records.DistinctBy(r => r.TransactionId).Count(r => r.Stage == MigrationStage.RecoveryRequired);
-            await Application.Current.Dispatcher.InvokeAsync(() => ApplyGlobalStatusCounts(unverifiedCount, recoveryCount));
+            await Application.Current.Dispatcher.InvokeAsync(() => ApplyGlobalStatusCounts(unverifiedCount, recoveryCount, records));
         }
         catch
         {
@@ -614,10 +615,10 @@ public partial class MainViewModel : ObservableObject
         var distinct = records.DistinctBy(r => r.TransactionId).ToArray();
         int unverified = UnverifiedExitConfirmation.SelectPendingUnverified(distinct).Length;
         int recoveryCount = distinct.Count(r => r.Stage == MigrationStage.RecoveryRequired);
-        ApplyGlobalStatusCounts(unverified, recoveryCount);
+        ApplyGlobalStatusCounts(unverified, recoveryCount, distinct);
     }
 
-    private void ApplyGlobalStatusCounts(int unverified, int recoveryCount)
+    private void ApplyGlobalStatusCounts(int unverified, int recoveryCount, IEnumerable<MigrationTransactionRecord>? records = null)
     {
         UnverifiedBackupCount = unverified;
         RecoveryRequiredCount = recoveryCount;
@@ -627,6 +628,10 @@ public partial class MainViewModel : ObservableObject
         if (DiskScanPage is DiskScanPage dp && dp.DataContext is DiskScanViewModel dvm)
         {
             dvm.SyncUnverifiedBackupCount(unverified);
+            if (records is not null)
+            {
+                dvm.SyncMigratedPathStatesFromTransactions(records);
+            }
         }
     }
 

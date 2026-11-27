@@ -63,6 +63,32 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     };
     public bool IsUserVerified => Record is { Stage: MigrationStage.AwaitingUserVerification, BackupDeletionInProgress: false } && IsEffectivelyVerified;
     public bool IsVerificationError => Record is not null && (Record.BackupDeletionInProgress || Record.Stage != MigrationStage.AwaitingUserVerification || Record.LastError is not null);
+    public bool IsBackupProcessed => Record is { BackupState: BackupState.Recycled or BackupState.Deleted };
+    public bool IsVerificationCompleted => EvaluateCompletedStamp(Record, SupersedingRestore).IsCompleted;
+    public string CompletedStampSubText => EvaluateCompletedStamp(Record, SupersedingRestore).SubText;
+
+    public static (bool IsCompleted, string SubText) EvaluateCompletedStamp(
+        MigrationTransactionRecord? record,
+        MigrationTransactionRecord? supersedingRestore)
+    {
+        if (record is null) return (false, string.Empty);
+        bool isUserVerified = record is { Stage: MigrationStage.AwaitingUserVerification, BackupDeletionInProgress: false }
+            && BackupManagementService.IsEffectiveUserVerified(record, supersedingRestore);
+        bool hasError = record.BackupDeletionInProgress
+            || record.Stage != MigrationStage.AwaitingUserVerification
+            || record.LastError is not null;
+        bool isBackupProcessed = record.BackupState is BackupState.Recycled or BackupState.Deleted;
+        bool isCompleted = isUserVerified && !hasError && (isBackupProcessed || record.BackupPath is null);
+        if (!isCompleted) return (false, string.Empty);
+
+        string subText = record.BackupState switch
+        {
+            BackupState.Recycled => "已移入回收站",
+            BackupState.Deleted => "已永久删除",
+            _ => "已确认验证"
+        };
+        return (true, subText);
+    }
     public string VerificationStatusBadge => Record is null ? "加载中"
         : Record.BackupDeletionInProgress ? "备份处理中"
         : Record.Stage != MigrationStage.AwaitingUserVerification ? $"待恢复：{Record.Stage}"
@@ -128,22 +154,50 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         : IsSupersededByRestore
             ? "已被后续还原替代的历史源盘备份：确认当前已还原目录可正常使用后可直接清理释放空间"
             : "原始备份路径：迁移前的原目录备份（查看它不代表迁移已验证）";
+    public bool IsStep1Active => CanAcknowledge;
+    public bool NeedsCheckboxAttention => CanAcknowledge && !Acknowledged;
+    public bool NeedsConfirmButtonAttention => CanAcknowledge && Acknowledged;
+    public bool IsStep2Locked => !IsUserVerified && !IsVerificationError && Record is { BackupPath: not null };
+    public bool IsStep2Active => !IsBusy && IsUserVerified && !IsVerificationError && !IsVerificationCompleted
+        && Record is { BackupPath: not null, BackupIdentity: not null }
+        && ((Record.BackupManifestDigest is not null
+                && (Record.BackupState is BackupState.UserVerified or BackupState.DeleteRequested or BackupState.DeleteFailed
+                    || (IsSupersededByRestore && Record.BackupState == BackupState.RetainedUnverified)))
+            || (IsPartiallyDeleted && _hasLiveBackup));
+    public bool IsClosePrimary => IsVerificationCompleted || IsVerificationError || Record is null
+        || (IsUserVerified && (!IsStep2Active || BackupModeIndex == 0));
+
     public bool CanOpenPaths => !IsBusy && Record is not null;
     public bool CanOpenTargetPath => CanOpenPaths && (!(IsRestoreTargetBackup || IsSupersededByRestore) || Directory.Exists(TargetPath));
     public bool CanOpenBackupPath => CanOpenPaths && Record is { BackupPath: not null }
         && Record.BackupState is not (BackupState.Deleted or BackupState.Recycled or BackupState.Missing);
+    partial void OnAcknowledgedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(NeedsCheckboxAttention));
+        OnPropertyChanged(nameof(NeedsConfirmButtonAttention));
+    }
     partial void OnIsBusyChanged(bool value)
     {
         if (!value) BusyStatusText = "";
         OnPropertyChanged(nameof(HasBusyStatus));
         NotifyAvailability();
     }
-    partial void OnBackupModeIndexChanged(int value) => OnPropertyChanged(nameof(CanManageBackup));
+    partial void OnBackupModeIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(CanManageBackup));
+        OnPropertyChanged(nameof(IsClosePrimary));
+    }
 
     private void NotifyAvailability()
     {
         OnPropertyChanged(nameof(CanAcknowledge));
         OnPropertyChanged(nameof(CanManageBackup));
+        OnPropertyChanged(nameof(IsStep1Active));
+        OnPropertyChanged(nameof(NeedsCheckboxAttention));
+        OnPropertyChanged(nameof(NeedsConfirmButtonAttention));
+        OnPropertyChanged(nameof(IsStep2Locked));
+        OnPropertyChanged(nameof(IsStep2Active));
+        OnPropertyChanged(nameof(IsClosePrimary));
         OnPropertyChanged(nameof(CanOpenPaths));
         OnPropertyChanged(nameof(CanOpenTargetPath));
         OnPropertyChanged(nameof(CanOpenBackupPath));
@@ -173,6 +227,7 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
             nameof(Name), nameof(SourcePath), nameof(TargetPath), nameof(BackupPath), nameof(TransactionIdText),
             nameof(OperationBadgeText), nameof(IsSupersededByRestore), nameof(IsPartiallyDeleted), nameof(ManageBackupButtonText),
             nameof(IsUserVerified), nameof(IsVerificationError),
+            nameof(IsBackupProcessed), nameof(IsVerificationCompleted), nameof(CompletedStampSubText),
             nameof(IsRestoreMode), nameof(IsRestoreTargetBackup), nameof(ActiveDataMetricCaption),
             nameof(ActiveDataDetailTitle), nameof(TargetPathLabel), nameof(TargetPathTooltip),
             nameof(BackupPathLabel), nameof(BackupPathTooltip),

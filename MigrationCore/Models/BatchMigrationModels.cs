@@ -65,7 +65,8 @@ public sealed record MigrationPlanItem(
     MigrationResult? ExecutionResult = null,
     bool IsCompressedOrSparse = false,
     int? ExpectedFileCount = null,
-    bool HasReparseDescendants = false);
+    bool HasReparseDescendants = false,
+    Guid? BlockingStalePreparedTransactionId = null);
 
 /// <summary>
 /// 冻结后的批量迁移计划（携带递增 PlanRevision 与确定性 SHA-256 PlanDigest；任一变更即作废先前预检）。

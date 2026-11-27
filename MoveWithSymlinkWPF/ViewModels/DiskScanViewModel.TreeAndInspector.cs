@@ -475,7 +475,10 @@ public partial class DiskScanViewModel
             HintToolTip = hintToolTip,
             Flags = node.Flags,
             IsInPlan = PlanItems.Any(p => p.SourcePath.Equals(fullPath, StringComparison.OrdinalIgnoreCase)),
-            HasDescendantInPlan = HasDescendantPathInPlan(fullPath, PlanItems.Select(p => p.SourcePath))
+            HasDescendantInPlan = HasDescendantPathInPlan(fullPath, PlanItems.Select(p => p.SourcePath)),
+            MigratedState = _migratedPathStates.TryGetValue(fullPath, out TreeRowMigratedState migratedState)
+                ? migratedState
+                : TreeRowMigratedState.None
         };
     }
 
@@ -719,6 +722,12 @@ public partial class DiskScanViewModel
             && PlanItems.Any(p => p.SourcePath.Equals(SelectedRow.FullPath, StringComparison.OrdinalIgnoreCase));
 
         if (SelectedRow is null || !SelectedRow.IsDirectory || SelectedDecision is null)
+        {
+            CanAddSelectedToPlan = false;
+            return;
+        }
+
+        if (SelectedRow.IsMigratedInSession && !IsSelectedAlreadyInPlan)
         {
             CanAddSelectedToPlan = false;
             return;

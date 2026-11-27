@@ -178,16 +178,28 @@ namespace MoveWithSymlinkWPF.Behaviors
             if (sender is ListBox lb) Detach(lb);
         }
 
+        private static readonly DependencyProperty ScrollPendingProperty = DependencyProperty.RegisterAttached(
+            "ScrollPending",
+            typeof(bool),
+            typeof(ListBoxAutoScroll),
+            new PropertyMetadata(false));
+
         private static void Attach(ListBox listBox)
         {
             Detach(listBox);
             if (listBox.Items is not INotifyCollectionChanged collection) return;
             NotifyCollectionChangedEventHandler handler = (_, args) =>
             {
-                if (args.Action == NotifyCollectionChangedAction.Add && listBox.Items.Count > 0)
+                if (args.Action != NotifyCollectionChangedAction.Add) return;
+                if ((bool)listBox.GetValue(ScrollPendingProperty)) return;
+                listBox.SetValue(ScrollPendingProperty, true);
+                // 延迟到 CollectionChanged 多播与当前批次写入全部完成后再滚动，避免 ItemContainerGenerator.Verify() 计数不一致崩溃
+                listBox.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
                 {
+                    listBox.SetValue(ScrollPendingProperty, false);
+                    if (!listBox.IsLoaded || !listBox.IsVisible || listBox.Items.Count == 0) return;
                     listBox.ScrollIntoView(listBox.Items[^1]);
-                }
+                }));
             };
             collection.CollectionChanged += handler;
             listBox.SetValue(HandlerProperty, handler);
@@ -203,6 +215,7 @@ namespace MoveWithSymlinkWPF.Behaviors
             }
             listBox.ClearValue(HandlerProperty);
             listBox.ClearValue(SubscribedCollectionProperty);
+            listBox.ClearValue(ScrollPendingProperty);
         }
     }
 }

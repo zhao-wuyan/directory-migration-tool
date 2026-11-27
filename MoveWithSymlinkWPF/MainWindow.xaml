@@ -1160,11 +1160,34 @@
                     <TextBlock Text="{Binding ResultMessage}" TextWrapping="Wrap" FontSize="13.5"
                       LineHeight="20" />
                   </Border>
-                  <Border BorderBrush="#E5E7EB" BorderThickness="1" Padding="12,10" CornerRadius="6">
+                  <Border BorderThickness="1" Padding="12,10" CornerRadius="6">
+                    <Border.Style>
+                      <Style TargetType="Border">
+                        <Setter Property="Background" Value="White" />
+                        <Setter Property="BorderBrush" Value="#E5E7EB" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True">
+                            <Setter Property="Background" Value="#F0FDF4" />
+                            <Setter Property="BorderBrush" Value="#86EFAC" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Border.Style>
                     <StackPanel>
                       <TextBlock Text="{Binding BackupTask.TransactionStatusText}"
-                        TextWrapping="Wrap" FontWeight="SemiBold" Foreground="#111827"
-                        AutomationProperties.AutomationId="MainTransactionStatus" />
+                        TextWrapping="Wrap" FontWeight="SemiBold"
+                        AutomationProperties.AutomationId="MainTransactionStatus">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#111827" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True">
+                                <Setter Property="Foreground" Value="#166534" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                       <TextBlock Text="{Binding BackupTask.VerificationText}" TextWrapping="Wrap"
                         Foreground="#4B5563" Margin="0,4,0,0"
                         AutomationProperties.AutomationId="MainVerification" />
@@ -1176,8 +1199,78 @@
                         Margin="0,6,0,0" AutomationProperties.AutomationId="MainBackupPath" />
                       <WrapPanel Margin="0,8,0,0"
                         IsEnabled="{Binding IsOperationBusy, Converter={StaticResource InverseBoolConverter}}">
-                        <Button Content="验证迁移并管理备份…" Command="{Binding VerifyDataCommand}"
-                          AutomationProperties.AutomationId="MainVerifyData" />
+                        <Button
+                          Content="{Binding BackupTask.MainVerifyActionButtonText, FallbackValue='验证迁移并管理备份…'}"
+                          Command="{Binding VerifyDataCommand}"
+                          AutomationProperties.AutomationId="MainVerifyData">
+                          <Button.Style>
+                            <Style TargetType="Button">
+                              <Setter Property="FontSize" Value="13" />
+                              <Setter Property="FontWeight" Value="SemiBold" />
+                              <Setter Property="Foreground" Value="White" />
+                              <Setter Property="Background" Value="#0078D4" />
+                              <Setter Property="BorderBrush" Value="#0078D4" />
+                              <Setter Property="BorderThickness" Value="1" />
+                              <Setter Property="Padding" Value="16,0" />
+                              <Setter Property="Height" Value="36" />
+                              <Setter Property="MinWidth" Value="140" />
+                              <Setter Property="Cursor" Value="Hand" />
+                              <Setter Property="Template">
+                                <Setter.Value>
+                                  <ControlTemplate TargetType="Button">
+                                    <Border x:Name="border"
+                                      Background="{TemplateBinding Background}"
+                                      BorderBrush="{TemplateBinding BorderBrush}"
+                                      BorderThickness="{TemplateBinding BorderThickness}"
+                                      CornerRadius="7"
+                                      Padding="{TemplateBinding Padding}">
+                                      <ContentPresenter HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        TextElement.Foreground="{TemplateBinding Foreground}" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                      <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="border" Property="Background" Value="#005A9E" />
+                                        <Setter TargetName="border" Property="BorderBrush" Value="#005A9E" />
+                                      </Trigger>
+                                      <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="border" Property="Background" Value="#004578" />
+                                      </Trigger>
+                                      <DataTrigger Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True">
+                                        <Setter TargetName="border" Property="Background" Value="#DCFCE7" />
+                                        <Setter TargetName="border" Property="BorderBrush" Value="#4ADE80" />
+                                        <Setter Property="Foreground" Value="#166534" />
+                                      </DataTrigger>
+                                      <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                          <Condition Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True" />
+                                          <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="border" Property="Background" Value="#BBF7D0" />
+                                        <Setter TargetName="border" Property="BorderBrush" Value="#22C55E" />
+                                        <Setter Property="Foreground" Value="#14532D" />
+                                      </MultiDataTrigger>
+                                      <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                          <Condition Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True" />
+                                          <Condition Binding="{Binding IsPressed, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="border" Property="Background" Value="#86EFAC" />
+                                        <Setter TargetName="border" Property="BorderBrush" Value="#16A34A" />
+                                        <Setter Property="Foreground" Value="#14532D" />
+                                      </MultiDataTrigger>
+                                      <Trigger Property="IsEnabled" Value="False">
+                                        <Setter TargetName="border" Property="Background" Value="#E5E7EB" />
+                                        <Setter TargetName="border" Property="BorderBrush" Value="#E5E7EB" />
+                                        <Setter Property="Foreground" Value="#9CA3AF" />
+                                      </Trigger>
+                                    </ControlTemplate.Triggers>
+                                  </ControlTemplate>
+                                </Setter.Value>
+                              </Setter>
+                            </Style>
+                          </Button.Style>
+                        </Button>
                       </WrapPanel>
                       <Expander Header="逐项处理结果" Margin="0,8,0,0">
                         <ScrollViewer MaxHeight="150">
@@ -1204,9 +1297,23 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Grid.Column="0" Text="建议先点击上方「验证迁移并管理备份…」确认结果后再完成或关闭。"
-                FontSize="12" Foreground="#6B7280" VerticalAlignment="Center"
-                TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+              <TextBlock Grid.Column="0"
+                FontSize="12" VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis" Margin="0,0,12,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Text" Value="建议先点击上方「验证迁移并管理备份…」确认结果后再完成或关闭。" />
+                    <Setter Property="Foreground" Value="#6B7280" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding BackupTask.IsVerificationAndBackupCompleted}" Value="True">
+                        <Setter Property="Text" Value="✓ 已完成实际使用验证与备份处理，可点击右侧「完成」返回或关闭应用。" />
+                        <Setter Property="Foreground" Value="#15803D" />
+                        <Setter Property="FontWeight" Value="Medium" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
               <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="完成" Command="{Binding BackToStep1Command}"
                   AutomationProperties.AutomationId="CompleteMigrationResult"

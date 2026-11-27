@@ -220,6 +220,12 @@ public partial class CleanupViewModel
         HasExecutionReceipt = true;
     }
 
+    private void OpenLastDeleteFailureDetails(QuarantineBatchRowViewModel row)
+    {
+        if (row.LastFailedDeleteResult is not { } result) return;
+        QuarantineOperationResultWindow.ShowSingleDelete(result, row.DisplayTitle, row.Batch.QuarantineDirectoryPath);
+    }
+
     [RelayCommand]
     private async Task RestoreQuarantineBatchAsync(QuarantineBatchRowViewModel? row)
     {
@@ -260,6 +266,10 @@ public partial class CleanupViewModel
             IReadOnlyList<QuarantineBatchInspection> updatedInspections = await _quarantineStore.ListAllInspectionsAsync(checkRestoreConflicts: true);
             DispatchToUi(() =>
             {
+                if (res.BatchRemovedAfterFullRestore || res.Succeeded)
+                {
+                    _lastFailedDeleteResults.Remove(row.BatchId);
+                }
                 ApplyQuarantineInspections(updatedInspections, isFullConflictInspection: true);
                 _overviewDirty = true;
                 SharedWorkspaceStateCache.Shared.Invalidate();
@@ -312,6 +322,14 @@ public partial class CleanupViewModel
 
             DispatchToUi(() =>
             {
+                if (res.FullyDeleted)
+                {
+                    _lastFailedDeleteResults.Remove(row.BatchId);
+                }
+                else
+                {
+                    _lastFailedDeleteResults[row.BatchId] = res;
+                }
                 ApplyQuarantineInspections(updatedInspections, isFullConflictInspection: true);
                 _overviewDirty = true;
                 SharedWorkspaceStateCache.Shared.Invalidate();
@@ -448,6 +466,7 @@ public partial class CleanupViewModel
         long totalFreedBytes = 0;
         bool cancelled = false;
         var details = new List<string>();
+        var batchFailureUpdates = new Dictionary<string, QuarantineDeleteResult?>(StringComparer.OrdinalIgnoreCase);
 
         try
         {
@@ -484,10 +503,12 @@ public partial class CleanupViewModel
                     if (res.FullyDeleted)
                     {
                         fullyDeletedBatches++;
+                        batchFailureUpdates[batch.BatchId] = null;
                     }
                     else
                     {
                         partialOrFailedBatches++;
+                        batchFailureUpdates[batch.BatchId] = res;
                         details.Add($"• {batch.DisplayTitle}：{res.Message}");
                         foreach (string d in res.Details)
                         {
@@ -504,6 +525,15 @@ public partial class CleanupViewModel
                 catch (Exception ex)
                 {
                     partialOrFailedBatches++;
+                    batchFailureUpdates[batch.BatchId] = new QuarantineDeleteResult(
+                        BatchId: batch.BatchId,
+                        FullyDeleted: false,
+                        PartiallyDeleted: false,
+                        FreedBytesEstimate: 0,
+                        DeletedEntryCount: 0,
+                        FailedEntryCount: 1,
+                        Message: $"永久删除异常：{ex.Message}",
+                        Details: [$"删除失败（已保留）：{batch.DisplayTitle}；{ex.Message}"]);
                     details.Add($"• {batch.DisplayTitle} 删除异常：{ex.Message}");
                 }
 
@@ -525,6 +555,17 @@ public partial class CleanupViewModel
             await DispatchToUiAsync(() =>
             {
                 ExecutionProgressPercent = 100;
+                foreach (var (batchId, failedResult) in batchFailureUpdates)
+                {
+                    if (failedResult is null)
+                    {
+                        _lastFailedDeleteResults.Remove(batchId);
+                    }
+                    else
+                    {
+                        _lastFailedDeleteResults[batchId] = failedResult;
+                    }
+                }
                 ApplyQuarantineInspections(updatedInspections, isFullConflictInspection: true);
                 _overviewDirty = true;
                 _ = OnEnteredCleanupPageAsync(force: true);

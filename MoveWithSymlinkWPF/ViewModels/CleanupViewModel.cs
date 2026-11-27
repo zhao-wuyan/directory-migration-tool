@@ -42,6 +42,7 @@ public partial class CleanupViewModel : ObservableObject
     private static readonly TimeSpan QuarantineInspectTtl = TimeSpan.FromSeconds(15);
 
     private readonly HashSet<string> _expandedGroupIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, QuarantineDeleteResult> _lastFailedDeleteResults = new(StringComparer.OrdinalIgnoreCase);
     private bool _isBatchUpdatingSelection;
     private bool _isBatchUpdatingQuarantineSelection;
 

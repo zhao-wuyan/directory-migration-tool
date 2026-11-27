@@ -32,6 +32,7 @@ public partial class DiskScanViewModel : ObservableObject
 
     private ScanSnapshot? _snapshot;
     private FrozenMigrationPlan? _frozenPlan;
+    private readonly Dictionary<string, TreeRowMigratedState> _migratedPathStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _diskScanSync = new();
     private Task<ScanSnapshot>? _activeDiskScanTask;
     private string? _activeDiskScanDriveRoot;
@@ -263,6 +264,16 @@ public partial class DiskScanViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isBatchFinished;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResumeRemainingBatchButtonText))]
+    private bool _canResumeRemainingBatch;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResumeRemainingBatchButtonText))]
+    private int _remainingBatchCount;
+
+    public string ResumeRemainingBatchButtonText => $"继续剩余队列（{RemainingBatchCount}）";
 
     [ObservableProperty]
     private string _executionHeaderTitle = "正在执行批量安全迁移";

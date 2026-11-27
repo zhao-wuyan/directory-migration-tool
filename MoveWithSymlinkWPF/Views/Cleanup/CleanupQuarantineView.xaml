@@ -147,7 +147,7 @@
                                                               VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
-                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding DisplayTitle}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
                                                             <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="7,1.5" Margin="6,0,0,0"
                                                                     Visibility="{Binding IsFromAi, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -161,7 +161,54 @@
                                                                     <TextBlock Text="路径冲突" FontSize="11" FontWeight="Medium" Foreground="#B45309"/>
                                                                 </StackPanel>
                                                             </Border>
-                                                        </StackPanel>
+                                                            <Button Command="{Binding ViewLastDeleteFailureCommand}"
+                                                                    Visibility="{Binding HasLastDeleteFailure, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                    ToolTip="{Binding LastDeleteFailureTooltip}"
+                                                                    Cursor="Hand"
+                                                                    Margin="6,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    AutomationProperties.AutomationId="QuarantineDeleteFailureBadge">
+                                                                <Button.Style>
+                                                                    <Style TargetType="Button">
+                                                                        <Setter Property="Background" Value="#FEF2F2"/>
+                                                                        <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                                        <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                        <Setter Property="Padding" Value="7,1.5"/>
+                                                                        <Setter Property="MinWidth" Value="0"/>
+                                                                        <Setter Property="Height" Value="Auto"/>
+                                                                        <Setter Property="Template">
+                                                                            <Setter.Value>
+                                                                                <ControlTemplate TargetType="Button">
+                                                                                    <Border x:Name="border"
+                                                                                            Background="{TemplateBinding Background}"
+                                                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                                                            CornerRadius="10"
+                                                                                            Padding="{TemplateBinding Padding}">
+                                                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                                    </Border>
+                                                                                    <ControlTemplate.Triggers>
+                                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                                            <Setter TargetName="border" Property="Background" Value="#FEE2E2"/>
+                                                                                            <Setter TargetName="border" Property="BorderBrush" Value="#EF4444"/>
+                                                                                        </Trigger>
+                                                                                        <Trigger Property="IsPressed" Value="True">
+                                                                                            <Setter TargetName="border" Property="Background" Value="#FECACA"/>
+                                                                                        </Trigger>
+                                                                                    </ControlTemplate.Triggers>
+                                                                                </ControlTemplate>
+                                                                            </Setter.Value>
+                                                                        </Setter>
+                                                                    </Style>
+                                                                </Button.Style>
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <Path Data="{StaticResource IconTriangleAlert}" Width="11" Height="11" Stretch="Uniform"
+                                                                          Stroke="#DC2626" StrokeThickness="2" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                                    <TextBlock Text="{Binding LastDeleteFailureBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#B91C1C" VerticalAlignment="Center"/>
+                                                                </StackPanel>
+                                                            </Button>
+                                                        </WrapPanel>
                                                         <TextBlock Text="{Binding SourceSummaryText}" FontSize="11" Foreground="{Binding SourceSummaryFg}"
                                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceSummaryText}" Margin="0,2,0,0"/>
                                                     </StackPanel>

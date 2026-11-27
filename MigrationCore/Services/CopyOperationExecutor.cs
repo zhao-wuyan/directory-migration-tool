@@ -212,7 +212,17 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
                 CheckFinalTarget();
                 if (record.ReservedEmptyTargetIdentity is not null) Directory.Delete(record.TargetPath, recursive: false);
                 identity.RequireMissing(record.TargetPath);
-                Directory.Move(staging, record.TargetPath);
+                await DirectoryMoveHelper.MoveWithRetryAsync(
+                    staging,
+                    record.TargetPath,
+                    beforeAttempt: () =>
+                    {
+                        identity.RequireSame(parent, parentIdentity);
+                        identity.RequireSame(staging, stageIdentity);
+                        identity.RequireMissing(record.TargetPath);
+                    },
+                    onRetryLog: msg => logProgress?.Report($"[{actionName}] {msg}"),
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
                 promoted = true;
                 actual = record.TargetPath;
                 identity.RequireSame(record.TargetPath, stageIdentity);

@@ -144,36 +144,27 @@ public partial class DiskScanViewModel
             return;
         }
 
-        var drafts = PlanItems.Select(p => new MigrationPlanDraftItem(
-            SourcePath: p.SourcePath,
-            TargetPath: string.IsNullOrWhiteSpace(p.TargetPath) ? null : p.TargetPath,
-            LogicalBytes: p.LogicalBytes,
-            AllocatedBytes: p.AllocatedBytes,
-            IsCompressedOrSparse: p.IsCompressedOrSparse,
-            HasSubtreeHardLinks: p.HasSubtreeHardLinks,
-            HasIncompleteScanData: p.HasIncompleteScanData,
-            L3RiskAcknowledged: p.L3RiskAcknowledged,
-            ScanId: p.ScanId,
-            NodeId: p.NodeId,
-            Source: p.Source,
-            HasInternalHardLinks: p.HasInternalHardLinks,
-            ExpectedFileCount: p.ExpectedFileCount,
-            HasReparseDescendants: p.HasReparseDescendants)).ToArray();
+        var drafts = BuildPlanDrafts(PlanItems);
 
         MigrationTransactionRecord[] existing = [];
         try { existing = await new MigrationTransactionStore().ReadAllAsync(); }
         catch { }
 
         VerificationMode mode = UseContentHash ? VerificationMode.ContentHash : VerificationMode.Basic;
-        FrozenMigrationPlan frozen = _planService.FreezeAndValidatePlan(
-            drafts,
-            mode,
-            UnifiedTargetRoot,
-            checkFilesystem: true,
-            existingTransactions: existing);
-
-        BatchPreflightReport report = _planService.RunReadOnlyProcessPreflight(frozen);
+        (FrozenMigrationPlan frozen, BatchPreflightReport report) = await Task.Run(() =>
+        {
+            FrozenMigrationPlan f = _planService.FreezeAndValidatePlan(
+                drafts,
+                mode,
+                UnifiedTargetRoot,
+                checkFilesystem: true,
+                existingTransactions: existing);
+            BatchPreflightReport r = _planService.RunReadOnlyProcessPreflight(f);
+            return (f, r);
+        });
         _frozenPlan = frozen;
+        CanResumeRemainingBatch = false;
+        RemainingBatchCount = 0;
 
         int blockedCount = 0;
         for (int i = 0; i < PlanItems.Count; i++)
@@ -185,6 +176,8 @@ public partial class DiskScanViewModel
                 PlanItems[i].ExecutionStatus = matched.Status;
                 PlanItems[i].StatusText = matched.Status == BatchPlanItemStatus.Ready ? "预检通过" : "存在阻断";
                 PlanItems[i].BlockingReason = matched.BlockingReason ?? string.Empty;
+                PlanItems[i].BlockingStalePreparedTransactionId = matched.BlockingStalePreparedTransactionId;
+                PlanItems[i].CloseStaleTransactionAction = row => _ = CloseStalePreparedTransactionAsync(row);
                 if (matched.Status != BatchPlanItemStatus.Ready) blockedCount++;
             }
         }
@@ -196,6 +189,39 @@ public partial class DiskScanViewModel
         PreflightSummary = report.CanStart
             ? $"全部 {frozen.Items.Length} 项（共 {FileStatsService.FormatBytes(totalBytes)}）已通过预检（核对模式：{(UseContentHash ? "完整 SHA-256" : "快速核对")}），可开始串行迁移。"
             : $"{Math.Max(1, blockedCount)} 项存在预检阻断（共 {frozen.Items.Length} 项 · {FileStatsService.FormatBytes(totalBytes)}）：{string.Join("；", report.BlockingIssues.Take(2))}";
+    }
+
+    private async Task CloseStalePreparedTransactionAsync(BatchPlanRowItem row)
+    {
+        if (IsBatchExecuting || row.BlockingStalePreparedTransactionId is not Guid txId) return;
+        if (OperationExecutionGate.Shared.IsBusy)
+        {
+            CustomMessageBox.ShowWarning("当前有其他清理、迁移或备份操作正在执行，请等待完成后再关闭残留事务。", "操作互斥");
+            return;
+        }
+
+        try
+        {
+            var store = new MigrationTransactionStore();
+            (bool closed, string message) = await store.CloseStalePreparedAsync(txId);
+            if (!closed)
+            {
+                CustomMessageBox.ShowWarning(message, "无法关闭残留事务");
+                return;
+            }
+
+            row.BlockingStalePreparedTransactionId = null;
+            await FreezeAndPreflightAsync();
+
+            if (Application.Current?.MainWindow?.DataContext is MainViewModel main)
+            {
+                await main.RefreshGlobalStatusAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            CustomMessageBox.ShowError($"关闭残留准备事务失败：\n{ex.Message}", "操作失败");
+        }
     }
 
     [RelayCommand]
@@ -219,29 +245,134 @@ public partial class DiskScanViewModel
 
         if (!confirmed) return;
 
+        await RunBatchPlanAsync(_frozenPlan, isResume: false);
+    }
+
+    [RelayCommand]
+    private async Task ResumeRemainingBatchAsync()
+    {
+        if (IsBatchExecuting || !CanResumeRemainingBatch) return;
+        if (OperationExecutionGate.Shared.IsBusy)
+        {
+            CustomMessageBox.ShowWarning("当前有其他清理、迁移或备份操作正在执行，请等待完成后再继续剩余队列。", "操作互斥");
+            return;
+        }
+
+        BatchPlanRowItem[] remainingRows = PlanItems
+            .Where(r => r.ExecutionStatus is BatchPlanItemStatus.Skipped or BatchPlanItemStatus.Pending or BatchPlanItemStatus.Ready)
+            .ToArray();
+
+        if (remainingRows.Length == 0)
+        {
+            CanResumeRemainingBatch = false;
+            RemainingBatchCount = 0;
+            return;
+        }
+
+        var drafts = BuildPlanDrafts(remainingRows);
+        MigrationTransactionRecord[] existing = [];
+        try { existing = await new MigrationTransactionStore().ReadAllAsync(); }
+        catch { }
+
+        VerificationMode mode = UseContentHash ? VerificationMode.ContentHash : VerificationMode.Basic;
+        (FrozenMigrationPlan remainingPlan, BatchPreflightReport report) = await Task.Run(() =>
+        {
+            FrozenMigrationPlan f = _planService.FreezeAndValidatePlan(
+                drafts,
+                mode,
+                UnifiedTargetRoot,
+                checkFilesystem: true,
+                existingTransactions: existing);
+            BatchPreflightReport r = _planService.RunReadOnlyProcessPreflight(f);
+            return (f, r);
+        });
+
+        if (!report.CanStart)
+        {
+            foreach (MigrationPlanItem checkedItem in remainingPlan.Items)
+            {
+                var row = remainingRows.FirstOrDefault(r => r.SourcePath.Equals(checkedItem.SourcePath, StringComparison.OrdinalIgnoreCase));
+                if (row is not null && checkedItem.Status != BatchPlanItemStatus.Ready)
+                {
+                    row.BlockingReason = checkedItem.BlockingReason ?? string.Empty;
+                    row.StatusText = "预检阻断（等待处理）";
+                }
+            }
+
+            string reason = string.Join("；", report.BlockingIssues);
+            BatchLogBatcher.Enqueue($"[{DateTime.Now:HH:mm:ss}] [继续队列预检阻断] {reason}");
+            BatchLogBatcher.FlushNow();
+            CustomMessageBox.ShowWarning(
+                $"剩余 {remainingRows.Length} 项未能通过启动前预检，暂无法继续：\n\n{reason}",
+                "剩余队列预检未通过");
+            return;
+        }
+
+        await RunBatchPlanAsync(remainingPlan, isResume: true);
+    }
+
+    private static MigrationPlanDraftItem[] BuildPlanDrafts(IEnumerable<BatchPlanRowItem> rows) =>
+        rows.Select(p => new MigrationPlanDraftItem(
+            SourcePath: p.SourcePath,
+            TargetPath: string.IsNullOrWhiteSpace(p.TargetPath) ? null : p.TargetPath,
+            LogicalBytes: p.LogicalBytes,
+            AllocatedBytes: p.AllocatedBytes,
+            IsCompressedOrSparse: p.IsCompressedOrSparse,
+            HasSubtreeHardLinks: p.HasSubtreeHardLinks,
+            HasIncompleteScanData: p.HasIncompleteScanData,
+            L3RiskAcknowledged: p.L3RiskAcknowledged,
+            ScanId: p.ScanId,
+            NodeId: p.NodeId,
+            Source: p.Source,
+            HasInternalHardLinks: p.HasInternalHardLinks,
+            ExpectedFileCount: p.ExpectedFileCount,
+            HasReparseDescendants: p.HasReparseDescendants)).ToArray();
+
+    private async Task RunBatchPlanAsync(FrozenMigrationPlan plan, bool isResume)
+    {
         ActiveSubView = DiskScanSubView.BatchExecution;
         IsBatchExecuting = true;
         IsBatchFinished = false;
-        ExecutionHeaderTitle = "正在执行批量安全迁移";
+        CanResumeRemainingBatch = false;
+        RemainingBatchCount = 0;
+        ExecutionHeaderTitle = isResume ? "正在继续执行剩余迁移队列" : "正在执行批量安全迁移";
         ExecutionHeaderSubtitle = $"串行复用手动迁移底座（{ActiveVerifyModeText}）；完成后原目录将在源盘改名保留，绝不自动删除。";
-        BatchLogBatcher.Clear();
-        ResetActiveExecutionVisuals();
 
-        foreach (var row in PlanItems)
+        if (!isResume)
         {
-            row.ExecutionStatus = BatchPlanItemStatus.Ready;
-            row.StatusText = "排队等待中";
-            row.BlockingReason = string.Empty;
+            BatchLogBatcher.Clear();
+            foreach (var row in PlanItems)
+            {
+                row.ExecutionStatus = BatchPlanItemStatus.Ready;
+                row.StatusText = "排队等待中";
+                row.BlockingReason = string.Empty;
+            }
+        }
+        else
+        {
+            var resumingPaths = new HashSet<string>(plan.Items.Select(i => i.SourcePath), StringComparer.OrdinalIgnoreCase);
+            foreach (var row in PlanItems)
+            {
+                if (resumingPaths.Contains(row.SourcePath))
+                {
+                    row.ExecutionStatus = BatchPlanItemStatus.Ready;
+                    row.StatusText = "排队等待中";
+                    row.BlockingReason = string.Empty;
+                }
+            }
+            BatchLogBatcher.Enqueue($"[{DateTime.Now:HH:mm:ss}] [继续队列] 跳过前序失败项，开始串行迁移剩余 {plan.Items.Length} 项…");
         }
 
+        ResetActiveExecutionVisuals();
         _batchCts = new CancellationTokenSource();
 
         try
         {
             var progress = new Progress<BatchItemProgress>(p =>
             {
-                ExecutionQueueBadgeText = $"{p.ItemIndex + 1} / {p.TotalItems} 进行中";
                 var row = PlanItems.FirstOrDefault(r => r.SourcePath.Equals(p.SourcePath, StringComparison.OrdinalIgnoreCase));
+                int ordinal = row is not null ? PlanItems.IndexOf(row) + 1 : p.ItemIndex + 1;
+                ExecutionQueueBadgeText = $"{ordinal} / {Math.Max(PlanItems.Count, p.TotalItems)} 进行中";
                 if (row is not null)
                 {
                     row.ExecutionStatus = p.ItemStatus;
@@ -260,6 +391,7 @@ public partial class DiskScanViewModel
                         BatchPlanItemStatus.CompletedAwaitingVerification => "已完成 · 待用户验证",
                         BatchPlanItemStatus.Failed => "失败（队列已暂停）",
                         BatchPlanItemStatus.Cancelled => "已取消",
+                        BatchPlanItemStatus.Skipped => "已暂停（等待继续）",
                         _ => "排队等待中"
                     };
                 }
@@ -273,7 +405,7 @@ public partial class DiskScanViewModel
             });
 
             BatchMigrationSummary summary = await _batchService.ExecuteBatchAsync(
-                _frozenPlan,
+                plan,
                 robocopyThreads: 8,
                 largeFileThresholdMB: 1024,
                 progress,
@@ -292,18 +424,45 @@ public partial class DiskScanViewModel
                         BatchPlanItemStatus.CompletedAwaitingVerification => "已完成 · 待用户验证",
                         BatchPlanItemStatus.Failed => "失败（队列已暂停）",
                         BatchPlanItemStatus.Cancelled => "已取消",
+                        BatchPlanItemStatus.Skipped => "已暂停（等待继续）",
                         _ => row.StatusText
                     };
+                }
+
+                if (finalItem.Status == BatchPlanItemStatus.CompletedAwaitingVerification)
+                {
+                    MarkPathMigratedInSession(finalItem.SourcePath);
                 }
             }
 
             BatchLogBatcher.FlushNow();
             IsBatchFinished = true;
-            ExecutionQueueBadgeText = $"{summary.SucceededCount} / {summary.FinalItems.Length} 已完成";
-            ExecutionHeaderTitle = summary.PausedDueToFailure ? "批量迁移已暂停（检测到失败项）" : "批量安全迁移已完成（待用户验证）";
-            ExecutionHeaderSubtitle = summary.PausedDueToFailure
-                ? (summary.PauseReason ?? "单项失败已自动暂停后续队列并保留现场证据。")
-                : $"已完成 {summary.SucceededCount} 项技术迁移，全部原始备份已保留在源盘；请验证软件正常后前往「备份管理」处理。";
+
+            int totalSucceeded = PlanItems.Count(r => r.ExecutionStatus == BatchPlanItemStatus.CompletedAwaitingVerification);
+            int totalFailed = PlanItems.Count(r => r.ExecutionStatus == BatchPlanItemStatus.Failed);
+            int remainingCount = PlanItems.Count(r => r.ExecutionStatus is BatchPlanItemStatus.Skipped or BatchPlanItemStatus.Pending or BatchPlanItemStatus.Ready);
+
+            RemainingBatchCount = summary.PausedDueToFailure ? remainingCount : 0;
+            CanResumeRemainingBatch = summary.PausedDueToFailure && remainingCount > 0;
+            ExecutionQueueBadgeText = $"{totalSucceeded} / {PlanItems.Count} 已完成";
+
+            if (summary.PausedDueToFailure)
+            {
+                ExecutionHeaderTitle = "批量迁移已暂停（检测到失败项）";
+                ExecutionHeaderSubtitle = remainingCount > 0
+                    ? $"{summary.PauseReason}（可点击左侧「继续剩余队列」跳过失败项并迁移其余 {remainingCount} 项）"
+                    : (summary.PauseReason ?? "单项失败已自动暂停后续队列并保留现场证据。");
+            }
+            else if (totalFailed > 0)
+            {
+                ExecutionHeaderTitle = $"批量迁移已结束（成功 {totalSucceeded} 项，失败 {totalFailed} 项）";
+                ExecutionHeaderSubtitle = $"已累计完成 {totalSucceeded} 项技术迁移，原始备份已保留在源盘；另有 {totalFailed} 项失败未迁移。";
+            }
+            else
+            {
+                ExecutionHeaderTitle = "批量安全迁移已完成（待用户验证）";
+                ExecutionHeaderSubtitle = $"已完成 {totalSucceeded} 项技术迁移，全部原始备份已保留在源盘；请验证软件正常后前往「备份管理」处理。";
+            }
 
             if (Application.Current?.MainWindow?.DataContext is MainViewModel main)
             {
@@ -312,14 +471,23 @@ public partial class DiskScanViewModel
 
             if (summary.PausedDueToFailure)
             {
+                string resumeHint = remainingCount > 0
+                    ? $"\n\n点击左侧「继续剩余队列（{remainingCount}）」可跳过失败项并继续迁移其余项目。"
+                    : string.Empty;
                 CustomMessageBox.ShowWarning(
-                    $"{summary.PauseReason}\n\n已成功的 {summary.SucceededCount} 项原始备份均已保留，请前往顶栏「备份管理」验证或核查。",
+                    $"{summary.PauseReason}\n\n已成功的 {totalSucceeded} 项原始备份均已保留，请前往顶栏「备份管理」验证或核查。{resumeHint}",
                     "批量队列已暂停");
             }
-            else if (summary.SucceededCount > 0)
+            else if (totalSucceeded > 0 && totalFailed > 0)
+            {
+                CustomMessageBox.ShowWarning(
+                    $"剩余队列已全部执行完毕：累计成功 {totalSucceeded} 项，失败 {totalFailed} 项。\n\n已成功项的原始备份均已保留在源盘（不会自动删除）。\n请先启动软件验证功能正常，再前往顶栏「备份管理」确认处理备份。",
+                    "批量迁移已结束（含失败项）");
+            }
+            else if (totalSucceeded > 0)
             {
                 CustomMessageBox.ShowSuccess(
-                    $"已完成 {summary.SucceededCount} 项技术迁移！\n\n原始备份均已保留在源盘（不会释放原盘空间，也不会自动删除）。\n请先启动软件验证功能正常，再前往顶栏「备份管理」确认处理备份。",
+                    $"已完成 {totalSucceeded} 项技术迁移！\n\n原始备份均已保留在源盘（不会释放原盘空间，也不会自动删除）。\n请先启动软件验证功能正常，再前往顶栏「备份管理」确认处理备份。",
                     "批量迁移完成（待用户验证）");
             }
         }
@@ -349,6 +517,148 @@ public partial class DiskScanViewModel
 
     private void ApplySnapshot(ScanSnapshot snapshot, string volumeTitle, double elapsedSec) =>
         ApplySnapshotCore(snapshot, volumeTitle, elapsedSec, cacheLookup: null);
+
+    private void MarkPathMigratedInSession(string sourcePath, TreeRowMigratedState state = TreeRowMigratedState.AwaitingVerification)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath)) return;
+        _migratedPathStates[sourcePath] = state;
+        foreach (ScanTreeRowItem treeRow in VisibleTreeRows)
+        {
+            if (treeRow.FullPath.Equals(sourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                treeRow.MigratedState = state;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 根据事务库最新状态联动更新目录树各行的迁移/还原徽章与勾选权限（纯内存聚合，零 UI 线程磁盘 I/O）：
+    /// - 迁移未验证 → 已迁移·待验证（不可重复勾选）
+    /// - 迁移已验证/已处理备份 → 已迁移（不可重复勾选）
+    /// - 还原未验证/未处理还原备份 → 已还原·待验证（恢复可勾选）
+    /// - 还原且还原备份已验证并处理完毕 → None（恢复原 L1/L3 状态）
+    /// </summary>
+    public void SyncMigratedPathStatesFromTransactions(IEnumerable<MigrationTransactionRecord> records)
+    {
+        var nextStates = ComputeMigratedPathStates(records);
+
+        bool changed = nextStates.Count != _migratedPathStates.Count;
+        if (!changed)
+        {
+            foreach (var (path, st) in nextStates)
+            {
+                if (!_migratedPathStates.TryGetValue(path, out var prev) || prev != st)
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        _migratedPathStates.Clear();
+        foreach (var (path, st) in nextStates)
+        {
+            _migratedPathStates[path] = st;
+        }
+
+        bool selectedAffected = false;
+        foreach (ScanTreeRowItem row in VisibleTreeRows)
+        {
+            TreeRowMigratedState targetState = _migratedPathStates.TryGetValue(row.FullPath, out var st)
+                ? st
+                : TreeRowMigratedState.None;
+            if (row.MigratedState != targetState)
+            {
+                row.MigratedState = targetState;
+                if (ReferenceEquals(row, SelectedRow))
+                {
+                    selectedAffected = true;
+                }
+            }
+        }
+
+        if (selectedAffected && SelectedRow is not null)
+        {
+            InspectSelectedRow(SelectedRow);
+        }
+    }
+
+    internal static Dictionary<string, TreeRowMigratedState> ComputeMigratedPathStates(IEnumerable<MigrationTransactionRecord> records)
+    {
+        var result = new Dictionary<string, TreeRowMigratedState>(StringComparer.OrdinalIgnoreCase);
+        var latestBySource = records
+            .Where(r => r.Stage == MigrationStage.AwaitingUserVerification && !string.IsNullOrWhiteSpace(r.SourcePath))
+            .GroupBy(r => r.SourcePath, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in latestBySource)
+        {
+            MigrationTransactionRecord latest = group
+                .OrderByDescending(r => r.UpdatedAtUtc)
+                .ThenByDescending(r => r.Revision)
+                .First();
+
+            bool backupCleaned = latest.BackupState is BackupState.Recycled or BackupState.Deleted
+                || (string.IsNullOrWhiteSpace(latest.BackupPath) && latest.UserVerifiedAtUtc.HasValue);
+            bool userVerified = latest.UserVerifiedAtUtc.HasValue || latest.BackupState == BackupState.UserVerified;
+
+            if (latest.Mode == MigrationMode.Restore)
+            {
+                // 还原完成后：若目标盘还原备份尚未验证并处理，提示「已还原·待验证」；处理完毕后彻底恢复为未迁移状态
+                if (!backupCleaned)
+                {
+                    result[latest.SourcePath] = TreeRowMigratedState.RestoredAwaitingVerification;
+                }
+            }
+            else
+            {
+                result[latest.SourcePath] = (backupCleaned || userVerified)
+                    ? TreeRowMigratedState.VerifiedOrCleaned
+                    : TreeRowMigratedState.AwaitingVerification;
+            }
+        }
+
+        return result;
+    }
+
+    public void PruneCompletedPlanItemsAndSyncTree()
+    {
+        bool removedAny = false;
+        for (int i = PlanItems.Count - 1; i >= 0; i--)
+        {
+            if (PlanItems[i].ExecutionStatus == BatchPlanItemStatus.CompletedAwaitingVerification)
+            {
+                if (!_migratedPathStates.ContainsKey(PlanItems[i].SourcePath))
+                {
+                    _migratedPathStates[PlanItems[i].SourcePath] = TreeRowMigratedState.AwaitingVerification;
+                }
+                PlanItems.RemoveAt(i);
+                removedAny = true;
+            }
+        }
+
+        if (removedAny)
+        {
+            InvalidateFrozenPlan();
+        }
+
+        foreach (ScanTreeRowItem row in VisibleTreeRows)
+        {
+            if (_migratedPathStates.TryGetValue(row.FullPath, out var st))
+            {
+                row.MigratedState = st;
+            }
+        }
+
+        SyncTreePlanChecks();
+        if (SelectedRow is not null)
+        {
+            InspectSelectedRow(SelectedRow);
+        }
+        else
+        {
+            UpdateCanAddSelected();
+        }
+    }
 
     private void ApplySnapshotCore(ScanSnapshot snapshot, string volumeTitle, double elapsedSec, VolumeSnapshotLookup? cacheLookup)
     {
@@ -681,10 +991,14 @@ public partial class DiskScanViewModel
             }
             else if (isVerifyStage)
             {
-                bool verifyDone = inner.CopyPhase is CopyPhase.Promoting or CopyPhase.Completed
-                    || inner.Stage == MigrationStage.CopyVerified;
-                double step3Pct = verifyDone ? 100 : Math.Clamp(inner.StagePercent, 0, 100);
-                ActiveStageBadgeText = verifyDone ? "阶段 3 / 4 · 核对通过" : "阶段 3 / 4 · 完整性核对";
+                bool isPromoting = inner.CopyPhase == CopyPhase.Promoting;
+                bool verifyDone = inner.CopyPhase == CopyPhase.Completed;
+                double step3Pct = verifyDone ? 100 : (isPromoting ? 96 : Math.Clamp(inner.StagePercent, 0, 95));
+                ActiveStageBadgeText = verifyDone
+                    ? "阶段 3 / 4 · 核对通过"
+                    : isPromoting
+                        ? "阶段 3 / 4 · 目标目录就位"
+                        : "阶段 3 / 4 · 完整性核对";
                 ExecStep1State = 2; ExecStep1Percent = 100; ExecStep1Note = "已通过";
                 ExecStep2State = 2; ExecStep2Percent = 100; ExecStep2Note = "复制完成";
                 ExecStep3State = verifyDone ? 2 : 1;
@@ -692,9 +1006,11 @@ public partial class DiskScanViewModel
                 string modeLabel = UseContentHash ? "SHA-256" : "快速核对";
                 ExecStep3Note = verifyDone
                     ? "核对通过"
-                    : (inner.TotalItems > 0
-                        ? $"{modeLabel} · {inner.ProcessedItems:N0}/{inner.TotalItems:N0} ({step3Pct:F0}%)"
-                        : $"{modeLabel}中…");
+                    : isPromoting
+                        ? "核对通过，目标目录就位中…"
+                        : (inner.TotalItems > 0
+                            ? $"{modeLabel} · {inner.ProcessedItems:N0}/{inner.TotalItems:N0} ({step3Pct:F0}%)"
+                            : $"{modeLabel}中…");
                 ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
             }
             else
@@ -746,6 +1062,10 @@ public partial class DiskScanViewModel
             if (ExecStep4State == 1) { ExecStep4State = 3; ExecStep4Note = stopLabel; }
             else if (ExecStep3State == 1) { ExecStep3State = 3; ExecStep3Note = stopLabel; }
             else if (ExecStep2State == 1) { ExecStep2State = 3; ExecStep2Note = stopLabel; }
+            else if (ExecStep1State == 1) { ExecStep1State = 3; ExecStep1Note = stopLabel; }
+            else if (ExecStep3State == 2) { ExecStep4State = 3; ExecStep4Note = stopLabel; }
+            else if (ExecStep2State == 2) { ExecStep3State = 3; ExecStep3Note = stopLabel; }
+            else if (ExecStep1State == 2) { ExecStep2State = 3; ExecStep2Note = stopLabel; }
             else { ExecStep1State = 3; ExecStep1Note = stopLabel; }
         }
     }

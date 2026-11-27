@@ -150,6 +150,14 @@ public sealed record RecentScanItem(
     public bool IsDevCached => !string.IsNullOrEmpty(DevCacheFilePath) && Snapshot is null;
 }
 
+public enum TreeRowMigratedState
+{
+    None,
+    AwaitingVerification,
+    VerifiedOrCleaned,
+    RestoredAwaitingVerification
+}
+
 /// <summary>
 /// 虚拟化扁平目录树投影行模型（只为当前可见/已展开节点创建，避免百万节点对象爆炸）。
 /// </summary>
@@ -196,14 +204,41 @@ public partial class ScanTreeRowItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsIndeterminateInPlan))]
     private bool _hasDescendantInPlan;
 
+    /// <summary>
+    /// 对应目录的实时迁移状态（与事务库同步：待验证备份 / 已验证或已清理备份 / 未迁移）。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMigratedInSession))]
+    [NotifyPropertyChangedFor(nameof(MigratedIconToolTip))]
+    [NotifyPropertyChangedFor(nameof(CanToggleInPlan))]
+    [NotifyPropertyChangedFor(nameof(IsHardDenied))]
+    [NotifyPropertyChangedFor(nameof(IsNativeGuide))]
+    [NotifyPropertyChangedFor(nameof(LevelBadgeText))]
+    [NotifyPropertyChangedFor(nameof(LevelBadgeForeground))]
+    [NotifyPropertyChangedFor(nameof(LevelBadgeBackground))]
+    [NotifyPropertyChangedFor(nameof(LevelBadgeBorder))]
+    [NotifyPropertyChangedFor(nameof(TypeIconColor))]
+    [NotifyPropertyChangedFor(nameof(BarBrush))]
+    private TreeRowMigratedState _migratedState;
+
+    public bool IsMigratedInSession => MigratedState is TreeRowMigratedState.AwaitingVerification or TreeRowMigratedState.VerifiedOrCleaned;
+
+    public string MigratedIconToolTip => MigratedState switch
+    {
+        TreeRowMigratedState.VerifiedOrCleaned => "已完成迁移且原备份已核验处理（源路径已是符号链接）",
+        TreeRowMigratedState.AwaitingVerification => "已完成迁移，源盘原备份保留中（请前往顶栏「备份管理」验证处理）",
+        TreeRowMigratedState.RestoredAwaitingVerification => "已还原回原路径，目标盘还原备份保留中（请前往顶栏「备份管理」验证处理）",
+        _ => string.Empty
+    };
+
     public bool IsIndeterminateInPlan => !IsInPlan && HasDescendantInPlan;
 
     public Thickness IndentMargin => new(Depth * 14, 0, 0, 0);
     public string ExpandGlyph => IsLoadMorePlaceholder ? "⋯" : (!HasChildren ? string.Empty : (IsExpanded ? "▾" : "▸"));
     public bool ShowExpandButton => HasChildren || IsLoadMorePlaceholder;
-    public bool IsHardDenied => IsDirectory && !IsLoadMorePlaceholder && AdmissionLevel == MigrationAdmissionLevel.HardDenied;
-    public bool IsNativeGuide => IsDirectory && !IsLoadMorePlaceholder && AdmissionLevel == MigrationAdmissionLevel.VendorNativeRecommended;
-    public bool CanToggleInPlan => IsDirectory && !IsLoadMorePlaceholder && AdmissionLevel is MigrationAdmissionLevel.VerifiedEligible or MigrationAdmissionLevel.ManualRiskConfirm;
+    public bool IsHardDenied => IsDirectory && !IsLoadMorePlaceholder && !IsMigratedInSession && AdmissionLevel == MigrationAdmissionLevel.HardDenied;
+    public bool IsNativeGuide => IsDirectory && !IsLoadMorePlaceholder && !IsMigratedInSession && AdmissionLevel == MigrationAdmissionLevel.VendorNativeRecommended;
+    public bool CanToggleInPlan => IsDirectory && !IsLoadMorePlaceholder && !IsMigratedInSession && AdmissionLevel is MigrationAdmissionLevel.VerifiedEligible or MigrationAdmissionLevel.ManualRiskConfirm;
     public bool CanOpenInExplorer => !IsLoadMorePlaceholder
         && (Flags & ScanNodeFlags.IsOrphaned) == 0
         && !string.IsNullOrWhiteSpace(FullPath);
@@ -229,6 +264,7 @@ public partial class ScanTreeRowItem : ObservableObject
 
     public string TypeIconColor => IsLoadMorePlaceholder ? "#0078D4"
         : !IsDirectory ? "#64748B"
+        : IsMigratedInSession ? "#0F7B4B"
         : AdmissionLevel switch
         {
             MigrationAdmissionLevel.HardDenied => "#C42B1C",
@@ -237,44 +273,68 @@ public partial class ScanTreeRowItem : ObservableObject
             _ => "#B45309"
         };
 
-    public string BarBrush => !IsDirectory ? "#0078D4" : AdmissionLevel switch
+    public string BarBrush => !IsDirectory ? "#0078D4"
+        : IsMigratedInSession ? "#10B981"
+        : AdmissionLevel switch
+        {
+            MigrationAdmissionLevel.HardDenied => "#C42B1C",
+            MigrationAdmissionLevel.VerifiedEligible => "#0F7B4B",
+            MigrationAdmissionLevel.VendorNativeRecommended => "#0EA5E9",
+            _ => "#B45309"
+        };
+
+    public string LevelBadgeText => IsLoadMorePlaceholder || !IsDirectory ? string.Empty
+        : MigratedState switch
+        {
+            TreeRowMigratedState.AwaitingVerification => "已迁移·待验证",
+            TreeRowMigratedState.VerifiedOrCleaned => "已迁移",
+            TreeRowMigratedState.RestoredAwaitingVerification => "已还原·待验证",
+            _ => AdmissionLevel switch
+            {
+                MigrationAdmissionLevel.HardDenied => IsToolSelfProtected ? "L0 工具保护" : "L0 系统保护",
+                MigrationAdmissionLevel.VerifiedEligible => "L1 推荐迁移",
+                MigrationAdmissionLevel.VendorNativeRecommended => "L2 原生引导",
+                _ => "L3 人工确认"
+            }
+        };
+
+    public string LevelBadgeForeground => MigratedState switch
     {
-        MigrationAdmissionLevel.HardDenied => "#C42B1C",
-        MigrationAdmissionLevel.VerifiedEligible => "#0F7B4B",
-        MigrationAdmissionLevel.VendorNativeRecommended => "#0EA5E9",
-        _ => "#B45309"
+        TreeRowMigratedState.AwaitingVerification or TreeRowMigratedState.VerifiedOrCleaned => "#0F7B4B",
+        TreeRowMigratedState.RestoredAwaitingVerification => "#0369A1",
+        _ => AdmissionLevel switch
+        {
+            MigrationAdmissionLevel.HardDenied => "#C42B1C",
+            MigrationAdmissionLevel.VerifiedEligible => "#0F7B4B",
+            MigrationAdmissionLevel.VendorNativeRecommended => "#0078D4",
+            _ => "#B45309"
+        }
     };
 
-    public string LevelBadgeText => IsLoadMorePlaceholder || !IsDirectory ? string.Empty : AdmissionLevel switch
+    public string LevelBadgeBackground => MigratedState switch
     {
-        MigrationAdmissionLevel.HardDenied => IsToolSelfProtected ? "L0 工具保护" : "L0 系统保护",
-        MigrationAdmissionLevel.VerifiedEligible => "L1 推荐迁移",
-        MigrationAdmissionLevel.VendorNativeRecommended => "L2 原生引导",
-        _ => "L3 人工确认"
+        TreeRowMigratedState.AwaitingVerification or TreeRowMigratedState.VerifiedOrCleaned => "#ECFDF5",
+        TreeRowMigratedState.RestoredAwaitingVerification => "#E0F2FE",
+        _ => AdmissionLevel switch
+        {
+            MigrationAdmissionLevel.HardDenied => "#FEF2F2",
+            MigrationAdmissionLevel.VerifiedEligible => "#ECFDF5",
+            MigrationAdmissionLevel.VendorNativeRecommended => "#EBF5FF",
+            _ => "#FFFBEB"
+        }
     };
 
-    public string LevelBadgeForeground => AdmissionLevel switch
+    public string LevelBadgeBorder => MigratedState switch
     {
-        MigrationAdmissionLevel.HardDenied => "#C42B1C",
-        MigrationAdmissionLevel.VerifiedEligible => "#0F7B4B",
-        MigrationAdmissionLevel.VendorNativeRecommended => "#0078D4",
-        _ => "#B45309"
-    };
-
-    public string LevelBadgeBackground => AdmissionLevel switch
-    {
-        MigrationAdmissionLevel.HardDenied => "#FEF2F2",
-        MigrationAdmissionLevel.VerifiedEligible => "#ECFDF5",
-        MigrationAdmissionLevel.VendorNativeRecommended => "#EBF5FF",
-        _ => "#FFFBEB"
-    };
-
-    public string LevelBadgeBorder => AdmissionLevel switch
-    {
-        MigrationAdmissionLevel.HardDenied => "#FECACA",
-        MigrationAdmissionLevel.VerifiedEligible => "#A7F3D0",
-        MigrationAdmissionLevel.VendorNativeRecommended => "#BFDBFE",
-        _ => "#FDE68A"
+        TreeRowMigratedState.AwaitingVerification or TreeRowMigratedState.VerifiedOrCleaned => "#A7F3D0",
+        TreeRowMigratedState.RestoredAwaitingVerification => "#7DD3FC",
+        _ => AdmissionLevel switch
+        {
+            MigrationAdmissionLevel.HardDenied => "#FECACA",
+            MigrationAdmissionLevel.VerifiedEligible => "#A7F3D0",
+            MigrationAdmissionLevel.VendorNativeRecommended => "#BFDBFE",
+            _ => "#FDE68A"
+        }
     };
 }
 
@@ -339,6 +399,17 @@ public partial class BatchPlanRowItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(CardBorderBrush))]
     private string _blockingReason = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStalePreparedTransaction))]
+    private Guid? _blockingStalePreparedTransactionId;
+
+    public bool HasStalePreparedTransaction => BlockingStalePreparedTransactionId.HasValue;
+
+    public Action<BatchPlanRowItem>? CloseStaleTransactionAction { get; set; }
+
+    [RelayCommand]
+    private void CloseStaleTransaction() => CloseStaleTransactionAction?.Invoke(this);
+
     public string DisplayTitle
     {
         get
@@ -373,6 +444,7 @@ public partial class BatchPlanRowItem : ObservableObject
         BatchPlanItemStatus.CompletedAwaitingVerification => "#ECFDF5",
         BatchPlanItemStatus.Running => "#EBF5FF",
         BatchPlanItemStatus.Failed => "#FEF2F2",
+        BatchPlanItemStatus.Skipped => "#FFFBEB",
         _ => "#F8FAFC"
     };
 
@@ -381,6 +453,7 @@ public partial class BatchPlanRowItem : ObservableObject
         BatchPlanItemStatus.CompletedAwaitingVerification => "#A7F3D0",
         BatchPlanItemStatus.Running => "#0078D4",
         BatchPlanItemStatus.Failed => "#FECACA",
+        BatchPlanItemStatus.Skipped => "#FDE68A",
         _ => "#E2E8F0"
     };
 
@@ -389,6 +462,7 @@ public partial class BatchPlanRowItem : ObservableObject
         BatchPlanItemStatus.CompletedAwaitingVerification => "#0F7B4B",
         BatchPlanItemStatus.Running => "#0078D4",
         BatchPlanItemStatus.Failed => "#C42B1C",
+        BatchPlanItemStatus.Skipped => "#B45309",
         _ => "#64748B"
     };
 }

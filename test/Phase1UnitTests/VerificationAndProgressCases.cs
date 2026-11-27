@@ -668,5 +668,422 @@ internal static class VerificationAndProgressCases
                 }
             }
         });
+
+        await test("DirectoryMoveHelper-retries-transient-access-denied-and-diagnoses-persistent-lock", async () =>
+        {
+            // 1. 瞬时 UnauthorizedAccessException 应在重试后成功，且每次重试前调用 beforeAttempt
+            int attempts = 0;
+            int beforeChecks = 0;
+            var retryLogs = new List<string>();
+            await DirectoryMoveHelper.MoveWithRetryAsync(
+                @"D:\Fake\..staging.copy_1",
+                @"D:\Fake\.staging",
+                beforeAttempt: () => beforeChecks++,
+                onRetryLog: msg => retryLogs.Add(msg),
+                cancellationToken: CancellationToken.None,
+                maxAttempts: 5,
+                backoffDelaysMs: [10, 10, 10, 10],
+                moveAction: (_, _) =>
+                {
+                    attempts++;
+                    if (attempts < 3) throw new UnauthorizedAccessException("Access to the path is denied.");
+                });
+            Require(attempts == 3 && beforeChecks == 3 && retryLogs.Count == 2,
+                $"瞬时拒绝应重试至第 3 次成功，实际 attempts={attempts}, checks={beforeChecks}, logs={retryLogs.Count}");
+
+            // 2. 持续占用重试耗尽后，应保留 UnauthorizedAccessException 类型并附加占用进程诊断信息
+            int failAttempts = 0;
+            UnauthorizedAccessException? caught = null;
+            try
+            {
+                await DirectoryMoveHelper.MoveWithRetryAsync(
+                    @"D:\Fake\..staging.copy_2",
+                    @"D:\Fake\.staging2",
+                    maxAttempts: 3,
+                    backoffDelaysMs: [10, 10],
+                    moveAction: (_, _) =>
+                    {
+                        failAttempts++;
+                        throw new UnauthorizedAccessException("Access to the path 'D:\\Fake\\..staging.copy_2' is denied.");
+                    },
+                    diagnoseLockAsync: (_, _) => Task.FromResult(new HandleDiagnosticResult(
+                        HandleDiagnosticStatus.Found,
+                        [new HandleHelper.HandleInfo { ProcessName = "MsMpEng.exe", ProcessId = 6516 }])));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                caught = ex;
+            }
+            Require(failAttempts == 3 && caught is not null, "持续占用应重试满 3 次并抛出 UnauthorizedAccessException");
+            Require(caught!.Message.Contains("MsMpEng.exe (PID: 6516)", StringComparison.Ordinal),
+                $"异常消息应包含诊断出的占用进程，实际：{caught.Message}");
+
+            // 3. 非瞬时错误（如 DirectoryNotFoundException）不应白等重试
+            int notFoundAttempts = 0;
+            bool threwNotFound = false;
+            try
+            {
+                await DirectoryMoveHelper.MoveWithRetryAsync(
+                    @"D:\Fake\Missing",
+                    @"D:\Fake\Target",
+                    maxAttempts: 5,
+                    backoffDelaysMs: [10],
+                    moveAction: (_, _) =>
+                    {
+                        notFoundAttempts++;
+                        throw new DirectoryNotFoundException("missing");
+                    });
+            }
+            catch (DirectoryNotFoundException)
+            {
+                threwNotFound = true;
+            }
+            Require(threwNotFound && notFoundAttempts == 1,
+                $"DirectoryNotFoundException 不应重试，实际 attempts={notFoundAttempts}");
+        });
+
+        await test("DiskScanBatchExecutionView-promoting-failure-resume-ui-and-deferred-log-scroll", () =>
+        {
+            Exception? staError = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var vm = new DiskScanViewModel();
+                    var view = new DiskScanBatchExecutionView { DataContext = vm };
+
+                    // 1. 验证 Promoting 阶段失败时标红第 3 步而非倒退误标第 1 步
+                    var method = typeof(DiskScanViewModel).GetMethod(
+                        "UpdateExecutionMetricsAndSteps",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                        ?? throw new InvalidOperationException("找不到 UpdateExecutionMetricsAndSteps");
+
+                    var promotingProgress = new BatchItemProgress(0, 2, Guid.NewGuid(), @"C:\.github-kb", @"D:\MigratedData\.github-kb",
+                        new MigrationProgress
+                        {
+                            Stage = MigrationStage.CopyVerified,
+                            CopyPhase = CopyPhase.Promoting,
+                            CurrentPhase = 3,
+                            PercentComplete = 93.0,
+                            StagePercent = 100.0,
+                            CopiedBytes = 144_953_742,
+                            TotalBytes = 144_953_742
+                        },
+                        BatchPlanItemStatus.Running,
+                        "目标目录就位");
+                    method.Invoke(vm, [promotingProgress]);
+                    Require(vm.ExecStep1State == 2 && vm.ExecStep2State == 2 && vm.ExecStep3State == 1,
+                        $"Promoting 阶段应保持 1/2 完成、3 进行中，实际 {vm.ExecStep1State}/{vm.ExecStep2State}/{vm.ExecStep3State}");
+
+                    var failedProgress = new BatchItemProgress(0, 2, Guid.NewGuid(), @"C:\.github-kb", @"D:\MigratedData\.github-kb",
+                        null, BatchPlanItemStatus.Failed, "Access denied");
+                    method.Invoke(vm, [failedProgress]);
+                    Require(vm.ExecStep1State == 2 && vm.ExecStep2State == 2 && vm.ExecStep3State == 3 && vm.ExecStep4State == 0,
+                        $"Promoting 失败后应标红第 3 步且保留 1/2 绿灯，实际 {vm.ExecStep1State}/{vm.ExecStep2State}/{vm.ExecStep3State}/{vm.ExecStep4State}");
+
+                    // 2. 验证继续剩余队列按钮状态与文案绑定
+                    vm.RemainingBatchCount = 2;
+                    vm.CanResumeRemainingBatch = true;
+                    Require(vm.ResumeRemainingBatchButtonText == "继续剩余队列（2）",
+                        $"继续按钮文案不符：{vm.ResumeRemainingBatchButtonText}");
+
+                    // 3. 验证高频同步 Add 到 BatchLogs 不会在 CollectionChanged 中触发 ItemContainerGenerator.Verify() 崩溃
+                    vm.ShowDetailedLogs = true;
+                    view.Measure(new System.Windows.Size(900, 600));
+                    view.Arrange(new System.Windows.Rect(0, 0, 900, 600));
+                    for (int i = 0; i < 50; i++)
+                    {
+                        vm.BatchLogs.Add($"[01:16:52] [Robocopy-复制] line {i}");
+                    }
+                    Require(vm.BatchLogs.Count == 50, "批量写入日志后集合应完整包含 50 行");
+                }
+                catch (Exception ex) { staError = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (staError is not null) throw new InvalidOperationException("STA 批量执行与日志滚动回归验证失败", staError);
+            return Task.CompletedTask;
+        });
+
+        await test("MigrationTransactionStore-close-stale-prepared-safe-guard", async () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_stale_tx_" + Guid.NewGuid().ToString("N"));
+            string txDir = Path.Combine(tempRoot, "Transactions");
+            string srcDir = Path.Combine(tempRoot, "SrcFolder");
+            string dstParent = Path.Combine(tempRoot, "DstParent");
+            string dstDir = Path.Combine(dstParent, "SrcFolder");
+            try
+            {
+                Directory.CreateDirectory(txDir);
+                Directory.CreateDirectory(srcDir);
+                Directory.CreateDirectory(dstParent);
+
+                var idSvc = new PathIdentityService();
+                var store = new MigrationTransactionStore(txDir);
+
+                var staleRecord = await store.CreateAsync(new MigrationTransactionRecord
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.Prepared,
+                    SourcePath = srcDir,
+                    TargetPath = dstDir,
+                    SourceParentIdentity = idSvc.ReadDirectory(tempRoot, false),
+                    TargetParentIdentity = idSvc.ReadDirectory(dstParent, false),
+                    SourceIdentity = idSvc.ReadDirectory(srcDir, false),
+                    ProbePath = srcDir + "_lock_test_probe"
+                });
+
+                Require(MigrationTransactionStore.IsStalePreparedCandidate(staleRecord),
+                    "空 Prepared 事务应被识别为可安全关闭候选");
+
+                // 1. 若 probe 路径在磁盘上仍存在，必须拒绝关闭
+                Directory.CreateDirectory(staleRecord.ProbePath!);
+                var refusedProbe = await store.CloseStalePreparedAsync(staleRecord.TransactionId);
+                Require(!refusedProbe.Closed, "probe 路径仍存在时必须拒绝关闭残留事务");
+                Directory.Delete(staleRecord.ProbePath!);
+
+                // 2. 若已进入 Copying 阶段（非空 Prepared），IsStalePreparedCandidate 必须为 false 且拒绝关闭
+                var copyingRecord = await store.CreateAsync(new MigrationTransactionRecord
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.Copying,
+                    SourcePath = Path.Combine(tempRoot, "SrcFolder"),
+                    TargetPath = Path.Combine(dstParent, "OtherTarget"),
+                    SourceParentIdentity = idSvc.ReadDirectory(tempRoot, false),
+                    TargetParentIdentity = idSvc.ReadDirectory(dstParent, false),
+                    SourceIdentity = idSvc.ReadDirectory(srcDir, false),
+                    StagingPath = Path.Combine(dstParent, ".OtherTarget.copy_1")
+                });
+                // 注意：上面因为与 staleRecord 路径重叠会抛 IOException，改用独立目录验证 Copying 阶段拒绝
+                Require(false, "不应到达此处");
+            }
+            catch (IOException)
+            {
+                // 预期重叠拦截；下面使用独立源目录测试 Copying 拒绝与空 Prepared 成功关闭
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+
+            // 独立干净场景：验证空 Prepared 成功关闭 + 非 Prepared 拒绝关闭 + MigrationPlanService 标注 BlockingStalePreparedTransactionId
+            string root2 = Path.Combine(Path.GetTempPath(), "dmt_stale_tx2_" + Guid.NewGuid().ToString("N"));
+            string txDir2 = Path.Combine(root2, "Transactions");
+            string srcA = Path.Combine(root2, "SrcA");
+            string srcB = Path.Combine(root2, "SrcB");
+            string dstParent2 = Path.Combine(root2, "Dst");
+            string dstA = Path.Combine(dstParent2, "SrcA");
+            string dstB = Path.Combine(dstParent2, "SrcB");
+            try
+            {
+                Directory.CreateDirectory(txDir2);
+                Directory.CreateDirectory(srcA);
+                Directory.CreateDirectory(srcB);
+                Directory.CreateDirectory(dstParent2);
+
+                var idSvc = new PathIdentityService();
+                var store = new MigrationTransactionStore(txDir2);
+
+                var staleA = await store.CreateAsync(new MigrationTransactionRecord
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.Prepared,
+                    SourcePath = srcA,
+                    TargetPath = dstA,
+                    SourceParentIdentity = idSvc.ReadDirectory(root2, false),
+                    TargetParentIdentity = idSvc.ReadDirectory(dstParent2, false),
+                    SourceIdentity = idSvc.ReadDirectory(srcA, false),
+                    ProbePath = srcA + "_lock_test_probe"
+                });
+
+                var copyingB = await store.CreateAsync(new MigrationTransactionRecord
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.Copying,
+                    SourcePath = srcB,
+                    TargetPath = dstB,
+                    SourceParentIdentity = idSvc.ReadDirectory(root2, false),
+                    TargetParentIdentity = idSvc.ReadDirectory(dstParent2, false),
+                    SourceIdentity = idSvc.ReadDirectory(srcB, false),
+                    StagingPath = Path.Combine(dstParent2, ".SrcB.copy_test")
+                });
+
+                Require(!MigrationTransactionStore.IsStalePreparedCandidate(copyingB), "Copying 事务绝不能识别为空准备候选");
+                var refuseCopying = await store.CloseStalePreparedAsync(copyingB.TransactionId);
+                Require(!refuseCopying.Closed, "Copying 阶段事务必须拒绝自动关闭");
+
+                // 核对 MigrationPlanService 对 staleA 标注 BlockingStalePreparedTransactionId，而对 copyingB 不标注
+                var mockEnv = new MigrationCore.Services.Safety.SafetyPolicyEnvironment(
+                    WindowsDirectories: [@"C:\Windows"],
+                    ProgramFilesDirectories: [@"C:\Program Files", @"C:\Program Files (x86)"],
+                    ProgramDataDirectories: [@"C:\ProgramData"],
+                    UsersRoots: [@"C:\Users"],
+                    UserProfileRoots: [@"C:\Users\Alice"],
+                    AppDataRoots: [@"C:\Users\Alice\AppData", @"C:\Users\Alice\AppData\Local", @"C:\Users\Alice\AppData\Roaming", @"C:\Users\Alice\AppData\LocalLow"],
+                    ToolAndStateDirectories: [@"D:\Tools\MoveFolder"],
+                    IsFixedNtfsVolume: _ => true);
+                var crossStale = staleA with { SourcePath = @"C:\UserData\SrcA", TargetPath = @"D:\MigratedData\SrcA" };
+                var crossCopying = copyingB with { SourcePath = @"C:\UserData\SrcB", TargetPath = @"D:\MigratedData\SrcB" };
+                var planSvc = new MigrationPlanService(environment: mockEnv);
+                var frozen = planSvc.FreezeAndValidatePlan(
+                    [
+                        new MigrationPlanDraftItem(@"C:\UserData\SrcA", @"D:\MigratedData\SrcA", 1024, 4096, L3RiskAcknowledged: true),
+                        new MigrationPlanDraftItem(@"C:\UserData\SrcB", @"D:\MigratedData\SrcB", 1024, 4096, L3RiskAcknowledged: true)
+                    ],
+                    VerificationMode.Basic,
+                    checkFilesystem: false,
+                    existingTransactions: [crossStale, crossCopying]);
+                Require(frozen.Items[0].BlockingStalePreparedTransactionId == staleA.TransactionId,
+                    $"空 Prepared 阻断项应携带可关闭事务 ID，实际：{frozen.Items[0].BlockingStalePreparedTransactionId}（reason={frozen.Items[0].BlockingReason}）");
+                Require(frozen.Items[1].BlockingStalePreparedTransactionId is null,
+                    "Copying 阻断项绝不能提供一键关闭残留事务入口");
+
+                // probe 存在时拒绝，删除 probe 后成功关闭
+                Directory.CreateDirectory(staleA.ProbePath!);
+                Require(!(await store.CloseStalePreparedAsync(staleA.TransactionId)).Closed, "probe 存在时必须拒绝关闭");
+                Directory.Delete(staleA.ProbePath!);
+
+                var closedRes = await store.CloseStalePreparedAsync(staleA.TransactionId);
+                Require(closedRes.Closed, $"空 Prepared 事务应成功关闭：{closedRes.Message}");
+
+                var reloaded = await store.LoadAsync(staleA.TransactionId);
+                Require(reloaded is not null && reloaded.Stage == MigrationStage.Failed && !reloaded.IsActive,
+                    $"关闭后事务应变为 Failed 非活动状态，实际 stage={reloaded?.Stage}, active={reloaded?.IsActive}");
+            }
+            finally
+            {
+                if (Directory.Exists(root2)) Directory.Delete(root2, recursive: true);
+            }
+        });
+
+        await test("DiskScanViewModel-prunes-completed-items-and-marks-tree-migrated-on-return", () =>
+        {
+            Exception? staError = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var vm = new DiskScanViewModel();
+                    var rowDone = new ScanTreeRowItem
+                    {
+                        NodeId = 1,
+                        IsDirectory = true,
+                        Name = ".github-kb",
+                        DisplayName = ".github-kb",
+                        FullPath = @"C:\.github-kb",
+                        AdmissionLevel = MigrationCore.Models.Safety.MigrationAdmissionLevel.ManualRiskConfirm,
+                        IsInPlan = true
+                    };
+                    var rowFailed = new ScanTreeRowItem
+                    {
+                        NodeId = 2,
+                        IsDirectory = true,
+                        Name = "KuGou",
+                        DisplayName = "KuGou",
+                        FullPath = @"C:\KuGou",
+                        AdmissionLevel = MigrationCore.Models.Safety.MigrationAdmissionLevel.ManualRiskConfirm,
+                        IsInPlan = true
+                    };
+                    vm.VisibleTreeRows.Add(rowDone);
+                    vm.VisibleTreeRows.Add(rowFailed);
+
+                    vm.PlanItems.Add(new BatchPlanRowItem
+                    {
+                        SourcePath = @"C:\.github-kb",
+                        TargetPath = @"D:\MigratedData\C_Drive\.github-kb",
+                        ExecutionStatus = BatchPlanItemStatus.CompletedAwaitingVerification
+                    });
+                    vm.PlanItems.Add(new BatchPlanRowItem
+                    {
+                        SourcePath = @"C:\KuGou",
+                        TargetPath = @"D:\MigratedData\C_Drive\KuGou",
+                        ExecutionStatus = BatchPlanItemStatus.Failed
+                    });
+
+                    vm.PruneCompletedPlanItemsAndSyncTree();
+
+                    Require(vm.PlanItems.Count == 1 && vm.PlanItems[0].SourcePath == @"C:\KuGou",
+                        $"返回目录树后应自动移除已完成项、保留未完成项，实际 count={vm.PlanItems.Count}");
+                    Require(!rowDone.IsInPlan && rowDone.IsMigratedInSession && !rowDone.CanToggleInPlan
+                        && rowDone.LevelBadgeText == "已迁移·待验证",
+                        $"已完成迁移目录行应取消勾选并标为已迁移·待验证，实际 inPlan={rowDone.IsInPlan}, migrated={rowDone.IsMigratedInSession}, badge={rowDone.LevelBadgeText}");
+                    Require(rowFailed.IsInPlan && !rowFailed.IsMigratedInSession && rowFailed.CanToggleInPlan,
+                        "失败未迁移目录行应保持勾选状态且允许重新勾选/重试");
+                    Require(vm.GoToQueueButtonText == "前往迁移清单（1）",
+                        $"底栏清单按钮计数应同步联动更新为 1，实际：{vm.GoToQueueButtonText}");
+
+                    // 2. 模拟在「备份管理」完成全部 4 种生命周期流转并同步回目录树：
+                    // (a) 迁移未验证 -> 已迁移·待验证（不可勾选）
+                    var t0 = DateTimeOffset.UtcNow;
+                    var migratedUnverified = new MigrationTransactionRecord
+                    {
+                        TransactionId = Guid.NewGuid(),
+                        Mode = MigrationMode.Migrate,
+                        Stage = MigrationStage.AwaitingUserVerification,
+                        SourcePath = @"C:\.github-kb",
+                        TargetPath = @"D:\MigratedData\C_Drive\.github-kb",
+                        BackupPath = @"C:\.github-kb.bak_1",
+                        BackupState = BackupState.RetainedUnverified,
+                        UpdatedAtUtc = t0
+                    };
+                    vm.SyncMigratedPathStatesFromTransactions([migratedUnverified]);
+                    Require(rowDone.MigratedState == TreeRowMigratedState.AwaitingVerification
+                        && rowDone.LevelBadgeText == "已迁移·待验证" && !rowDone.CanToggleInPlan,
+                        $"迁移未验证态异常：state={rowDone.MigratedState}, badge={rowDone.LevelBadgeText}");
+
+                    // (b) 迁移已验证并删除备份 -> 已迁移（仍不可重复勾选）
+                    var migratedCleaned = migratedUnverified with
+                    {
+                        UserVerifiedAtUtc = t0.AddMinutes(1),
+                        BackupState = BackupState.Deleted,
+                        UpdatedAtUtc = t0.AddMinutes(1)
+                    };
+                    vm.SyncMigratedPathStatesFromTransactions([migratedCleaned]);
+                    Require(rowDone.MigratedState == TreeRowMigratedState.VerifiedOrCleaned
+                        && rowDone.LevelBadgeText == "已迁移" && !rowDone.CanToggleInPlan,
+                        $"迁移已清理备份态异常：state={rowDone.MigratedState}, badge={rowDone.LevelBadgeText}");
+
+                    // (c) 已还原但目标盘还原备份未处理 -> 已还原·待验证（恢复可勾选再次迁移）
+                    var restoredUnverified = new MigrationTransactionRecord
+                    {
+                        TransactionId = Guid.NewGuid(),
+                        Mode = MigrationMode.Restore,
+                        Stage = MigrationStage.AwaitingUserVerification,
+                        SourcePath = @"C:\.github-kb",
+                        TargetPath = @"D:\MigratedData\C_Drive\.github-kb",
+                        BackupPath = @"D:\MigratedData\C_Drive\.github-kb.bak_2",
+                        BackupState = BackupState.RetainedUnverified,
+                        UpdatedAtUtc = t0.AddMinutes(2)
+                    };
+                    vm.SyncMigratedPathStatesFromTransactions([migratedCleaned, restoredUnverified]);
+                    Require(rowDone.MigratedState == TreeRowMigratedState.RestoredAwaitingVerification
+                        && rowDone.LevelBadgeText == "已还原·待验证" && rowDone.CanToggleInPlan,
+                        $"还原未验证态异常：state={rowDone.MigratedState}, badge={rowDone.LevelBadgeText}, canToggle={rowDone.CanToggleInPlan}");
+
+                    // (d) 已还原且还原备份已验证删除 -> 彻底恢复原 L3 正常可勾选状态
+                    var restoredCleaned = restoredUnverified with
+                    {
+                        UserVerifiedAtUtc = t0.AddMinutes(3),
+                        BackupState = BackupState.Recycled,
+                        UpdatedAtUtc = t0.AddMinutes(3)
+                    };
+                    vm.SyncMigratedPathStatesFromTransactions([migratedCleaned, restoredCleaned]);
+                    Require(rowDone.MigratedState == TreeRowMigratedState.None
+                        && rowDone.LevelBadgeText == "L3 人工确认" && rowDone.CanToggleInPlan,
+                        $"还原且清理备份后应恢复原准入等级：state={rowDone.MigratedState}, badge={rowDone.LevelBadgeText}");
+                }
+                catch (Exception ex) { staError = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (staError is not null) throw new InvalidOperationException("STA 迁移后返回目录树联动验证失败", staError);
+            return Task.CompletedTask;
+        });
     }
 }

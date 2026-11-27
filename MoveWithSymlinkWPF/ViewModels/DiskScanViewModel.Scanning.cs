@@ -732,6 +732,8 @@ public partial class DiskScanViewModel
     private void GoToVolumeSelect()
     {
         if (IsBatchExecuting) return;
+        CanResumeRemainingBatch = false;
+        RemainingBatchCount = 0;
         ActiveSubView = DiskScanSubView.VolumeSelectAndScan;
     }
 
@@ -739,6 +741,9 @@ public partial class DiskScanViewModel
     private void GoToDirectoryTree()
     {
         if (!HasSnapshot || IsBatchExecuting) return;
+        CanResumeRemainingBatch = false;
+        RemainingBatchCount = 0;
+        PruneCompletedPlanItemsAndSyncTree();
         ActiveSubView = DiskScanSubView.DirectoryTree;
     }
 
@@ -746,6 +751,7 @@ public partial class DiskScanViewModel
     private async Task GoToMigrationQueueAsync()
     {
         if (IsBatchExecuting) return;
+        PruneCompletedPlanItemsAndSyncTree();
         ActiveSubView = DiskScanSubView.MigrationQueue;
         if (PlanItems.Count > 0)
         {

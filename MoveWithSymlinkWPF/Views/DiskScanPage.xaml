@@ -339,6 +339,13 @@
                                                 <Path Data="{StaticResource IconExternalLink}" Width="13" Height="13" Stretch="Uniform"
                                                       Stroke="#0078D4" StrokeThickness="1.8" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                       Visibility="{Binding IsNativeGuide, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                <Border Width="14" Height="14" CornerRadius="7" Background="#ECFDF5" BorderBrush="#10B981" BorderThickness="1.2"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        ToolTip="{Binding MigratedIconToolTip}"
+                                                        Visibility="{Binding IsMigratedInSession, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Path Data="{StaticResource IconCheck}" Width="8.5" Height="8.5" Stretch="Uniform"
+                                                          Stroke="#0F7B4B" StrokeThickness="2.2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
                                                 <Button Command="{Binding DataContext.ToggleRowInPlanCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                         CommandParameter="{Binding}"
                                                         Style="{StaticResource FluentIconButtonStyle}"

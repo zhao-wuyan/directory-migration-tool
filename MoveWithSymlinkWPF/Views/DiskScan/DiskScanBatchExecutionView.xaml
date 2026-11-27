@@ -182,6 +182,14 @@
                                     <TextBlock Text="安全停止迁移"/>
                                 </StackPanel>
                             </Button>
+                            <Button Command="{Binding ResumeRemainingBatchCommand}" Style="{StaticResource FluentPrimaryButtonStyle}"
+                                    Margin="0,0,0,8"
+                                    Visibility="{Binding CanResumeRemainingBatch, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconPlay}" Width="12" Height="12" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{Binding ResumeRemainingBatchButtonText}"/>
+                                </StackPanel>
+                            </Button>
                             <Button Content="返回目录树" Command="{Binding GoToDirectoryTreeCommand}"
                                     Style="{StaticResource FluentSecondaryButtonStyle}"
                                     Visibility="{Binding IsBatchFinished, Converter={StaticResource BoolToVisibilityConverter}}"/>
