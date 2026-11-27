@@ -252,6 +252,12 @@ public partial class HoldConfirmButton : UserControl
     {
         base.OnMouseLeftButtonUp(e);
         bool inside = IsPointInside(e.GetPosition(this));
+        // 必须在 ReleaseMouseCapture() 之前读取并消费 _isDirectPressActive：
+        // ReleaseMouseCapture() 会同步触发 OnLostMouseCapture() 将 _isDirectPressActive 置为 false，
+        // 否则单击模式（IsHoldRequired=false）永远无法触发确认。
+        bool wasDirectPress = _isDirectPressActive;
+        bool wasHolding = _isHolding;
+        _isDirectPressActive = false;
 
         if (IsMouseCaptured)
         {
@@ -260,8 +266,7 @@ public partial class HoldConfirmButton : UserControl
 
         if (!IsHoldRequired)
         {
-            bool shouldInvoke = _isDirectPressActive && inside && CanInvoke();
-            _isDirectPressActive = false;
+            bool shouldInvoke = wasDirectPress && inside && CanInvoke();
             UpdateVisualState();
             if (shouldInvoke)
             {
@@ -271,7 +276,7 @@ public partial class HoldConfirmButton : UserControl
             return;
         }
 
-        if (_isHolding)
+        if (wasHolding || _isHolding)
         {
             e.Handled = true;
             CancelHold();

@@ -1064,20 +1064,28 @@
                     Margin="0,0,0,10" />
                   <TextBlock Text="{Binding ProgressMessage}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                  <Border Background="#F8F8F8" Padding="10" Height="300" CornerRadius="3">
-                    <ScrollViewer x:Name="MainLogScrollViewer" VerticalScrollBarVisibility="Auto">
-                      <i:Interaction.Behaviors>
-                        <behaviors:AutoScrollBehavior />
-                      </i:Interaction.Behaviors>
-                      <ItemsControl ItemsSource="{Binding LogMessages}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate>
-                            <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12"
-                              TextWrapping="Wrap" Margin="0,2" />
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </ScrollViewer>
+                  <Border Background="#F8F8F8" Padding="8" Height="300" CornerRadius="4" BorderBrush="#E5E7EB" BorderThickness="1">
+                    <ListBox ItemsSource="{Binding LogMessages}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             FontFamily="Consolas"
+                             FontSize="12"
+                             Foreground="#1F2937"
+                             VirtualizingStackPanel.IsVirtualizing="True"
+                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                             ScrollViewer.CanContentScroll="True"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             behaviors:ListBoxAutoScroll.Enabled="True">
+                      <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                          <Setter Property="Padding" Value="2,1"/>
+                          <Setter Property="Background" Value="Transparent"/>
+                          <Setter Property="BorderThickness" Value="0"/>
+                          <Setter Property="Focusable" Value="False"/>
+                        </Style>
+                      </ListBox.ItemContainerStyle>
+                    </ListBox>
                   </Border>
 
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">

@@ -41,11 +41,21 @@ public static class CustomMessageBox
     }
 
     /// <summary>
-    /// 显示确认对话框（是/否）
+    /// 显示确认对话框（是/否，支持自定义按钮文案）
     /// </summary>
-    public static bool ShowQuestion(string message, string title = "确认")
+    public static bool ShowQuestion(
+        string message,
+        string title = "确认",
+        string? yesText = null,
+        string? noText = null)
     {
-        var result = MessageWindow.Show(message, title, MessageType.Question, MessageButtons.YesNo);
+        var result = MessageWindow.Show(
+            message,
+            title,
+            MessageType.Question,
+            MessageButtons.YesNo,
+            yesText: yesText,
+            noText: noText);
         return result == MessageResult.Yes;
     }
 

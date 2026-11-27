@@ -636,21 +636,11 @@ public partial class MainViewModel : ObservableObject
         await RefreshGlobalStatusAsync();
     }
 
-    public async Task<bool> ConfirmCloseAsync()
+    public Task<bool> ConfirmCloseAsync()
     {
-        if (IsOperationBusy) return false;
-        IsMigrating = true;
-        try
-        {
-            var records = await new MigrationTransactionStore().ReadAllAsync();
-            return UnverifiedExitConfirmation.Confirm(records, "关闭应用");
-        }
-        catch (Exception ex)
-        {
-            CustomMessageBox.ShowWarning($"无法核对待验证记录：{ex.Message}\n请先确认备份状态。", "暂不关闭");
-            return false;
-        }
-        finally { IsMigrating = false; }
+        // 仅当存在正在执行的迁移/清理/备份删除等后台写操作时阻止关闭；
+        // 未验证的原始备份已由顶栏「备份管理」常驻保留并提醒，不再弹出多余的退出拦截确认框。
+        return Task.FromResult(!IsOperationBusy);
     }
 
     public void CancelCurrentOperations()
@@ -674,6 +664,9 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    private UiLogBatcher? _logBatcher;
+    private UiLogBatcher LogBatcher => _logBatcher ??= new UiLogBatcher(LogMessages);
+
     private void AddLog(string message)
     {
         var formattedMessage = $"[{DateTime.Now:HH:mm:ss}] {message}";
@@ -687,10 +680,7 @@ public partial class MainViewModel : ObservableObject
             // 忽略在无控制台环境下写入失败的情况
         }
 
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            LogMessages.Add(formattedMessage);
-        });
+        LogBatcher.Enqueue(formattedMessage);
     }
 }
 

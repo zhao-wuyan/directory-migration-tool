@@ -206,9 +206,13 @@ public static class MigrationWorkflowHelper
                     return result;
                 }
                 before = copy.SourceManifest ?? throw new IOException("缺少独立复制前清单。");
-                RequireMatch(await verifier.VerifyAsync(before, data,
+                // CopyOperationExecutor 已在提升前完成源/staging 完整性核对并在提升后核验 TargetIdentity；
+                // 随后 CreateSymbolicLinkWithBackupAsync / CompleteRestoreAsync 仍会在改名切换后执行最终 RequireUnchangedAsync 复核，
+                // 此处仅做零开销身份复检，避免重复全量扫描 2 遍。
+                var postCopyIdentity = new PathIdentityService();
+                postCopyIdentity.RequireSame(
                     mode == MigrationMode.Restore ? record.StagingPath! : record.TargetPath,
-                    record.VerificationMode, ct).ConfigureAwait(false));
+                    mode == MigrationMode.Restore ? record.StagingIdentity : record.TargetIdentity);
             }
             result.TransactionId = record.TransactionId;
             record = await new MigrationTransactionStore().SaveAsync(record with
@@ -595,13 +599,27 @@ public static class MigrationWorkflowHelper
 
     private static void Publish(MigrationTransactionRecord record, IProgress<MigrationProgress>? progress)
     {
-        string message = record.Stage == MigrationStage.AwaitingUserVerification
-            ? "技术动作完成；保留数据副本，待用户验证" : $"事务阶段：{record.Stage}";
+        (int phase, double percent, double stagePercent, string message) = record.Stage switch
+        {
+            MigrationStage.Prepared => (1, 10.0, 100.0, "安全复核与重命名快检已通过"),
+            MigrationStage.Copying => (2, 15.0, 0.0, "准备执行文件复制"),
+            MigrationStage.CopyVerified => (3, 93.0, 100.0, "复制完整性核对已通过，准备改名建链"),
+            MigrationStage.SourceRenamed => (4, 96.0, 55.0, "原目录已改名保留为备份，正在复核并创建符号链接"),
+            MigrationStage.LinkCreated => (5, 98.0, 85.0, "目录符号链接已创建，正在验证可达性"),
+            MigrationStage.AwaitingUserVerification => (6, 100.0, 100.0, "技术动作完成；保留数据副本，待用户验证"),
+            MigrationStage.Cancelled => (4, 0.0, 0.0, "操作已安全取消"),
+            MigrationStage.Failed => (4, 0.0, 0.0, "操作未完成"),
+            MigrationStage.RecoveryRequired => (4, 0.0, 0.0, "需要恢复核查"),
+            _ => (1, 5.0, 50.0, $"事务阶段：{record.Stage}")
+        };
         progress?.Report(new MigrationProgress
         {
-            Stage = record.Stage, CurrentPhase = record.Stage == MigrationStage.AwaitingUserVerification ? 6 : 4,
-            PercentComplete = record.Stage == MigrationStage.AwaitingUserVerification ? 100 : 90,
-            PhaseDescription = message, Message = message
+            Stage = record.Stage,
+            CurrentPhase = phase,
+            PercentComplete = percent,
+            StagePercent = stagePercent,
+            PhaseDescription = message,
+            Message = message
         });
     }
 

@@ -11,6 +11,7 @@ public partial class BackupConfirmationViewModel(MigrationTransactionRecord reco
 {
     private Window? _window;
     private bool IsRestoreTargetBackup => BackupManagementService.IsRestoreTargetBackup(record);
+    private bool IsPartiallyDeleted => record.BackupState == BackupState.PartiallyDeleted;
 
     public BackupConfirmationPlan ConfirmationPlan { get; } = ConfirmationPolicy.EvaluateBackupConfirm(request.Mode, step);
 
@@ -24,9 +25,15 @@ public partial class BackupConfirmationViewModel(MigrationTransactionRecord reco
     /// </summary>
     public string ConfirmationText { get; private set; } = string.Empty;
 
-    public string Title => step == ConfirmationStep.First ? "第一次确认：处理原始备份" : "第二次确认：处理原始备份";
+    public string Title => step == ConfirmationStep.First
+        ? "第一次确认：处理原始备份"
+        : IsPartiallyDeleted
+            ? (request.Mode == BackupDeletionMode.Permanent ? "继续永久删除剩余备份" : "继续移入回收站")
+            : (request.Mode == BackupDeletionMode.Permanent ? "确认永久删除原始备份" : "确认移入回收站");
     public string DialogId => step == ConfirmationStep.First ? "BackupConfirmationFirst" : "BackupConfirmationSecond";
-    public string BackupPathLabel => IsRestoreTargetBackup ? "还原前目标备份（本次处理对象）" : "原始备份（本次处理对象）";
+    public string BackupPathLabel => IsPartiallyDeleted
+        ? (IsRestoreTargetBackup ? "剩余还原前目标备份（本次继续清理对象）" : "剩余原始备份（本次继续清理对象）")
+        : (IsRestoreTargetBackup ? "还原前目标备份（本次处理对象）" : "原始备份（本次处理对象）");
     public string SourcePathLabel => IsRestoreTargetBackup ? "原路径数据（已还原，保留）" : "源地址";
     public string TargetPathLabel => IsRestoreTargetBackup ? "原目标位置（已转为上方备份）" : "目标数据（保留）";
     public string BackupPath => record.BackupPath!;

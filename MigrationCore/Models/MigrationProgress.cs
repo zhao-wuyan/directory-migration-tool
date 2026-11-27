@@ -45,8 +45,23 @@ public class MigrationProgress
     public int CurrentPhase { get; set; }
 
     /// <summary>
-    /// 阶段描述
+    /// 当前阶段描述
     /// </summary>
     public string PhaseDescription { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 当前子步骤内进度百分比（0-100），供分步内嵌进度条展示
+    /// </summary>
+    public double StagePercent { get; set; }
+
+    /// <summary>
+    /// 当前子步骤已处理条目数（如核对已处理文件/目录数）
+    /// </summary>
+    public int ProcessedItems { get; set; }
+
+    /// <summary>
+    /// 当前子步骤总条目数（如核对总文件/目录数）
+    /// </summary>
+    public int TotalItems { get; set; }
 }
 

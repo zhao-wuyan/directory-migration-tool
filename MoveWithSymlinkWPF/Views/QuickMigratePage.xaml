@@ -1244,26 +1244,28 @@
                     Background="#F9FAFB"
                     BorderBrush="#E5E7EB"
                     BorderThickness="0,1,0,0"
-                    Padding="12,6">
-                <ScrollViewer x:Name="QuickMigrateLogScrollViewer"
-                              VerticalScrollBarVisibility="Auto"
-                              Style="{StaticResource ModernScrollViewer}">
-                    <i:Interaction.Behaviors>
-                        <behaviors:AutoScrollBehavior/>
-                    </i:Interaction.Behaviors>
-                    <ItemsControl ItemsSource="{Binding LogMessages}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding}"
-                                           FontFamily="Consolas"
-                                           FontSize="11"
-                                           Foreground="#374151"
-                                           TextWrapping="Wrap"
-                                           Margin="0,1"/>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                    Padding="8,4">
+                <ListBox ItemsSource="{Binding LogMessages}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         FontFamily="Consolas"
+                         FontSize="11"
+                         Foreground="#374151"
+                         VirtualizingStackPanel.IsVirtualizing="True"
+                         VirtualizingStackPanel.VirtualizationMode="Recycling"
+                         ScrollViewer.CanContentScroll="True"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         behaviors:ListBoxAutoScroll.Enabled="True">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="2,1"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="Focusable" Value="False"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
             </Border>
         </Expander>
     </Grid>

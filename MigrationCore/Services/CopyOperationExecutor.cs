@@ -58,7 +58,8 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
             }
             else CheckFinalTarget();
             Report(CopyPhase.Preparing);
-            before = await verification.CaptureAsync(source, record.VerificationMode, cancellationToken).ConfigureAwait(false);
+            before = await verification.CaptureAsync(source, record.VerificationMode, cancellationToken,
+                (done, total) => Report(CopyPhase.Preparing, processed: done, total: total)).ConfigureAwait(false);
             CopyVerificationService.ManifestHardLinkAnalysis hardLinkAnalysis = CopyVerificationService.AnalyzeManifestHardLinks(before);
             if (hardLinkAnalysis.HasExternalHardLinks)
             {
@@ -135,18 +136,20 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
             }
             else
             {
+                // 注意：不传 /UNICODE！Windows robocopy 在重定向 stdout 管道时带 /UNICODE 会吐出假 FF FE BOM 随后继续输出 OEM(GBK) 字节导致乱码；
+                // Robocopy 内部复制始终原生使用 Win32 Unicode API，不带 /UNICODE 仅让日志走稳定 OEM 文本并由 ReadOemLinesAsync 正确解码中文。
                 var arguments = new[] { source, staging, "/E", "/COPYALL", "/DCOPY:DAT", "/R:0", "/W:0", "/XJ", "/SL",
-                    "/XC", "/XN", "/XO", "/BYTES", "/FP", "/UNICODE", $"/MT:{Math.Clamp(robocopyThreads, 1, 128)}" };
+                    "/XC", "/XN", "/XO", "/BYTES", "/FP", "/NP", $"/MT:{Math.Clamp(robocopyThreads, 1, 128)}" };
                 job = new OwnedProcessJob();
-                job.Start(Path.Combine(Environment.SystemDirectory, "robocopy.exe"), arguments, parent, Encoding.Unicode);
+                job.Start(Path.Combine(Environment.SystemDirectory, "robocopy.exe"), arguments, parent, encoding: null);
                 processExited = false;
                 registration = cancellationToken.Register(() =>
                 {
                     try { job.Stop(); }
                     catch (Exception ex) { Interlocked.CompareExchange(ref stopError, ex.Message, null); }
                 });
-                stdout = Drain(job.Output, false);
-                stderr = Drain(job.Error, true);
+                stdout = DrainOem(job.OutputStream, false);
+                stderr = DrainOem(job.ErrorStream, true);
                 Task exit = job.WaitForExitAsync(cancellationToken);
                 Task lifecycle = Task.WhenAll(stdout, stderr, exit);
                 Report(CopyPhase.ProcessStarted);
@@ -185,18 +188,22 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
                 if (!processExited) throw new IOException("无法确认本任务进程集已经退出。");
                 exitCode = job.ExitCode;
                 if (exitCode is < 0 or >= 8) throw new IOException($"Robocopy {actionName}失败，退出码 {exitCode}；数据保留于 {staging}。");
+                previousBytes = Math.Max(previousBytes, FileStatsService.GetDirectorySize(staging));
+                Report(CopyPhase.Sampling, previousBytes, speed);
             }
-            Report(CopyPhase.Verifying, previousBytes);
+            int verifyTotalEstimate = Math.Max(1, before.Entries.Count * 2);
+            Report(CopyPhase.Verifying, previousBytes, 0, 0, verifyTotalEstimate);
             cancellationToken.ThrowIfCancellationRequested();
             identity.RequireSame(staging, stageIdentity);
             identity.RequireSame(parent, parentIdentity);
-            summary = await verification.VerifyAsync(before, source, staging, record.VerificationMode, cancellationToken).ConfigureAwait(false);
+            summary = await verification.VerifyAsync(before, source, staging, record.VerificationMode, cancellationToken,
+                (done, total) => Report(CopyPhase.Verifying, previousBytes, 0, done, total)).ConfigureAwait(false);
             if (!summary.IsMatch) throw new IOException(string.Join(Environment.NewLine, summary.Mismatches));
             saving = true;
             record = await store.SaveAsync(record with { Stage = MigrationStage.CopyVerified, VerificationSummary = summary },
                 record.Revision, cancellationToken).ConfigureAwait(false);
             saving = false;
-            Report(CopyPhase.Promoting, previousBytes);
+            Report(CopyPhase.Promoting, previousBytes, 0, verifyTotalEstimate, verifyTotalEstimate);
             cancellationToken.ThrowIfCancellationRequested();
             if (record.Mode == MigrationMode.Migrate)
             {
@@ -214,12 +221,12 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
                     CancellationToken.None).ConfigureAwait(false);
                 saving = false;
             }
-            Report(CopyPhase.Completed, stats.TotalBytes);
+            Report(CopyPhase.Completed, stats.TotalBytes, 0, verifyTotalEstimate, verifyTotalEstimate);
             return Result(null, false);
 
-            async Task Drain(StreamReader reader, bool error)
+            async Task DrainOem(Stream stream, bool error)
             {
-                while (await reader.ReadLineAsync(ioCancellation.Token).ConfigureAwait(false) is string line)
+                await foreach (string line in OwnedProcessJob.ReadOemLinesAsync(stream, ioCancellation.Token).ConfigureAwait(false))
                 {
                     if (!string.IsNullOrWhiteSpace(line)) logProgress?.Report($"[Robocopy-{actionName}{(error ? "-stderr" : "")}] {line}");
                 }
@@ -310,15 +317,82 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
             }
         }
 
-        void Report(CopyPhase phase, long bytes = 0, double speed = 0) => progress?.Report(new MigrationProgress
+        void Report(CopyPhase phase, long bytes = 0, double speed = 0, int processed = 0, int total = 0)
         {
-            Stage = record.Stage, CopyPhase = phase, ProcessId = job?.Id, CurrentPhase = 3,
-            PhaseDescription = $"{actionName}文件", CopiedBytes = bytes, TotalBytes = stats.TotalBytes,
-            SpeedBytesPerSecond = speed,
-            PercentComplete = phase == CopyPhase.Completed ? 90 : 10 + (stats.TotalBytes > 0 ? Math.Clamp(bytes * 80.0 / stats.TotalBytes, 0, 80) : 0),
-            EstimatedTimeRemaining = speed > 0 ? TimeSpan.FromSeconds(Math.Max(0, stats.TotalBytes - bytes) / speed) : null,
-            Message = $"{phase}：{actual}"
-        });
+            double copyRatio = stats.TotalBytes > 0 ? Math.Clamp((double)bytes / stats.TotalBytes, 0.0, 1.0) : 0.0;
+            double itemRatio = total > 0 ? Math.Clamp((double)processed / total, 0.0, 1.0) : 0.0;
+
+            int currentPhase;
+            double percentComplete;
+            double stagePercent;
+            string phaseDesc;
+
+            switch (phase)
+            {
+                case CopyPhase.Preparing:
+                    currentPhase = 2;
+                    percentComplete = 10.0 + itemRatio * 5.0;
+                    stagePercent = itemRatio * 8.0;
+                    phaseDesc = total > 0 ? $"采集{actionName}基线 ({processed:N0}/{total:N0})" : $"准备{actionName}环境";
+                    break;
+                case CopyPhase.ProcessStarted:
+                case CopyPhase.ReadingOutput:
+                case CopyPhase.WaitingForExit:
+                    currentPhase = 2;
+                    percentComplete = 15.0;
+                    stagePercent = 8.0;
+                    phaseDesc = $"启动{actionName}进程";
+                    break;
+                case CopyPhase.Sampling:
+                    currentPhase = 2;
+                    percentComplete = 15.0 + copyRatio * 65.0;
+                    stagePercent = 8.0 + copyRatio * 92.0;
+                    phaseDesc = $"{actionName}文件";
+                    break;
+                case CopyPhase.Verifying:
+                    currentPhase = 3;
+                    percentComplete = 80.0 + itemRatio * 13.0;
+                    stagePercent = itemRatio * 100.0;
+                    phaseDesc = total > 0 ? $"完整性核对 ({processed:N0}/{total:N0})" : "完整性核对";
+                    break;
+                case CopyPhase.Promoting:
+                    currentPhase = 3;
+                    percentComplete = 93.0;
+                    stagePercent = 100.0;
+                    phaseDesc = "目标目录就位";
+                    break;
+                case CopyPhase.Completed:
+                    currentPhase = 3;
+                    percentComplete = 94.0;
+                    stagePercent = 100.0;
+                    phaseDesc = $"{actionName}与核对完成";
+                    break;
+                default:
+                    currentPhase = 2;
+                    percentComplete = 15.0 + copyRatio * 65.0;
+                    stagePercent = copyRatio * 100.0;
+                    phaseDesc = $"{actionName}文件";
+                    break;
+            }
+
+            progress?.Report(new MigrationProgress
+            {
+                Stage = record.Stage,
+                CopyPhase = phase,
+                ProcessId = job?.Id,
+                CurrentPhase = currentPhase,
+                PhaseDescription = phaseDesc,
+                CopiedBytes = bytes,
+                TotalBytes = stats.TotalBytes,
+                SpeedBytesPerSecond = speed,
+                PercentComplete = percentComplete,
+                StagePercent = stagePercent,
+                ProcessedItems = processed,
+                TotalItems = total,
+                EstimatedTimeRemaining = speed > 0 ? TimeSpan.FromSeconds(Math.Max(0, stats.TotalBytes - bytes) / speed) : null,
+                Message = $"{phaseDesc}：{actual}"
+            });
+        }
 
         CopyExecutionResult Result(string? error, bool cancelled) => new()
         {

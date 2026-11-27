@@ -39,7 +39,8 @@ internal static class Program
             await RunGroupAsync("Phase2AiCases", Phase2AiCases.RunAsync),
             await RunGroupAsync("CacheAndTargetedVerifyCases", CacheAndTargetedVerifyCases.RunAsync),
             await RunGroupAsync("Phase3CleanupCases", Phase3CleanupCases.RunAsync),
-            await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync)
+            await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),
+            await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync)
         };
 
         int totalPassed = results.Sum(r => r.Passed);
@@ -1239,12 +1240,38 @@ internal static class Program
                         app.InitializeComponent();
                     }
 
-                    // 1. 实例化并布局全局备份页与磁盘扫描页（已加载 App.xaml 全部隐式样式与 FluentTheme.xaml）
+                    // 1. 实例化并布局全局备份页（含已处理/部分处理印章卡片）与迁移验证窗口（已加载 App.xaml 全部隐式样式与 FluentTheme.xaml）
                     var backupPage = new GlobalBackupPage();
+                    var backupVm = (GlobalBackupViewModel)backupPage.DataContext;
+                    var sampleRecord = new MigrationTransactionRecord
+                    {
+                        Mode = MigrationMode.Migrate,
+                        Stage = MigrationStage.AwaitingUserVerification,
+                        SourcePath = @"C:\DemoProcessed",
+                        TargetPath = @"D:\Migrated\DemoProcessed",
+                        BackupPath = @"C:\DemoProcessed.bak_demo",
+                        BackupState = BackupState.Deleted,
+                        UserVerifiedAtUtc = DateTimeOffset.UtcNow,
+                        VerificationSummary = new VerificationSummary { Mode = VerificationMode.Basic, IsMatch = true }
+                    };
+                    var processedCard = GlobalBackupViewModel.MapRecord(sampleRecord, [sampleRecord], false, _ => false, _ => false);
+                    var partialCard = GlobalBackupViewModel.MapRecord(sampleRecord with { BackupState = BackupState.PartiallyDeleted }, [sampleRecord], false, _ => true, _ => false);
+                    backupVm.FilteredItems.Add(processedCard);
+                    backupVm.FilteredItems.Add(partialCard);
                     backupPage.Measure(new Size(1000, 640));
                     backupPage.Arrange(new Rect(0, 0, 1000, 640));
                     backupPage.UpdateLayout();
                     AssertAllButtonsSafeForRenderTransform(backupPage);
+
+                    var verCtor = typeof(MigrationVerificationWindow).GetConstructor(
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                        null, [typeof(Guid)], null)
+                        ?? throw new InvalidOperationException("找不到 MigrationVerificationWindow 构造函数");
+                    var verWindow = (MigrationVerificationWindow)verCtor.Invoke([Guid.NewGuid()]);
+                    var modeCombo = FindLogicalChildByAutomationId<ComboBox>(verWindow, "VerificationBackupMode")
+                        ?? throw new InvalidOperationException("找不到 VerificationBackupMode 下拉框");
+                    Require(modeCombo.Items.Count == 3 && ((ComboBoxItem)modeCombo.Items[2]).Content?.ToString() == "永久删除",
+                        $"永久删除下拉项不应包含长按确认提示，实际为：{((ComboBoxItem)modeCombo.Items[2]).Content}");
 
                     var scanPage = new DiskScanPage();
                     var scanVm = (DiskScanViewModel)scanPage.DataContext;
@@ -1630,6 +1657,22 @@ internal static class Program
             CsrChildren = csrChildren.ToArray(),
             NamePool = pool
         };
+    }
+
+    private static T? FindLogicalChildByAutomationId<T>(DependencyObject root, string automationId)
+        where T : DependencyObject
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject dep)
+            {
+                if (dep is T typed && System.Windows.Automation.AutomationProperties.GetAutomationId(dep) == automationId)
+                    return typed;
+                var nested = FindLogicalChildByAutomationId<T>(dep, automationId);
+                if (nested is not null) return nested;
+            }
+        }
+        return null;
     }
 
     private static void AssertAllButtonsSafeForRenderTransform(DependencyObject root)

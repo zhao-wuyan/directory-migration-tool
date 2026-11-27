@@ -167,21 +167,48 @@ internal sealed class CleanupOfficialApiHandlers
                         continue;
                     }
 
-                    foreach (CleanupFileExpectation f in dirExp.ExpectedFiles)
+                    DirectoryIdentity? rootId = _identity.ReadIfExists(dirExp.RootDirectoryPath);
+                    if (rootId is null || !rootId.IsDirectory || rootId.IsReparsePoint)
+                    {
+                        skipped += dirExp.ExpectedFiles.Count;
+                        continue;
+                    }
+
+                    int workers = SafeFileOperations.ResolveIoWorkerCount(dirExp.RootDirectoryPath, dirExp.ExpectedFiles.Count);
+                    void DeleteUpdateCacheFile(CleanupFileExpectation f)
                     {
                         ct.ThrowIfCancellationRequested();
                         try
                         {
-                            DirectoryIdentity? id = _identity.ReadIfExists(f.FullPath);
-                            if (id is null || id.IsDirectory || id.IsReparsePoint) { skipped++; continue; }
-                            File.Delete(QuarantineStore.ToExtendedPath(f.FullPath));
-                            deleted++;
-                            reclaimed += f.ExpectedLogicalBytes;
+                            DirectoryIdentity? id = _identity.ReadDirectIfExists(f.FullPath, followLink: false);
+                            if (id is null || id.IsDirectory || id.IsReparsePoint)
+                            {
+                                Interlocked.Increment(ref skipped);
+                                return;
+                            }
+                            SafeFileOperations.DeleteSingleFileHandlingReadOnly(f.FullPath);
+                            Interlocked.Increment(ref deleted);
+                            Interlocked.Add(ref reclaimed, f.ExpectedLogicalBytes);
                         }
                         catch
                         {
-                            skipped++;
+                            Interlocked.Increment(ref skipped);
                         }
+                    }
+
+                    if (workers <= 1)
+                    {
+                        foreach (CleanupFileExpectation f in dirExp.ExpectedFiles)
+                        {
+                            DeleteUpdateCacheFile(f);
+                        }
+                    }
+                    else
+                    {
+                        Parallel.ForEach(
+                            dirExp.ExpectedFiles,
+                            new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct },
+                            DeleteUpdateCacheFile);
                     }
                 }
 

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -10,6 +11,7 @@ namespace MigrationCore.Services;
 // 先挂起创建，再加入独立 Job，最后恢复，消除启动后尚未登记的子进程窗口。
 internal sealed class OwnedProcessJob : IDisposable
 {
+    private const uint CpOemcp = 1;
     private readonly SafeFileHandle _job;
     private AnonymousPipeServerStream? _stdout;
     private AnonymousPipeServerStream? _stderr;
@@ -21,6 +23,8 @@ internal sealed class OwnedProcessJob : IDisposable
     public int? Id { get; private set; }
     public StreamReader Output { get; private set; } = null!;
     public StreamReader Error { get; private set; } = null!;
+    public Stream OutputStream => _stdout ?? throw new IOException("进程标准输出流未初始化。");
+    public Stream ErrorStream => _stderr ?? throw new IOException("进程标准错误流未初始化。");
     public int ExitCode => _process?.ExitCode ?? throw new IOException("进程未启动。");
     public bool HasExited => _process?.HasExited ?? (!_created || _startupExited);
     public uint ActiveProcesses
@@ -46,7 +50,7 @@ internal sealed class OwnedProcessJob : IDisposable
         }
     }
 
-    public void Start(string executable, IEnumerable<string> arguments, string workingDirectory, Encoding encoding)
+    public void Start(string executable, IEnumerable<string> arguments, string workingDirectory, Encoding? encoding)
     {
         var command = new StringBuilder();
         AppendArgument(command, executable);
@@ -55,7 +59,7 @@ internal sealed class OwnedProcessJob : IDisposable
     }
 
     // cmd 内建命令不使用 CRT argv 规则；调用者负责固定命令及已校验路径的引用。
-    public void StartCommand(string executable, string arguments, string workingDirectory, Encoding encoding)
+    public void StartCommand(string executable, string arguments, string workingDirectory, Encoding? encoding)
     {
         var command = new StringBuilder();
         AppendArgument(command, executable);
@@ -63,7 +67,7 @@ internal sealed class OwnedProcessJob : IDisposable
         StartProcess(executable, command, workingDirectory, encoding);
     }
 
-    private void StartProcess(string executable, StringBuilder command, string workingDirectory, Encoding encoding)
+    private void StartProcess(string executable, StringBuilder command, string workingDirectory, Encoding? encoding)
     {
         if (_created) throw new InvalidOperationException("一个 Job 只允许启动一次根进程。");
         _stdout = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
@@ -108,8 +112,11 @@ internal sealed class OwnedProcessJob : IDisposable
             _ = _process.SafeHandle;
             if (!AssignProcessToJobObject(_job, process.Process)) throw new Win32Exception(Marshal.GetLastWin32Error(), "无法登记复制进程归属。");
             _assigned = true;
-            Output = new StreamReader(_stdout, encoding, true, 4096, leaveOpen: true);
-            Error = new StreamReader(_stderr, encoding, true, 4096, leaveOpen: true);
+            if (encoding is not null)
+            {
+                Output = new StreamReader(_stdout, encoding, true, 4096, leaveOpen: true);
+                Error = new StreamReader(_stderr, encoding, true, 4096, leaveOpen: true);
+            }
             _thread = new SafeFileHandle(process.Thread, ownsHandle: true);
             process.Thread = IntPtr.Zero;
         }
@@ -159,6 +166,61 @@ internal sealed class OwnedProcessJob : IDisposable
         if (_process is not null) await _process.WaitForExitAsync(ct).ConfigureAwait(false);
         else if (!HasExited) throw new IOException("没有可核验的本任务进程句柄。");
         while (ActiveProcesses != 0) await Task.Delay(10, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按行读取子进程管道并使用 Windows 当前 OEM 代码页（如中文 Windows CP936/GBK）解码，
+    /// 彻底规避 robocopy /UNICODE 重定向到匿名管道时伪造 FF FE BOM 却输出 OEM 字节导致的中文乱码。
+    /// </summary>
+    public static async IAsyncEnumerable<string> ReadOemLinesAsync(Stream stream, [EnumeratorCancellation] CancellationToken ct)
+    {
+        byte[] readBuffer = new byte[4096];
+        using var lineBuffer = new MemoryStream(256);
+        int bytesRead;
+        while ((bytesRead = await stream.ReadAsync(readBuffer, ct).ConfigureAwait(false)) > 0)
+        {
+            for (int i = 0; i < bytesRead; i++)
+            {
+                byte b = readBuffer[i];
+                if (b is (byte)'\n' or (byte)'\r')
+                {
+                    if (lineBuffer.Length > 0)
+                    {
+                        yield return DecodeOemLine(lineBuffer.GetBuffer(), (int)lineBuffer.Length);
+                        lineBuffer.SetLength(0);
+                    }
+                }
+                else
+                {
+                    lineBuffer.WriteByte(b);
+                }
+            }
+        }
+        if (lineBuffer.Length > 0)
+        {
+            yield return DecodeOemLine(lineBuffer.GetBuffer(), (int)lineBuffer.Length);
+        }
+    }
+
+    internal static string DecodeOemLine(byte[] bytes, int count)
+    {
+        if (count <= 0) return string.Empty;
+        int offset = 0;
+        // 若外部进程意外写入 UTF-16LE 伪 BOM，主动剥离，避免首行多出乱码字符
+        if (count >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            offset = 2;
+            count -= 2;
+            if (count <= 0) return string.Empty;
+        }
+        int charCount = MultiByteToWideChar(CpOemcp, 0, ref bytes[offset], count, null, 0);
+        if (charCount <= 0)
+        {
+            return Encoding.UTF8.GetString(bytes, offset, count);
+        }
+        char[] chars = new char[charCount];
+        int written = MultiByteToWideChar(CpOemcp, 0, ref bytes[offset], count, chars, charCount);
+        return written > 0 ? new string(chars, 0, written) : Encoding.UTF8.GetString(bytes, offset, count);
     }
 
     public void Dispose()
@@ -230,4 +292,7 @@ internal sealed class OwnedProcessJob : IDisposable
     private static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern int MultiByteToWideChar(uint codePage, uint flags, ref byte multiByteStr, int cbMultiByte,
+        [Out] char[]? wideCharStr, int cchWideChar);
 }

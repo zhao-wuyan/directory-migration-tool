@@ -85,6 +85,88 @@ public sealed class PathIdentityService
     }
 
     /// <summary>
+    /// 单次句柄读取单个路径自身身份、链接数、属性、逻辑大小与写入时间（不重复遍历祖先链）。
+    /// 仅在调用方已核验根目录及全部已展开父目录为非重解析普通目录时使用；若对象为重解析点或卷序列号变化则自动回退读取完整卷 GUID。
+    /// </summary>
+    internal (DirectoryIdentity Identity, uint LinkCount, FileAttributes Attributes, long Length, DateTime LastWriteTimeUtc)
+        ReadDirectMetadataWithLinkCount(
+            string path,
+            string expectedVolumeGuid,
+            uint expectedVolumeSerial,
+            bool followLink = false)
+    {
+        path = Normalize(path);
+        using SafeFileHandle handle = CreateFileW(@"\\?\" + path, 0, 7, IntPtr.Zero, 3,
+            0x02000000U | (followLink ? 0U : 0x00200000U), IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), $"读取对象身份失败：{path}");
+        return ReadMetadataFromHandle(handle, path, expectedVolumeGuid, expectedVolumeSerial, followLink);
+    }
+
+    /// <summary>
+    /// 直接从已打开的对象句柄读取身份、链接数、属性、逻辑大小与写入时间（零额外 CreateFileW / 祖先链遍历）。
+    /// 用于已持锁句柄的 TOCTOU 复核，既更快又避免二次按路径重开句柄。
+    /// </summary>
+    internal (DirectoryIdentity Identity, uint LinkCount, FileAttributes Attributes, long Length, DateTime LastWriteTimeUtc)
+        ReadMetadataFromHandle(
+            SafeFileHandle handle,
+            string path,
+            string expectedVolumeGuid,
+            uint expectedVolumeSerial,
+            bool followLink = false)
+    {
+        if (!GetFileInformationByHandle(handle, out FileInformation info))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), $"读取文件 ID 失败：{path}");
+
+        bool isReparse = (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0;
+        bool isDirectory = (info.Attributes & (uint)FileAttributes.Directory) != 0;
+        string volumeGuid;
+        if (!followLink && !isReparse && info.VolumeSerialNumber == expectedVolumeSerial && !string.IsNullOrEmpty(expectedVolumeGuid))
+        {
+            volumeGuid = expectedVolumeGuid;
+        }
+        else
+        {
+            volumeGuid = ReadVolumeGuidFromHandle(handle, path);
+        }
+
+        var identity = new DirectoryIdentity(
+            volumeGuid,
+            info.VolumeSerialNumber,
+            ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow,
+            isReparse,
+            isDirectory);
+        long length = isDirectory ? 0 : ((long)info.FileSizeHigh << 32) | info.FileSizeLow;
+        long fileTime = ((long)info.LastWriteTime.dwHighDateTime << 32) | (uint)info.LastWriteTime.dwLowDateTime;
+        DateTime lastWriteUtc = DateTime.FromFileTimeUtc(fileTime);
+        return (identity, Math.Max(1u, info.NumberOfLinks), (FileAttributes)info.Attributes, length, lastWriteUtc);
+    }
+
+    internal void RequireSameDirect(string path, DirectoryIdentity expected, string expectedVolumeGuid, uint expectedVolumeSerial)
+    {
+        var (actual, _, _, _, _) = ReadDirectMetadataWithLinkCount(path, expectedVolumeGuid, expectedVolumeSerial, followLink: false);
+        if (actual != expected)
+            throw new IOException($"路径身份不符：{path}");
+    }
+
+    private static string ReadVolumeGuidFromHandle(SafeFileHandle handle, string path)
+    {
+        var name = new StringBuilder(512);
+        uint length = GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 1);
+        if (length >= name.Capacity)
+        {
+            name = new StringBuilder(checked((int)length + 1));
+            length = GetFinalPathNameByHandleW(handle, name, (uint)name.Capacity, 1);
+        }
+        if (length == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), $"读取最终卷路径失败：{path}");
+        string final = name.ToString();
+        const int rootLength = 49;
+        if (length >= name.Capacity || final.Length < rootLength || !final.StartsWith(@"\\?\Volume{", StringComparison.Ordinal)
+            || final[47] != '}' || final[48] != '\\' || !Guid.TryParseExact(final.AsSpan(11, 36), "D", out Guid volume) || volume == Guid.Empty)
+            throw new IOException($"无法核对本地卷 GUID：{path}");
+        return final[..rootLength].ToUpperInvariant();
+    }
+
+    /// <summary>
     /// 单次句柄读取文件自身身份、大小与修改时间（不重复遍历祖先链），用于极小目录或批量目录枚举回退探测。
     /// </summary>
     internal bool TryReadDirectFileMetadata(

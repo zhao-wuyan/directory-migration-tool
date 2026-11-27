@@ -617,38 +617,8 @@ public sealed class QuarantineStore
         }, ct);
     }
 
-    private static int ResolveMoveWorkerCount(string driveRoot, int unitCount)
-    {
-        if (unitCount < 16)
-        {
-            return 1;
-        }
-
-        StorageMediaKind media = StorageMediaDetector.Detect(driveRoot);
-        if (media != StorageMediaKind.Ssd)
-        {
-            return 1;
-        }
-
-        bool isNtfs = true;
-        try
-        {
-            var di = new DriveInfo(driveRoot);
-            if (di.IsReady)
-            {
-                isNtfs = string.Equals(di.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-        catch
-        {
-        }
-
-        int cpu = Environment.ProcessorCount;
-        // NTFS SSD 启用 2~6 线程；ReFS/其他文件系统 SSD 采用更温和的 2~4 线程以契合写时复制元数据锁特性
-        return isNtfs
-            ? Math.Clamp(cpu / 2, 2, 6)
-            : Math.Clamp(cpu / 4, 2, 4);
-    }
+    private static int ResolveMoveWorkerCount(string driveRoot, int unitCount) =>
+        SafeFileOperations.ResolveIoWorkerCount(driveRoot, unitCount);
 
     /// <summary>
     /// 恢复隔离区批次到原路径。
@@ -692,51 +662,65 @@ public sealed class QuarantineStore
             int restored = 0;
             int restoredWithSuffix = 0;
             int skippedOrFailed = 0;
-            var remainingEntries = new List<QuarantineEntryRecord>();
-            var details = new List<string>();
+            var remainingEntries = new ConcurrentBag<QuarantineEntryRecord>();
+            var details = new ConcurrentQueue<string>();
             string suffixStamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
 
-            foreach (QuarantineEntryRecord entry in batch.Entries)
+            // 缓存祖先链重解析点核验与已重建父目录，消除海量同目录文件恢复时的 O(depth²) 冗余 CreateFileW
+            var ancestorReparseCache = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            var createdParents = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+            // 无后缀冲突模式下若目标路径彼此唯一，按存储介质并发执行原子 MoveFileExW
+            bool canParallelRestore = !allowConflictSuffix
+                && batch.Entries.Length >= 16
+                && HasUniqueTargetPaths(batch.Entries);
+            int workerCount = canParallelRestore ? ResolveMoveWorkerCount(batch.DriveRoot, batch.Entries.Length) : 1;
+
+            void RestoreSingleEntry(QuarantineEntryRecord entry)
             {
                 ct.ThrowIfCancellationRequested();
 
                 string quarantinedPath = Path.Combine(batchDir, entry.QuarantinedRelativePath);
                 if (!ExistsOnDisk(quarantinedPath))
                 {
-                    skippedOrFailed++;
-                    details.Add($"隔离文件缺失：{entry.OriginalFullPath}");
-                    continue;
+                    Interlocked.Increment(ref skippedOrFailed);
+                    details.Enqueue($"隔离文件缺失：{entry.OriginalFullPath}");
+                    return;
                 }
 
                 string targetPath = PathIdentityService.Normalize(entry.OriginalFullPath);
                 string? targetParent = Path.GetDirectoryName(targetPath);
                 if (string.IsNullOrWhiteSpace(targetParent))
                 {
-                    skippedOrFailed++;
+                    Interlocked.Increment(ref skippedOrFailed);
                     remainingEntries.Add(entry);
-                    details.Add($"目标父目录无效：{targetPath}");
-                    continue;
+                    details.Enqueue($"目标父目录无效：{targetPath}");
+                    return;
                 }
 
-                // 防穿链：核验目标父目录链非重解析点
-                if (HasReparsePointInExistingAncestors(targetParent))
+                // 防穿链：缓存化核验目标父目录链非重解析点
+                if (SafeFileOperations.HasReparsePointInExistingAncestorsCached(_identity, targetParent, ancestorReparseCache))
                 {
-                    skippedOrFailed++;
+                    Interlocked.Increment(ref skippedOrFailed);
                     remainingEntries.Add(entry);
-                    details.Add($"安全拦截（恢复目标父目录含重解析点）：{targetParent}");
-                    continue;
+                    details.Enqueue($"安全拦截（恢复目标父目录含重解析点）：{targetParent}");
+                    return;
                 }
 
-                try
+                if (!createdParents.ContainsKey(targetParent))
                 {
-                    Directory.CreateDirectory(ToExtendedPath(targetParent));
-                }
-                catch (Exception ex)
-                {
-                    skippedOrFailed++;
-                    remainingEntries.Add(entry);
-                    details.Add($"无法重建原父目录：{targetParent}（{ex.Message}）");
-                    continue;
+                    try
+                    {
+                        Directory.CreateDirectory(ToExtendedPath(targetParent));
+                        createdParents.TryAdd(targetParent, 1);
+                    }
+                    catch (Exception ex)
+                    {
+                        Interlocked.Increment(ref skippedOrFailed);
+                        remainingEntries.Add(entry);
+                        details.Enqueue($"无法重建原父目录：{targetParent}（{ex.Message}）");
+                        return;
+                    }
                 }
 
                 bool usedSuffix = false;
@@ -744,10 +728,10 @@ public sealed class QuarantineStore
                 {
                     if (!allowConflictSuffix)
                     {
-                        skippedOrFailed++;
+                        Interlocked.Increment(ref skippedOrFailed);
                         remainingEntries.Add(entry);
-                        details.Add($"原路径已存在文件（已拒绝覆盖）：{targetPath}");
-                        continue;
+                        details.Enqueue($"原路径已存在文件（已拒绝覆盖）：{targetPath}");
+                        return;
                     }
 
                     targetPath = BuildNonCollidingRestoredPath(targetPath, entry.IsDirectory, suffixStamp);
@@ -757,36 +741,55 @@ public sealed class QuarantineStore
                 if (!MoveFileExW(ToExtendedPath(quarantinedPath), ToExtendedPath(targetPath), 0))
                 {
                     int err = Marshal.GetLastWin32Error();
-                    skippedOrFailed++;
+                    Interlocked.Increment(ref skippedOrFailed);
                     remainingEntries.Add(entry);
-                    details.Add($"恢复失败：{entry.OriginalFullPath}（{new Win32Exception(err).Message}）");
-                    continue;
+                    details.Enqueue($"恢复失败：{entry.OriginalFullPath}（{new Win32Exception(err).Message}）");
+                    return;
                 }
 
                 if (usedSuffix)
                 {
-                    restoredWithSuffix++;
-                    details.Add($"已保留双方并恢复至：{targetPath}");
+                    Interlocked.Increment(ref restoredWithSuffix);
+                    details.Enqueue($"已保留双方并恢复至：{targetPath}");
                 }
                 else
                 {
-                    restored++;
+                    Interlocked.Increment(ref restored);
                 }
             }
 
+            if (workerCount <= 1)
+            {
+                for (int i = 0; i < batch.Entries.Length; i++)
+                {
+                    RestoreSingleEntry(batch.Entries[i]);
+                }
+            }
+            else
+            {
+                Parallel.ForEach(
+                    batch.Entries,
+                    new ParallelOptions { MaxDegreeOfParallelism = workerCount, CancellationToken = ct },
+                    RestoreSingleEntry);
+            }
+
+            QuarantineEntryRecord[] remainingArray = remainingEntries.IsEmpty
+                ? []
+                : remainingEntries.OrderBy(e => e.ShortId, StringComparer.Ordinal).ToArray();
+
             bool removedBatch = false;
-            if (remainingEntries.Count == 0 && skippedOrFailed == 0)
+            if (remainingArray.Length == 0 && skippedOrFailed == 0)
             {
                 TryDeleteEmptyBatchDir(batchDir);
                 removedBatch = !Directory.Exists(ToExtendedPath(batchDir));
             }
-            else if (remainingEntries.Count > 0)
+            else if (remainingArray.Length > 0)
             {
                 QuarantineBatchRecord updated = batch with
                 {
-                    Entries = remainingEntries.ToArray(),
-                    ItemCount = remainingEntries.Count,
-                    TotalBytes = remainingEntries.Sum(e => e.SizeBytes)
+                    Entries = remainingArray,
+                    ItemCount = remainingArray.Length,
+                    TotalBytes = remainingArray.Sum(e => e.SizeBytes)
                 };
                 WriteManifestAtomically(batchDir, updated);
             }
@@ -851,39 +854,44 @@ public sealed class QuarantineStore
             int deletedCount = 0;
             int failedCount = 0;
             long freedBytes = 0;
-            var remainingEntries = new List<QuarantineEntryRecord>();
-            var details = new List<string>();
+            var remainingEntries = new ConcurrentBag<QuarantineEntryRecord>();
+            var details = new ConcurrentQueue<string>();
 
             const int MaxColdPathLockProbesPerBatch = 20;
             int lockProbeCount = 0;
 
-            foreach (QuarantineEntryRecord entry in batch.Entries)
+            int outerWorkers = ResolveMoveWorkerCount(batch.DriveRoot, batch.Entries.Length);
+            // 若批次内是少量折叠后的大型目录，将并发度下沉至子树叶文件删除；若外层已并发，内层保持 1 避免过度订阅
+            int innerDirWorkers = outerWorkers > 1
+                ? 1
+                : SafeFileOperations.ResolveIoWorkerCount(batch.DriveRoot, itemCount: 64);
+
+            void DeleteSingleQuarantineEntry(QuarantineEntryRecord entry)
             {
                 ct.ThrowIfCancellationRequested();
                 string itemPath = Path.Combine(batchDir, entry.QuarantinedRelativePath);
                 if (!ExistsOnDisk(itemPath))
                 {
-                    deletedCount++;
-                    continue;
+                    Interlocked.Increment(ref deletedCount);
+                    return;
                 }
 
                 try
                 {
-                    DeleteEntrySafelyNoReparseFollow(itemPath);
-                    deletedCount++;
-                    freedBytes += entry.SizeBytes;
+                    SafeFileOperations.DeleteTreeNoReparseFollow(itemPath, innerDirWorkers, ct);
+                    Interlocked.Increment(ref deletedCount);
+                    Interlocked.Add(ref freedBytes, entry.SizeBytes);
                 }
                 catch (Exception ex)
                 {
-                    failedCount++;
+                    Interlocked.Increment(ref failedCount);
                     remainingEntries.Add(entry);
 
                     string lockNote = string.Empty;
                     if (!entry.IsDirectory
-                        && lockProbeCount < MaxColdPathLockProbesPerBatch
-                        && (ex is UnauthorizedAccessException or IOException))
+                        && (ex is UnauthorizedAccessException or IOException)
+                        && Interlocked.Increment(ref lockProbeCount) <= MaxColdPathLockProbesPerBatch)
                     {
-                        lockProbeCount++;
                         LockingProcessInfo[] lockers = FileLockInspector.FindLockingProcesses(itemPath, maxResults: 3);
                         if (lockers.Length > 0)
                         {
@@ -891,48 +899,70 @@ public sealed class QuarantineStore
                         }
                     }
 
-                    details.Add($"删除失败（已保留）：{entry.OriginalFullPath}（{lockNote}{ex.Message}）");
+                    details.Enqueue($"删除失败（已保留）：{entry.OriginalFullPath}（{lockNote}{ex.Message}）");
                 }
             }
 
-            if (failedCount == 0)
+            if (outerWorkers <= 1)
             {
-                try
+                for (int i = 0; i < batch.Entries.Length; i++)
                 {
-                    DeleteEntrySafelyNoReparseFollow(batchDir);
-                }
-                catch (Exception ex)
-                {
-                    failedCount++;
-                    details.Add($"清理批次空壳目录失败：{ex.Message}");
+                    DeleteSingleQuarantineEntry(batch.Entries[i]);
                 }
             }
             else
             {
+                Parallel.ForEach(
+                    batch.Entries,
+                    new ParallelOptions { MaxDegreeOfParallelism = outerWorkers, CancellationToken = ct },
+                    DeleteSingleQuarantineEntry);
+            }
+
+            int finalDeletedCount = Volatile.Read(ref deletedCount);
+            int finalFailedCount = Volatile.Read(ref failedCount);
+            long finalFreedBytes = Volatile.Read(ref freedBytes);
+
+            if (finalFailedCount == 0)
+            {
+                try
+                {
+                    SafeFileOperations.DeleteTreeNoReparseFollow(batchDir, innerDirWorkers, ct);
+                }
+                catch (Exception ex)
+                {
+                    finalFailedCount++;
+                    details.Enqueue($"清理批次空壳目录失败：{ex.Message}");
+                }
+            }
+            else
+            {
+                QuarantineEntryRecord[] remainingArray = remainingEntries
+                    .OrderBy(e => e.ShortId, StringComparer.Ordinal)
+                    .ToArray();
                 QuarantineBatchRecord updated = batch with
                 {
-                    Entries = remainingEntries.ToArray(),
-                    ItemCount = remainingEntries.Count,
-                    TotalBytes = remainingEntries.Sum(e => e.SizeBytes)
+                    Entries = remainingArray,
+                    ItemCount = remainingArray.Length,
+                    TotalBytes = remainingArray.Sum(e => e.SizeBytes)
                 };
                 WriteManifestAtomically(batchDir, updated);
             }
 
-            bool fullyDeleted = failedCount == 0 && !Directory.Exists(ToExtendedPath(batchDir));
-            bool partiallyDeleted = !fullyDeleted && deletedCount > 0;
+            bool fullyDeleted = finalFailedCount == 0 && !Directory.Exists(ToExtendedPath(batchDir));
+            bool partiallyDeleted = !fullyDeleted && finalDeletedCount > 0;
             string message = fullyDeleted
-                ? $"已永久删除隔离批次「{batch.DisplayTitle}」（预计释放 {FileStatsService.FormatBytes(freedBytes)}）。"
+                ? $"已永久删除隔离批次「{batch.DisplayTitle}」（预计释放 {FileStatsService.FormatBytes(finalFreedBytes)}）。"
                 : partiallyDeleted
-                    ? $"部分删除：已删除 {deletedCount} 项，仍有 {failedCount} 项未能删除并保留在隔离区。"
-                    : $"永久删除失败：共 {failedCount} 项未能删除。";
+                    ? $"部分删除：已删除 {finalDeletedCount} 项，仍有 {finalFailedCount} 项未能删除并保留在隔离区。"
+                    : $"永久删除失败：共 {finalFailedCount} 项未能删除。";
 
             return new QuarantineDeleteResult(
                 batch.BatchId,
                 fullyDeleted,
                 partiallyDeleted,
-                freedBytes,
-                deletedCount,
-                failedCount,
+                finalFreedBytes,
+                finalDeletedCount,
+                finalFailedCount,
                 message,
                 details.ToArray());
         }, ct);
@@ -1063,40 +1093,17 @@ public sealed class QuarantineStore
         File.Move(ToExtendedPath(tempPath), ToExtendedPath(manifestPath), overwrite: true);
     }
 
-    private static void DeleteEntrySafelyNoReparseFollow(string path)
+    private static bool HasUniqueTargetPaths(QuarantineEntryRecord[] entries)
     {
-        string ext = ToExtendedPath(path);
-        FileAttributes attrs = File.GetAttributes(ext);
-        if ((attrs & FileAttributes.ReparsePoint) != 0)
+        var seen = new HashSet<string>(entries.Length, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < entries.Length; i++)
         {
-            throw new IOException($"安全拦截：隔离区内意外出现重解析点，拒绝递归删除：{path}");
-        }
-
-        if ((attrs & FileAttributes.Directory) == 0)
-        {
-            if ((attrs & FileAttributes.ReadOnly) != 0)
+            if (!seen.Add(entries[i].OriginalFullPath))
             {
-                File.SetAttributes(ext, attrs & ~FileAttributes.ReadOnly);
+                return false;
             }
-            File.Delete(ext);
-            return;
         }
-
-        foreach (string file in Directory.GetFiles(ext))
-        {
-            DeleteEntrySafelyNoReparseFollow(StripExtendedPrefix(file));
-        }
-
-        foreach (string subDir in Directory.GetDirectories(ext))
-        {
-            DeleteEntrySafelyNoReparseFollow(StripExtendedPrefix(subDir));
-        }
-
-        if ((attrs & FileAttributes.ReadOnly) != 0)
-        {
-            File.SetAttributes(ext, attrs & ~FileAttributes.ReadOnly);
-        }
-        Directory.Delete(ext, recursive: false);
+        return true;
     }
 
     private static void TryDeleteEmptyBatchDir(string batchDir)
@@ -1134,24 +1141,6 @@ public sealed class QuarantineStore
         }
     }
 
-    private bool HasReparsePointInExistingAncestors(string path)
-    {
-        string normalized = PathIdentityService.Normalize(path);
-        for (int end = 3; end <= normalized.Length;)
-        {
-            string seg = normalized[..end];
-            DirectoryIdentity? id = _identity.ReadIfExists(seg);
-            if (id is { IsReparsePoint: true })
-            {
-                return true;
-            }
-            if (end == normalized.Length) break;
-            int next = normalized.IndexOf('\\', end + 1);
-            end = next < 0 ? normalized.Length : next;
-        }
-        return false;
-    }
-
     private static string BuildNonCollidingRestoredPath(string originalPath, bool isDirectory, string stamp)
     {
         string parent = Path.GetDirectoryName(originalPath)!;
@@ -1182,26 +1171,9 @@ public sealed class QuarantineStore
     /// <summary>
     /// 转换为 Windows \\?\ 扩展长路径前缀，彻底规避 260 字符 MAX_PATH 限制。
     /// </summary>
-    public static string ToExtendedPath(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return path;
-        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
-        string full = Path.GetFullPath(path);
-        if (full.StartsWith(@"\\", StringComparison.Ordinal))
-        {
-            return @"\\?\UNC\" + full[2..];
-        }
-        return @"\\?\" + full;
-    }
+    public static string ToExtendedPath(string path) => SafeFileOperations.ToExtendedPath(path);
 
-    private static string StripExtendedPrefix(string path)
-    {
-        if (path.StartsWith(@"\\?\UNC\", StringComparison.Ordinal))
-        {
-            return @"\\" + path[8..];
-        }
-        return path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
-    }
+    private static string StripExtendedPrefix(string path) => SafeFileOperations.StripExtendedPrefix(path);
 
     private const uint InvalidFileAttributes = 0xFFFFFFFF;
     private const uint FileAttributeDirectory = 0x00000010;

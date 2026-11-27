@@ -302,10 +302,18 @@ public partial class DiskScanViewModel : ObservableObject
 
     public string ActiveVerifyModeText => UseContentHash ? "完整 SHA-256 哈希" : "快速元数据核对";
 
-    [ObservableProperty] private int _execStep1State;
-    [ObservableProperty] private int _execStep2State;
-    [ObservableProperty] private int _execStep3State;
-    [ObservableProperty] private int _execStep4State;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExecStep1StateTag))] private int _execStep1State;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExecStep2StateTag))] private int _execStep2State;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExecStep3StateTag))] private int _execStep3State;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ExecStep4StateTag))] private int _execStep4State;
+    public string ExecStep1StateTag => ExecStep1State.ToString();
+    public string ExecStep2StateTag => ExecStep2State.ToString();
+    public string ExecStep3StateTag => ExecStep3State.ToString();
+    public string ExecStep4StateTag => ExecStep4State.ToString();
+    [ObservableProperty] private double _execStep1Percent;
+    [ObservableProperty] private double _execStep2Percent;
+    [ObservableProperty] private double _execStep3Percent;
+    [ObservableProperty] private double _execStep4Percent;
     [ObservableProperty] private string _execStep1Note = "等待开始";
     [ObservableProperty] private string _execStep2Note = "等待复核通过";
     [ObservableProperty] private string _execStep3Note = "等待复制完成";

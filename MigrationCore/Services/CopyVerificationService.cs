@@ -1,9 +1,13 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MigrationCore.Models;
+using MigrationCore.Services.Scanning;
 
 namespace MigrationCore.Services;
 
@@ -13,10 +17,26 @@ public sealed class CopyVerificationService
     private const FileAttributes SupportedAttributes = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System
         | FileAttributes.Archive | FileAttributes.Normal | FileAttributes.Temporary | FileAttributes.NotContentIndexed | FileAttributes.Directory;
     private readonly PathIdentityService _identity = new();
-    private static readonly EnumerationOptions Enumeration = new()
+
+    private readonly record struct EnumeratedDirectory(string FullPath, string RelativePath, string ParentPath, ulong EnumFileId);
+    private readonly record struct EnumeratedFile(string FullPath, string RelativePath, string ParentPath, long Length, long LastWriteUtcTicks, ulong EnumFileId);
+
+    internal readonly struct ByteArrayKey(byte[] bytes) : IEquatable<ByteArrayKey>
     {
-        AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false
-    };
+        private readonly byte[] _bytes = bytes;
+        private readonly int _hash = ComputeHash(bytes);
+
+        private static int ComputeHash(byte[] data)
+        {
+            var hc = new HashCode();
+            hc.AddBytes(data);
+            return hc.ToHashCode();
+        }
+
+        public bool Equals(ByteArrayKey other) => _hash == other._hash && _bytes.AsSpan().SequenceEqual(other._bytes);
+        public override bool Equals(object? obj) => obj is ByteArrayKey other && Equals(other);
+        public override int GetHashCode() => _hash;
+    }
 
     // 路径无关的规范摘要：重命名后仍可与持久化基线比较，不重新认领当前集合。
     public static string Fingerprint(FileManifest manifest, bool includeIdentity, bool copiedRoot = false)
@@ -65,32 +85,322 @@ public sealed class CopyVerificationService
         return Convert.ToHexString(hash.Hash!);
     }
 
-    public async Task<FileManifest> CaptureAsync(string root, VerificationMode mode, CancellationToken ct)
+    public Task<FileManifest> CaptureAsync(string root, VerificationMode mode, CancellationToken ct) =>
+        CaptureAsync(root, mode, ct, progress: null);
+
+    public async Task<FileManifest> CaptureAsync(string root, VerificationMode mode, CancellationToken ct,
+        Action<int, int>? progress)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         root = PathIdentityService.Normalize(root);
         MigrationRuntime.AssertDataPath(root);
         DirectoryIdentity rootIdentity = _identity.ReadDirectory(root, false);
         if (rootIdentity.IsReparsePoint) throw new IOException($"不能核对未知重解析目录：{root}");
-        var entries = new Dictionary<string, FileManifestEntry>(StringComparer.OrdinalIgnoreCase);
-        var directorySecurity = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        var pending = new Stack<FileSystemInfo>();
-        pending.Push(new DirectoryInfo(root));
-        while (pending.TryPop(out FileSystemInfo? info))
+
+        string rootParentPath = Path.GetDirectoryName(root) ?? throw new IOException("无法定位 ACL 父目录。");
+        var directories = new List<EnumeratedDirectory>(64)
         {
-            FileManifestEntry entry = await CaptureEntryAsync(info, root, mode, directorySecurity, FileShare.Read, ct).ConfigureAwait(false);
-            if (!entries.TryAdd(entry.RelativePath, entry)) throw new IOException($"相对路径存在大小写歧义：{entry.RelativePath}");
-            if (entry.IsDirectory)
+            new(root, "", rootParentPath, rootIdentity.FileId)
+        };
+        var files = new List<EnumeratedFile>(256);
+        var seenRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "" };
+
+        // 阶段 1：通过 Win32 GetFileInformationByHandleEx(FileIdBothDirectoryInfo) 64KiB 批量枚举目录树（严格 OPEN_REPARSE_POINT 不跟随符号链接）
+        byte[] enumBuffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batchBuffer = new List<ParsedDirEntrySlice>(256);
+        var dirQueue = new Queue<(string FullPath, string RelativePath)>();
+        dirQueue.Enqueue((root, ""));
+        try
+        {
+            while (dirQueue.Count > 0)
             {
-                foreach (FileSystemInfo child in ((DirectoryInfo)info).EnumerateFileSystemInfos("*", Enumeration)) pending.Push(child);
+                ct.ThrowIfCancellationRequested();
+                (string currentDir, string currentRel) = dirQueue.Dequeue();
+                string? unsupportedError = null;
+                string? duplicateError = null;
+
+                DirectoryEnumStatus enumStatus = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
+                    currentDir,
+                    isRootDirectory: currentRel.Length == 0,
+                    ref enumBuffer,
+                    batchBuffer,
+                    (buf, batch) =>
+                    {
+                        for (int i = 0; i < batch.Count; i++)
+                        {
+                            ParsedDirEntrySlice slice = batch[i];
+                            string name = Encoding.Unicode.GetString(buf, slice.NameOffset, slice.NameByteLength);
+                            string childFull = Path.Combine(currentDir, name);
+                            FileAttributes rawAttrs = (FileAttributes)slice.RawAttributes;
+                            if (slice.IsReparsePoint || (rawAttrs & ~SupportedAttributes) != 0)
+                            {
+                                unsupportedError ??= $"存在无法安全保存或核对的重解析点/属性：{childFull} ({rawAttrs})";
+                                return;
+                            }
+
+                            string childRel = currentRel.Length == 0 ? name : currentRel + "\\" + name;
+                            if (!seenRelativePaths.Add(childRel))
+                            {
+                                duplicateError ??= $"相对路径存在大小写歧义：{childRel}";
+                                return;
+                            }
+
+                            if (slice.IsDirectory)
+                            {
+                                directories.Add(new EnumeratedDirectory(childFull, childRel, currentDir, slice.FileId));
+                                dirQueue.Enqueue((childFull, childRel));
+                            }
+                            else
+                            {
+                                files.Add(new EnumeratedFile(childFull, childRel, currentDir, slice.LogicalBytes, slice.LastWriteUtcTicks, slice.FileId));
+                            }
+                        }
+                    },
+                    ct);
+
+                if (unsupportedError is not null) throw new IOException(unsupportedError);
+                if (duplicateError is not null) throw new IOException(duplicateError);
+                if (enumStatus == DirectoryEnumStatus.Cancelled) ct.ThrowIfCancellationRequested();
+                if (enumStatus == DirectoryEnumStatus.AccessDenied) throw new UnauthorizedAccessException($"无法访问目录：{currentDir}");
+                if (enumStatus != DirectoryEnumStatus.Ok) throw new IOException($"无法完整枚举目录（{enumStatus}）：{currentDir}");
             }
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(enumBuffer);
+        }
+
+        int totalItems = directories.Count + files.Count;
+        int processedItems = 0;
+        progress?.Invoke(0, totalItems);
+
+        var entries = new Dictionary<string, FileManifestEntry>(totalItems, StringComparer.OrdinalIgnoreCase);
+        var directorySecurity = new Dictionary<string, byte[]>(directories.Count + 1, StringComparer.OrdinalIgnoreCase);
+        // 仅在根父目录做一次祖先链 ACL 预热，避免每个子项重复回溯盘符祖先
+        _ = CanonicalDirectorySecurity(rootParentPath, root, directorySecurity);
+
+        // 阶段 2：按 BFS 自顶向下采集全部目录的规范化 ACL、身份与 ADS（父目录规范 ACL 必然先于子目录就绪）
+        var dirAclCache = new Dictionary<string, Dictionary<ByteArrayKey, (string Sddl, byte[] Canonical)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (EnumeratedDirectory dir in directories)
+        {
+            ct.ThrowIfCancellationRequested();
+            byte[] descriptor = new DirectoryInfo(dir.FullPath).GetAccessControl(SecuritySections).GetSecurityDescriptorBinaryForm();
+            byte[] parentSecurity = directorySecurity[dir.ParentPath];
+
+            string acl;
+            byte[] canonicalDirectory;
+            if (!dirAclCache.TryGetValue(dir.ParentPath, out var parentDirCache))
+            {
+                parentDirCache = new Dictionary<ByteArrayKey, (string, byte[])>();
+                dirAclCache[dir.ParentPath] = parentDirCache;
+            }
+            var aclKey = new ByteArrayKey(descriptor);
+            if (parentDirCache.TryGetValue(aclKey, out var cachedDirAcl))
+            {
+                acl = cachedDirAcl.Sddl;
+                canonicalDirectory = cachedDirAcl.Canonical;
+            }
+            else
+            {
+                (acl, byte[]? canonical) = CanonicalAcl(descriptor, parentSecurity, directory: true, captureDescriptor: true);
+                canonicalDirectory = canonical!;
+                parentDirCache[aclKey] = (acl, canonicalDirectory);
+            }
+            directorySecurity[dir.FullPath] = canonicalDirectory;
+
+            List<AlternateStreamManifest>? streams = null;
+            foreach (var stream in EnumerateStreams(dir.FullPath))
+            {
+                ct.ThrowIfCancellationRequested();
+                string? hash = mode == VerificationMode.ContentHash
+                    ? await HashAsync(dir.FullPath + stream.Name[..^6], stream.Length, ct, FileShare.Read).ConfigureAwait(false) : null;
+                (streams ??= []).Add(new AlternateStreamManifest(stream.Name, stream.Length, hash));
+            }
+            streams?.Sort((a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+
+            var (id, _, attributes, _, lastWriteUtc) = _identity.ReadDirectMetadataWithLinkCount(
+                dir.FullPath, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+            if (id.IsReparsePoint || !id.IsDirectory || (attributes & ~SupportedAttributes) != 0)
+                throw new IOException($"存在无法安全保存或核对的重解析点/属性：{dir.FullPath} ({attributes})");
+            if (dir.EnumFileId != 0 && id.FileId != dir.EnumFileId)
+                throw new IOException($"目录身份在核对期间变化：{dir.FullPath}");
+
+            entries[dir.RelativePath] = new FileManifestEntry(
+                dir.RelativePath, true, 0, lastWriteUtc, attributes, acl,
+                streams?.ToArray() ?? [], null, id, 1u);
+
+            int done = Interlocked.Increment(ref processedItems);
+            if (done % 64 == 0 || done == totalItems) progress?.Invoke(done, totalItems);
+        }
+
+        // 阶段 3：多线程并发采集全部文件元数据（跳过冗余祖先链重复打开 + 同父目录原始安全描述符 SDDL 缓存）
+        if (files.Count > 0)
+        {
+            StorageMediaKind media = StorageMediaDetector.Detect(root[..3]);
+            int maxWorkers = media == StorageMediaKind.Hdd ? 2 : Math.Clamp(Environment.ProcessorCount, 2, 8);
+            var fileResults = new FileManifestEntry[files.Count];
+            var fileAclCache = new ConcurrentDictionary<string, ConcurrentDictionary<ByteArrayKey, string>>(StringComparer.OrdinalIgnoreCase);
+
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = maxWorkers,
+                CancellationToken = ct
+            };
+
+            await Parallel.ForEachAsync(Enumerable.Range(0, files.Count), parallelOptions, async (index, token) =>
+            {
+                EnumeratedFile file = files[index];
+                token.ThrowIfCancellationRequested();
+
+                byte[] descriptor = new FileInfo(file.FullPath).GetAccessControl(SecuritySections).GetSecurityDescriptorBinaryForm();
+                byte[] parentSecurity = directorySecurity[file.ParentPath];
+                var parentCache = fileAclCache.GetOrAdd(file.ParentPath, static _ => new ConcurrentDictionary<ByteArrayKey, string>());
+                var aclKey = new ByteArrayKey(descriptor);
+                string acl = parentCache.GetOrAdd(aclKey, _ => CanonicalAcl(descriptor, parentSecurity, directory: false, captureDescriptor: false).Sddl);
+
+                List<AlternateStreamManifest>? streams = null;
+                foreach (var stream in EnumerateStreams(file.FullPath))
+                {
+                    token.ThrowIfCancellationRequested();
+                    string? hash = mode == VerificationMode.ContentHash
+                        ? await HashAsync(file.FullPath + stream.Name[..^6], stream.Length, token, FileShare.Read).ConfigureAwait(false) : null;
+                    (streams ??= []).Add(new AlternateStreamManifest(stream.Name, stream.Length, hash));
+                }
+                streams?.Sort((a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+
+                var (id, linkCount, attributes, length, lastWriteUtc) = _identity.ReadDirectMetadataWithLinkCount(
+                    file.FullPath, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+                if (id.IsReparsePoint || id.IsDirectory || (attributes & ~SupportedAttributes) != 0)
+                    throw new IOException($"存在无法安全保存或核对的重解析点/属性：{file.FullPath} ({attributes})");
+                if (file.EnumFileId != 0 && id.FileId != file.EnumFileId)
+                    throw new IOException($"文件身份在核对期间变化：{file.FullPath}");
+                if (length != file.Length || lastWriteUtc.Ticks != file.LastWriteUtcTicks)
+                    throw new IOException($"文件元数据在核对期间变化：{file.FullPath}");
+
+                string? contentHash = null;
+                if (mode == VerificationMode.ContentHash)
+                {
+                    contentHash = await HashAsync(file.FullPath, length, token, FileShare.Read).ConfigureAwait(false);
+                    _identity.RequireSameDirect(file.FullPath, id, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial);
+                }
+                else if (file.EnumFileId == 0)
+                {
+                    _identity.RequireSameDirect(file.FullPath, id, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial);
+                }
+
+                fileResults[index] = new FileManifestEntry(
+                    file.RelativePath, false, length, lastWriteUtc, attributes, acl,
+                    streams?.ToArray() ?? [], contentHash, id, linkCount);
+
+                int done = Interlocked.Increment(ref processedItems);
+                if (done % 64 == 0 || done == totalItems) progress?.Invoke(done, totalItems);
+            }).ConfigureAwait(false);
+
+            for (int i = 0; i < fileResults.Length; i++)
+            {
+                FileManifestEntry entry = fileResults[i];
+                entries[entry.RelativePath] = entry;
+            }
+        }
+
         _identity.RequireSame(root, rootIdentity);
+        progress?.Invoke(totalItems, totalItems);
         return new FileManifest(root, rootIdentity, mode, entries);
+    }
+
+    internal sealed class DeletionAclCache
+    {
+        internal ConcurrentDictionary<string, byte[]> DirectorySecurity { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal ConcurrentDictionary<string, ConcurrentDictionary<ByteArrayKey, string>> FileSddlByParent { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal ConcurrentDictionary<string, ConcurrentDictionary<ByteArrayKey, string>> DirSddlByParent { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     internal Task<FileManifestEntry> CaptureDeletionEntryAsync(string path, string root, bool directory, VerificationMode mode, CancellationToken ct) =>
         CaptureEntryAsync(directory ? new DirectoryInfo(path) : new FileInfo(path), root, mode, null, FileShare.Read | FileShare.Delete, ct);
+
+    /// <summary>
+    /// 基于已锁定句柄的快速删除前核验：零祖先链重复打开 + 线程安全目录/文件 ACL 缓存，
+    /// 在完整保留身份、属性、长度、时间、ACL、ADS 与哈希校验契约的前提下消除数万次冗余内核与 SDDL 转换。
+    /// </summary>
+    internal async Task<FileManifestEntry> CaptureDeletionEntryFromHandleAsync(
+        Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        string path,
+        string root,
+        DirectoryIdentity rootIdentity,
+        VerificationMode mode,
+        DeletionAclCache aclCache,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var (id, linkCount, attributes, length, lastWriteUtc) = _identity.ReadMetadataFromHandle(
+            handle, path, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+        if (id.IsReparsePoint || (attributes & ~SupportedAttributes) != 0)
+            throw new IOException($"存在无法安全保存或核对的重解析点/属性：{path} ({attributes})");
+        bool directory = id.IsDirectory;
+        string relative = path.Equals(root, StringComparison.OrdinalIgnoreCase) ? "" : Path.GetRelativePath(root, path);
+
+        FileSystemSecurity security = directory
+            ? new DirectoryInfo(path).GetAccessControl(SecuritySections)
+            : new FileInfo(path).GetAccessControl(SecuritySections);
+        byte[] descriptor = security.GetSecurityDescriptorBinaryForm();
+        string parentPath = Path.GetDirectoryName(path) ?? throw new IOException("无法定位 ACL 父目录。");
+        byte[] parentSecurity = GetOrAddCanonicalDirectorySecurity(parentPath, root, aclCache.DirectorySecurity);
+        var sddlTable = directory ? aclCache.DirSddlByParent : aclCache.FileSddlByParent;
+        var parentCache = sddlTable.GetOrAdd(parentPath, static _ => new ConcurrentDictionary<ByteArrayKey, string>());
+        string acl = parentCache.GetOrAdd(
+            new ByteArrayKey(descriptor),
+            _ => CanonicalAcl(descriptor, parentSecurity, directory, captureDescriptor: false).Sddl);
+
+        List<AlternateStreamManifest>? streams = null;
+        foreach (var stream in EnumerateStreams(path))
+        {
+            ct.ThrowIfCancellationRequested();
+            string? hash = mode == VerificationMode.ContentHash
+                ? await HashAsync(path + stream.Name[..^6], stream.Length, ct, FileShare.Read | FileShare.Delete).ConfigureAwait(false) : null;
+            (streams ??= []).Add(new AlternateStreamManifest(stream.Name, stream.Length, hash));
+        }
+        streams?.Sort((a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+        string? contentHash = mode == VerificationMode.ContentHash && !directory
+            ? await HashAsync(path, length, ct, FileShare.Read | FileShare.Delete).ConfigureAwait(false) : null;
+
+        return new FileManifestEntry(relative, directory, length, lastWriteUtc,
+            attributes, acl, streams?.ToArray() ?? [], contentHash, id, directory ? 1u : linkCount);
+    }
+
+    private byte[] GetOrAddCanonicalDirectorySecurity(string path, string root, ConcurrentDictionary<string, byte[]> cache)
+    {
+        if (cache.TryGetValue(path, out byte[]? known)) return known;
+        var pending = new Stack<string>();
+        byte[]? parent = null;
+        string? current = path;
+        while (current is not null)
+        {
+            if (cache.TryGetValue(current, out parent)) break;
+            if (!PathIdentityService.IsWithin(current, root))
+            {
+                if (_identity.ReadDirectory(current, false).IsReparsePoint) throw new IOException($"ACL 父目录不是普通目录：{current}");
+                parent = new DirectoryInfo(current).GetAccessControl(SecuritySections).GetSecurityDescriptorBinaryForm();
+                parent = cache.GetOrAdd(current, parent);
+                break;
+            }
+            pending.Push(current);
+            current = Path.GetDirectoryName(current);
+        }
+        while (pending.TryPop(out current))
+        {
+            if (cache.TryGetValue(current, out byte[]? cached))
+            {
+                parent = cached;
+                continue;
+            }
+            if (_identity.ReadDirectIfExists(current, false) is not { IsDirectory: true, IsReparsePoint: false })
+                throw new IOException($"ACL 祖先不是普通目录：{current}");
+            byte[] descriptor = new DirectoryInfo(current).GetAccessControl(SecuritySections).GetSecurityDescriptorBinaryForm();
+            byte[] computed = parent is null ? descriptor : CanonicalAcl(descriptor, parent, true, true).DirectoryDescriptor!;
+            parent = cache.GetOrAdd(current, computed);
+        }
+        return parent ?? throw new IOException("无法核对完整 ACL 父目录链。");
+    }
 
     private async Task<FileManifestEntry> CaptureEntryAsync(FileSystemInfo info, string root, VerificationMode mode,
         Dictionary<string, byte[]>? directorySecurity, FileShare share, CancellationToken ct)
@@ -139,15 +449,46 @@ public sealed class CopyVerificationService
                   pair.First.Name == pair.Second.Name && pair.First.Length == pair.Second.Length))
         && (!identity || expected.Identity == actual.Identity);
 
+    public Task<VerificationSummary> VerifyAsync(FileManifest sourceBefore, string sourceRoot, string targetRoot,
+        VerificationMode mode, CancellationToken ct) =>
+        VerifyAsync(sourceBefore, sourceRoot, targetRoot, mode, ct, progress: null);
+
     public async Task<VerificationSummary> VerifyAsync(FileManifest sourceBefore, string sourceRoot, string targetRoot,
-        VerificationMode mode, CancellationToken ct)
+        VerificationMode mode, CancellationToken ct, Action<int, int>? progress)
     {
         if (sourceBefore.Mode != mode) throw new ArgumentException("清单与核对级别不一致。", nameof(mode));
         var mismatches = new List<string>();
         try
         {
-            FileManifest sourceAfter = await CaptureAsync(sourceRoot, mode, ct).ConfigureAwait(false);
-            FileManifest target = await CaptureAsync(targetRoot, mode, ct).ConfigureAwait(false);
+            int expectedSingle = Math.Max(1, sourceBefore.Entries.Count);
+            int sourceDone = 0, targetDone = 0;
+            int sourceTotal = expectedSingle, targetTotal = expectedSingle;
+
+            void ReportCombined()
+            {
+                if (progress is null) return;
+                int done = Volatile.Read(ref sourceDone) + Volatile.Read(ref targetDone);
+                int total = Math.Max(1, Volatile.Read(ref sourceTotal) + Volatile.Read(ref targetTotal));
+                progress(Math.Min(done, total), total);
+            }
+
+            // 源目录与目标目录通常位于不同物理卷且为纯只读校验，并行采集可接近翻倍提速
+            Task<FileManifest> sourceTask = CaptureAsync(sourceRoot, mode, ct, (d, t) =>
+            {
+                Volatile.Write(ref sourceDone, d);
+                if (t > 0) Volatile.Write(ref sourceTotal, t);
+                ReportCombined();
+            });
+            Task<FileManifest> targetTask = CaptureAsync(targetRoot, mode, ct, (d, t) =>
+            {
+                Volatile.Write(ref targetDone, d);
+                if (t > 0) Volatile.Write(ref targetTotal, t);
+                ReportCombined();
+            });
+
+            await Task.WhenAll(sourceTask, targetTask).ConfigureAwait(false);
+            FileManifest sourceAfter = await sourceTask.ConfigureAwait(false);
+            FileManifest target = await targetTask.ConfigureAwait(false);
             if (sourceAfter.RootIdentity != sourceBefore.RootIdentity) mismatches.Add("源实体身份变化。");
             Compare(sourceBefore, sourceAfter, true, "源在复制期间变化", mismatches);
             Compare(sourceBefore, target, false, "目标核对失败", mismatches);

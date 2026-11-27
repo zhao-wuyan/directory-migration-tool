@@ -1,12 +1,11 @@
 using System.Buffers;
-using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
 using System.Text;
 using MigrationCore.Models;
 using MigrationCore.Models.Cleanup;
 using MigrationCore.Models.Scanning;
 using MigrationCore.Services.Safety;
 using MigrationCore.Services.Scanning;
-using static MigrationCore.Services.ShellRecycleInterop;
 
 namespace MigrationCore.Services.Cleanup;
 
@@ -531,7 +530,7 @@ internal sealed class CleanupChannelAExecutor
             });
 
             var (recycledCount, failedCount, recycledBytes, recycleDetails) = await Task.Run(
-                () => RecycleVerifiedFilesNoPermanentFallback(verifiedReadyFiles, ct, recycleProgress),
+                () => RecycleBinHelper.RecycleFilesBatchedNoPermanentFallback(verifiedReadyFiles, ct, recycleProgress),
                 ct).ConfigureAwait(false);
 
             details.AddRange(recycleDetails);
@@ -1046,147 +1045,6 @@ internal sealed class CleanupChannelAExecutor
         return false;
     }
 
-    private static (int RecycledCount, int FailedCount, long RecycledBytes, string[] Details) RecycleVerifiedFilesNoPermanentFallback(
-        IReadOnlyList<(string FullPath, long SizeBytes, bool IsDirectory, ulong FileId)> files,
-        CancellationToken ct,
-        IProgress<(int Done, int Total, long RecycledBytes)>? progress = null)
-    {
-        int recycled = 0;
-        int failed = 0;
-        long bytes = 0;
-        int processed = 0;
-        int totalFiles = files.Count;
-        long lastTick = Environment.TickCount64;
-        var details = new List<string>();
-
-        var thread = new Thread(() =>
-        {
-            bool comInit = false;
-            try
-            {
-                Check(CoInitializeEx(IntPtr.Zero, 2)); // STA
-                comInit = true;
-
-                Type opType = Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09"), true)!;
-                foreach (var item in files)
-                {
-                    if (ct.IsCancellationRequested) break;
-                    processed++;
-                    var sink = new SingleFileRecycleSink();
-                    IFileOperation? op = null;
-                    IShellItem? shellItem = null;
-                    uint cookie = 0;
-                    bool advised = false;
-                    try
-                    {
-                        op = (IFileOperation)Activator.CreateInstance(opType)!;
-                        const uint noUi = 0x00000004 | 0x00000010 | 0x00000200 | 0x00000400;
-                        Check(op.SetOperationFlags(0x00080000 | 0x00100000 | noUi));
-                        Check(op.Advise(sink, out cookie));
-                        advised = true;
-
-                        Guid iid = typeof(IShellItem).GUID;
-                        Check(SHCreateItemFromParsingName(item.FullPath, IntPtr.Zero, in iid, out shellItem));
-                        Check(op.DeleteItem(shellItem, IntPtr.Zero));
-                        Check(op.PerformOperations());
-                        Check(op.GetAnyOperationsAborted(out bool aborted));
-
-                        if (!aborted && sink.RecycledConfirmed && !File.Exists(QuarantineStore.ToExtendedPath(item.FullPath)))
-                        {
-                            recycled++;
-                            bytes += item.SizeBytes;
-                        }
-                        else
-                        {
-                            failed++;
-                            details.Add($"拒绝永久删除并保留原文件：{item.FullPath}（{sink.Error ?? "Shell 无法移入回收站"}）");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        failed++;
-                        details.Add($"未回收（已保留）：{item.FullPath}（{ex.Message}）");
-                    }
-                    finally
-                    {
-                        if (op is not null && advised) { try { op.Unadvise(cookie); } catch { } }
-                        if (shellItem is not null) Marshal.ReleaseComObject(shellItem);
-                        if (op is not null) Marshal.ReleaseComObject(op);
-                        GC.KeepAlive(sink);
-                    }
-
-                    if (progress is not null)
-                    {
-                        long nowTick = Environment.TickCount64;
-                        if (processed == totalFiles || processed % 10 == 0 || nowTick - lastTick >= 80)
-                        {
-                            lastTick = nowTick;
-                            progress.Report((processed, totalFiles, bytes));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                details.Add($"回收站 COM 初始化失败：{ex.Message}");
-                failed += Math.Max(0, files.Count - recycled - failed);
-            }
-            finally
-            {
-                if (comInit) CoUninitialize();
-            }
-        });
-
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-
-        return (recycled, failed, bytes, details.ToArray());
-    }
-
-    [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class SingleFileRecycleSink : IFileOperationProgressSink
-    {
-        public bool RecycledConfirmed { get; private set; }
-        public string? Error { get; private set; }
-
-        public int PreDeleteItem(uint flags, IntPtr item)
-        {
-            if ((flags & RecycleIfPossible) == 0)
-            {
-                Error = "Shell 判定不可回收，已拒绝降级永久删除";
-                return Abort;
-            }
-            return 0;
-        }
-
-        public int PostDeleteItem(uint flags, IntPtr item, int result, IntPtr created)
-        {
-            if ((flags & RecycleIfPossible) == 0 || result < 0 || created == IntPtr.Zero)
-            {
-                Error = $"无实际回收站项目证据 (0x{result:X8})";
-                return Abort;
-            }
-            RecycledConfirmed = true;
-            return 0;
-        }
-
-        public int StartOperations() => 0;
-        public int FinishOperations(int result) => 0;
-        public int PreRenameItem(uint flags, IntPtr item, IntPtr name) => Abort;
-        public int PostRenameItem(uint flags, IntPtr item, IntPtr name, int result, IntPtr created) => Abort;
-        public int PreMoveItem(uint flags, IntPtr item, IntPtr destination, IntPtr name) => Abort;
-        public int PostMoveItem(uint flags, IntPtr item, IntPtr destination, IntPtr name, int result, IntPtr created) => Abort;
-        public int PreCopyItem(uint flags, IntPtr item, IntPtr destination, IntPtr name) => Abort;
-        public int PostCopyItem(uint flags, IntPtr item, IntPtr destination, IntPtr name, int result, IntPtr created) => Abort;
-        public int PreNewItem(uint flags, IntPtr destination, IntPtr name) => Abort;
-        public int PostNewItem(uint flags, IntPtr destination, IntPtr name, IntPtr template, uint attributes, int result, IntPtr created) => Abort;
-        public int UpdateProgress(uint total, uint completed) => 0;
-        public int ResetTimer() => 0;
-        public int PauseTimer() => 0;
-        public int ResumeTimer() => 0;
-    }
-
     /// <summary>
     /// 服务端硬安全分流：仅 1 档可重建推荐清理项允许执行 DirectPermanentDelete；
     /// 2/3 档或强制隔离项即使收到 DirectPermanentDelete 请求也强制回退为同卷隔离区（方式 A 分档分流）。
@@ -1222,86 +1080,113 @@ internal sealed class CleanupChannelAExecutor
         int processed = 0;
         int totalFiles = files.Count;
         long lastTick = Environment.TickCount64;
-        var details = new List<string>();
+        object progressGate = new();
+        var details = new ConcurrentQueue<string>();
 
-        foreach (var item in files)
+        if (totalFiles == 0)
         {
-            if (ct.IsCancellationRequested) break;
-            processed++;
+            return (0, 0, 0, 0L, []);
+        }
+
+        void ReportProgressIfDue(int doneNow)
+        {
+            if (progress is null) return;
+            long nowTick = Environment.TickCount64;
+            if (doneNow >= totalFiles || doneNow % 32 == 0 || nowTick - Volatile.Read(ref lastTick) >= 80)
+            {
+                lock (progressGate)
+                {
+                    nowTick = Environment.TickCount64;
+                    if (doneNow >= totalFiles || nowTick - lastTick >= 80)
+                    {
+                        lastTick = nowTick;
+                        progress.Report((Math.Min(doneNow, totalFiles), totalFiles, Volatile.Read(ref bytes)));
+                    }
+                }
+            }
+        }
+
+        void DeleteSingle((string FullPath, long SizeBytes, bool IsDirectory, ulong FileId) item)
+        {
+            ct.ThrowIfCancellationRequested();
 
             if (item.IsDirectory)
             {
-                extraSkipped++;
-                continue;
+                Interlocked.Increment(ref extraSkipped);
+                ReportProgressIfDue(Interlocked.Increment(ref processed));
+                return;
             }
 
-            string extPath = QuarantineStore.ToExtendedPath(item.FullPath);
+            string extPath = SafeFileOperations.ToExtendedPath(item.FullPath);
             try
             {
                 if (!File.Exists(extPath))
                 {
-                    extraSkipped++;
-                    continue;
+                    Interlocked.Increment(ref extraSkipped);
+                    ReportProgressIfDue(Interlocked.Increment(ref processed));
+                    return;
                 }
 
-                try
-                {
-                    File.Delete(extPath);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    FileAttributes attrs = File.GetAttributes(extPath);
-                    if ((attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0
-                        && (attrs & FileAttributes.ReadOnly) != 0)
-                    {
-                        File.SetAttributes(extPath, attrs & ~FileAttributes.ReadOnly);
-                        File.Delete(extPath);
-                    }
-                    else
-                    {
-                        throw;
-                    }
-                }
-
-                deleted++;
-                bytes += item.SizeBytes;
+                SafeFileOperations.DeleteSingleFileHandlingReadOnly(item.FullPath);
+                Interlocked.Increment(ref deleted);
+                Interlocked.Add(ref bytes, item.SizeBytes);
             }
             catch (FileNotFoundException)
             {
-                extraSkipped++;
+                Interlocked.Increment(ref extraSkipped);
             }
             catch (DirectoryNotFoundException)
             {
-                extraSkipped++;
+                Interlocked.Increment(ref extraSkipped);
             }
             catch (Exception ex)
             {
-                failed++;
+                Interlocked.Increment(ref failed);
                 string lockSuffix = string.Empty;
-                if (lockDiagCount < MaxLockDiagnostics && (ex is IOException or UnauthorizedAccessException))
+                if ((ex is IOException or UnauthorizedAccessException)
+                    && Interlocked.Increment(ref lockDiagCount) <= MaxLockDiagnostics)
                 {
-                    lockDiagCount++;
                     LockingProcessInfo[] lockers = FileLockInspector.FindLockingProcesses(item.FullPath, maxResults: 2);
                     if (lockers.Length > 0)
                     {
                         lockSuffix = $"；占用进程：{string.Join("、", lockers.Select(l => l.DisplayLabel))}";
                     }
                 }
-                details.Add($"未能删除（已保留原文件）：{item.FullPath}（{ex.Message}{lockSuffix}）");
+                details.Enqueue($"未能删除（已保留原文件）：{item.FullPath}（{ex.Message}{lockSuffix}）");
             }
 
-            if (progress is not null)
+            ReportProgressIfDue(Interlocked.Increment(ref processed));
+        }
+
+        int workers = SafeFileOperations.ResolveIoWorkerCount(files[0].FullPath, totalFiles);
+        if (workers <= 1)
+        {
+            for (int i = 0; i < totalFiles; i++)
             {
-                long nowTick = Environment.TickCount64;
-                if (processed == totalFiles || processed % 20 == 0 || nowTick - lastTick >= 80)
-                {
-                    lastTick = nowTick;
-                    progress.Report((processed, totalFiles, bytes));
-                }
+                if (ct.IsCancellationRequested) break;
+                DeleteSingle(files[i]);
+            }
+        }
+        else
+        {
+            try
+            {
+                Parallel.ForEach(
+                    files,
+                    new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct },
+                    DeleteSingle);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
             }
         }
 
-        return (deleted, extraSkipped, failed, bytes, details.ToArray());
+        return (
+            Volatile.Read(ref deleted),
+            Volatile.Read(ref extraSkipped),
+            Volatile.Read(ref failed),
+            Volatile.Read(ref bytes),
+            details.ToArray());
     }
 
     private const int MaxReceiptDetailsPerRule = 20_000;

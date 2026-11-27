@@ -305,7 +305,9 @@ public partial class MainViewModel
 
         var result = CustomMessageBox.ShowQuestion(
             $"确定要修复符号链接吗？\n\n源: {SourcePath}\n目标: {TargetPath}\n\n{RepairHint}",
-            "确认修复");
+            "确认修复",
+            yesText: "开始修复",
+            noText: "取消");
 
         if (!result)
             return;

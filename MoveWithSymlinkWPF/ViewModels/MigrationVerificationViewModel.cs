@@ -13,7 +13,11 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
 {
     private readonly MigrationTransactionStore _store = new();
     private readonly QuickMigrateTask _displayTask = new();
+    private CancellationTokenSource? _statsCts;
+    private int _statsGeneration;
+    private bool _hasLiveBackup;
     public MigrationTransactionRecord? Record { get; private set; }
+    public MigrationTransactionRecord? SupersedingRestore { get; private set; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ConfirmVerificationCommand))]
@@ -24,13 +28,17 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasError))]
     private string _errorText = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBusyStatus))]
+    private string _busyStatusText = "";
+    public bool HasBusyStatus => IsBusy && !string.IsNullOrWhiteSpace(BusyStatusText);
     [ObservableProperty] private string _currentPathStatus = "正在读取实际路径状态……";
     [ObservableProperty] private string _pathHealthShortText = "正在检查…";
     [ObservableProperty] private bool _isPathHealthOk = true;
     [ObservableProperty] private string _targetProperties = "正在统计当前目标目录……";
     [ObservableProperty] private string _targetStatsShortText = "正在统计…";
     [ObservableProperty] private bool _isTargetStatsOk = true;
-    [ObservableProperty] private string _deletionResultText = "尚未处理备份；选择方式本身不会删除，仍需主动进入双确认。";
+    [ObservableProperty] private string _deletionResultText = "尚未处理备份；选择方式本身不会删除，仍需点击「处理备份」并在确认窗中确认。";
     [ObservableProperty] private bool _hasDeletionFeedback;
     [ObservableProperty] private string _deletionFeedbackShortText = "";
     [ObservableProperty] private int _backupModeIndex = 1;
@@ -41,24 +49,30 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     public string TargetPath => Record?.TargetPath ?? "";
     public string BackupPath => Record?.BackupPath ?? "未记录原始备份";
     public string TransactionIdText => Record?.TransactionId.ToString() ?? "";
+    public bool IsSupersededByRestore => SupersedingRestore is not null;
+    private bool IsEffectivelyVerified => Record is not null
+        && BackupManagementService.IsEffectiveUserVerified(Record, SupersedingRestore);
+    private DateTimeOffset? EffectiveVerifiedAtUtc => Record?.UserVerifiedAtUtc ?? SupersedingRestore?.UserVerifiedAtUtc;
+
     public string OperationBadgeText => Record is null ? "加载中" : Record.Mode switch
     {
-        MigrationMode.Migrate => "迁移",
+        MigrationMode.Migrate => IsSupersededByRestore ? "已还原（旧迁移）" : "迁移",
         MigrationMode.Restore => "还原",
         MigrationMode.Repair => "修复",
         _ => "未知"
     };
-    public bool IsUserVerified => Record is { UserVerifiedAtUtc: not null, Stage: MigrationStage.AwaitingUserVerification, BackupDeletionInProgress: false };
+    public bool IsUserVerified => Record is { Stage: MigrationStage.AwaitingUserVerification, BackupDeletionInProgress: false } && IsEffectivelyVerified;
     public bool IsVerificationError => Record is not null && (Record.BackupDeletionInProgress || Record.Stage != MigrationStage.AwaitingUserVerification || Record.LastError is not null);
     public string VerificationStatusBadge => Record is null ? "加载中"
         : Record.BackupDeletionInProgress ? "备份处理中"
         : Record.Stage != MigrationStage.AwaitingUserVerification ? $"待恢复：{Record.Stage}"
-        : Record.UserVerifiedAtUtc is null ? "待用户验证" : "用户已验证";
+        : !IsEffectivelyVerified ? "待用户验证"
+        : IsSupersededByRestore && Record.UserVerifiedAtUtc is null ? "已随还原验证" : "用户已验证";
     public string BackupStatusBadge => Record is null ? "读取中" : _displayTask.BackupState switch
     {
-        BackupState.RetainedUnverified => "备份保留",
+        BackupState.RetainedUnverified => IsSupersededByRestore && IsEffectivelyVerified ? "旧备份可清理" : "备份保留",
         BackupState.UserVerified => "备份保留",
-        BackupState.DeleteRequested => "待双确认",
+        BackupState.DeleteRequested => "待确认处理",
         BackupState.Recycled => "已移入回收站",
         BackupState.Deleted => "已永久删除",
         BackupState.PartiallyDeleted => "部分删除",
@@ -72,10 +86,14 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         ? "无核对记录"
         : $"{(summary.Mode == VerificationMode.Basic ? "基础项" : "SHA-256")} · {(summary.IsMatch ? "通过" : $"未通过（{summary.Mismatches.Length} 项）")}";
     public string VerifiedTimeShortText => Record is null ? "加载中"
-        : Record.UserVerifiedAtUtc is { } time ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "尚未确认";
-    public string ModeText => Record is null ? "正在加载" : $"操作：{Record.Mode switch { MigrationMode.Migrate => "迁移", MigrationMode.Restore => "还原", MigrationMode.Repair => "修复", _ => "未知操作" }}\n事务编号：{Record.TransactionId}";
+        : EffectiveVerifiedAtUtc is { } time
+            ? (IsSupersededByRestore && Record.UserVerifiedAtUtc is null ? $"已随还原确认" : time.ToLocalTime().ToString("yyyy-MM-dd HH:mm"))
+            : "尚未确认";
+    public string ModeText => Record is null ? "正在加载" : $"操作：{Record.Mode switch { MigrationMode.Migrate => IsSupersededByRestore ? "迁移（已被后续还原替代）" : "迁移", MigrationMode.Restore => "还原", MigrationMode.Repair => "修复", _ => "未知操作" }}\n事务编号：{Record.TransactionId}";
     public string VerificationStatus => Record is null ? "尚未加载事务" :
         $"{_displayTask.TransactionStatusText}\n{_displayTask.BackupStatusText}"
+        + (IsSupersededByRestore ? "\n状态说明：该迁移已被后续还原事务替代，原路径已恢复为实目录，可直接处理此旧源盘备份。" : "")
+        + (IsPartiallyDeleted ? "\n继续处理说明：上次备份删除在中途中断，系统已核验剩余对象范围；可直接选择处理方式并点击「继续处理备份」清理剩余文件。" : "")
         + (Record.LastError is null ? "" : $"\n记录错误：{Record.LastError}");
     public string VerificationSummaryText => Record?.VerificationSummary is not { } summary
         ? "没有已保存的核对结果，不能据此判断一致。"
@@ -83,31 +101,43 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
           + (summary.Mismatches.Length == 0 ? "" : "\n" + string.Join(Environment.NewLine, summary.Mismatches));
     public string VerificationSummaryTooltip => VerificationSummaryText
         + "\n\n程序核对与实际使用验证是两个步骤；完整内容哈希也不能替代所属软件的实际使用验证。";
-    public string RecordTimes => Record is null ? "" : $"记录更新时间：{FormatTime(Record.UpdatedAtUtc)}\n用户确认时间：{(Record.UserVerifiedAtUtc is { } time ? FormatTime(time) : "未确认")}";
+    public string RecordTimes => Record is null ? "" : $"记录更新时间：{FormatTime(Record.UpdatedAtUtc)}\n用户确认时间：{(EffectiveVerifiedAtUtc is { } time ? FormatTime(time) : "未确认")}";
     public string RecordMetaTooltip => Record is null ? "正在加载事务记录" : $"{ModeText}\n{VerificationStatus}\n{RecordTimes}";
-    public bool CanAcknowledge => !IsBusy && Record is { UserVerifiedAtUtc: null,
+    public bool CanAcknowledge => !IsBusy && !IsEffectivelyVerified && Record is {
         Stage: MigrationStage.AwaitingUserVerification, BackupDeletionInProgress: false, VerificationSummary.IsMatch: true };
-    public bool CanManageBackup => !IsBusy && BackupModeIndex is 1 or 2 && Record is {
-        Stage: MigrationStage.AwaitingUserVerification, UserVerifiedAtUtc: not null, BackupPath: not null,
-        BackupIdentity: not null, BackupManifestDigest: not null, BackupDeletionInProgress: false }
-        && Record.BackupState is BackupState.UserVerified or BackupState.DeleteRequested or BackupState.DeleteFailed;
+    public bool IsPartiallyDeleted => Record?.BackupState == BackupState.PartiallyDeleted;
+    public string ManageBackupButtonText => IsPartiallyDeleted ? "继续处理备份" : "处理备份";
+    public bool CanManageBackup => !IsBusy && BackupModeIndex is 1 or 2 && IsEffectivelyVerified && Record is {
+        Stage: MigrationStage.AwaitingUserVerification, BackupPath: not null,
+        BackupIdentity: not null, BackupDeletionInProgress: false }
+        && ((Record.BackupManifestDigest is not null
+                && (Record.BackupState is BackupState.UserVerified or BackupState.DeleteRequested or BackupState.DeleteFailed
+                    || (IsSupersededByRestore && Record.BackupState == BackupState.RetainedUnverified)))
+            || (IsPartiallyDeleted && _hasLiveBackup));
     public bool IsRestoreMode => Record?.Mode == MigrationMode.Restore;
     public bool IsRestoreTargetBackup => Record is not null && BackupManagementService.IsRestoreTargetBackup(Record);
-    public string ActiveDataMetricCaption => IsRestoreMode ? "已还原目录（当前） ⓘ" : "目标目录（当前） ⓘ";
-    public string ActiveDataDetailTitle => IsRestoreMode ? "当前已还原目录属性与统计（非已保存核对）" : "当前目标目录属性与统计（非已保存核对）";
-    public string TargetPathLabel => IsRestoreTargetBackup ? "原目标位置" : "目标路径";
-    public string TargetPathTooltip => IsRestoreTargetBackup
-        ? "原目标位置：还原前的数据目录，现已转为下方还原备份"
+    public string ActiveDataMetricCaption => (IsRestoreMode || IsSupersededByRestore) ? "已还原目录（当前） ⓘ" : "目标目录（当前） ⓘ";
+    public string ActiveDataDetailTitle => (IsRestoreMode || IsSupersededByRestore) ? "当前已还原目录属性与统计（非已保存核对）" : "当前目标目录属性与统计（非已保存核对）";
+    public string TargetPathLabel => (IsRestoreTargetBackup || IsSupersededByRestore) ? "原目标位置" : "目标路径";
+    public string TargetPathTooltip => (IsRestoreTargetBackup || IsSupersededByRestore)
+        ? "原目标位置：还原前的数据目录，现已转为还原备份"
         : "目标路径：迁移后的实际数据目录";
-    public string BackupPathLabel => IsRestoreMode ? "还原备份" : "原始备份";
+    public string BackupPathLabel => IsRestoreMode ? "还原备份" : IsSupersededByRestore ? "历史迁移备份" : "原始备份";
     public string BackupPathTooltip => IsRestoreMode
         ? "还原前目标目录备份：验证原路径可正常使用后再按需处理"
-        : "原始备份路径：迁移前的原目录备份（查看它不代表迁移已验证）";
+        : IsSupersededByRestore
+            ? "已被后续还原替代的历史源盘备份：确认当前已还原目录可正常使用后可直接清理释放空间"
+            : "原始备份路径：迁移前的原目录备份（查看它不代表迁移已验证）";
     public bool CanOpenPaths => !IsBusy && Record is not null;
-    public bool CanOpenTargetPath => CanOpenPaths && (!IsRestoreTargetBackup || Directory.Exists(TargetPath));
+    public bool CanOpenTargetPath => CanOpenPaths && (!(IsRestoreTargetBackup || IsSupersededByRestore) || Directory.Exists(TargetPath));
     public bool CanOpenBackupPath => CanOpenPaths && Record is { BackupPath: not null }
         && Record.BackupState is not (BackupState.Deleted or BackupState.Recycled or BackupState.Missing);
-    partial void OnIsBusyChanged(bool value) => NotifyAvailability();
+    partial void OnIsBusyChanged(bool value)
+    {
+        if (!value) BusyStatusText = "";
+        OnPropertyChanged(nameof(HasBusyStatus));
+        NotifyAvailability();
+    }
     partial void OnBackupModeIndexChanged(int value) => OnPropertyChanged(nameof(CanManageBackup));
 
     private void NotifyAvailability()
@@ -121,15 +151,28 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
 
     public async Task ReloadRecordAsync()
     {
-        Record = await Task.Run(() => _store.LoadAsync(transactionId))
-            ?? throw new IOException("迁移事务记录不存在；不能确认验证或处理备份。");
+        var loaded = await Task.Run(async () =>
+        {
+            MigrationTransactionRecord rec = await _store.LoadAsync(transactionId).ConfigureAwait(false)
+                ?? throw new IOException("迁移事务记录不存在；不能确认验证或处理备份。");
+            MigrationTransactionRecord[] all = await _store.ReadAllAsync().ConfigureAwait(false);
+            MigrationTransactionRecord? superseding = BackupManagementService.FindSupersedingRestore(rec, all);
+            bool hasLiveBackup = rec.BackupPath is not null
+                && rec.BackupState is not (BackupState.Deleted or BackupState.Recycled)
+                && Directory.Exists(rec.BackupPath);
+            return (Record: rec, Superseding: superseding, HasLiveBackup: hasLiveBackup);
+        });
+        Record = loaded.Record;
+        SupersedingRestore = loaded.Superseding;
+        _hasLiveBackup = loaded.HasLiveBackup;
         _displayTask.Transaction = Record;
         _displayTask.BackupPath = Record.BackupPath;
-        if (Record.UserVerifiedAtUtc is not null) Acknowledged = true;
+        if (IsEffectivelyVerified) Acknowledged = true;
         foreach (string property in new[]
         {
             nameof(Name), nameof(SourcePath), nameof(TargetPath), nameof(BackupPath), nameof(TransactionIdText),
-            nameof(OperationBadgeText), nameof(IsUserVerified), nameof(IsVerificationError),
+            nameof(OperationBadgeText), nameof(IsSupersededByRestore), nameof(IsPartiallyDeleted), nameof(ManageBackupButtonText),
+            nameof(IsUserVerified), nameof(IsVerificationError),
             nameof(IsRestoreMode), nameof(IsRestoreTargetBackup), nameof(ActiveDataMetricCaption),
             nameof(ActiveDataDetailTitle), nameof(TargetPathLabel), nameof(TargetPathTooltip),
             nameof(BackupPathLabel), nameof(BackupPathTooltip),
@@ -148,21 +191,80 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     {
         IsBusy = true;
         ErrorText = "";
+        string? activeDataPath = null;
+        bool inspectAsRestored = false;
         try
         {
             await ReloadRecordAsync();
             var record = Record!;
-            string activeDataPath = record.Mode == MigrationMode.Restore ? record.SourcePath : record.TargetPath;
-            var inspection = await Task.Run(() => (Paths: InspectPaths(record), Properties: InspectTarget(activeDataPath, record.Mode == MigrationMode.Restore)));
-            CurrentPathStatus = inspection.Paths.Detail;
-            PathHealthShortText = inspection.Paths.Summary;
-            IsPathHealthOk = inspection.Paths.IsHealthy;
-            TargetProperties = inspection.Properties.Detail;
-            TargetStatsShortText = inspection.Properties.Summary;
-            IsTargetStatsOk = inspection.Properties.IsHealthy;
+            var superseding = SupersedingRestore;
+            inspectAsRestored = record.Mode == MigrationMode.Restore || superseding is not null;
+            activeDataPath = inspectAsRestored ? record.SourcePath : record.TargetPath;
+
+            // 先秒级完成路径与符号链接身份检查并立即解锁界面操作（遵循 UI 零阻塞分层加载约定）
+            var pathResult = await Task.Run(() => InspectPaths(record, superseding));
+            CurrentPathStatus = pathResult.Detail;
+            PathHealthShortText = pathResult.Summary;
+            IsPathHealthOk = pathResult.IsHealthy;
         }
         catch (Exception ex) { ErrorText = "读取迁移信息失败：" + ex.Message; }
         finally { IsBusy = false; }
+
+        if (!string.IsNullOrWhiteSpace(activeDataPath))
+        {
+            StartBackgroundTargetStats(activeDataPath, inspectAsRestored);
+        }
+    }
+
+    public void CancelBackgroundStats()
+    {
+        Interlocked.Increment(ref _statsGeneration);
+        var previous = Interlocked.Exchange(ref _statsCts, null);
+        if (previous is not null)
+        {
+            try { previous.Cancel(); }
+            catch { }
+            finally { previous.Dispose(); }
+        }
+    }
+
+    private void StartBackgroundTargetStats(string activeDataPath, bool isRestoreMode)
+    {
+        CancelBackgroundStats();
+        int generation = Interlocked.Increment(ref _statsGeneration);
+        var cts = new CancellationTokenSource();
+        _statsCts = cts;
+        TargetProperties = "正在统计当前目标目录……";
+        TargetStatsShortText = "正在统计…";
+        IsTargetStatsOk = true;
+
+        _ = LoadTargetStatsInBackgroundAsync(activeDataPath, isRestoreMode, generation, cts.Token);
+    }
+
+    private async Task LoadTargetStatsInBackgroundAsync(string activeDataPath, bool isRestoreMode, int generation, CancellationToken ct)
+    {
+        (string Detail, string Summary, bool IsHealthy) result;
+        try
+        {
+            result = await Task.Run(() => InspectTarget(activeDataPath, isRestoreMode, ct), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            result = ($"目录统计读取失败：{ex.Message}", "统计读取失败", false);
+        }
+
+        if (generation != Volatile.Read(ref _statsGeneration)) return;
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (generation != Volatile.Read(ref _statsGeneration)) return;
+            TargetProperties = result.Detail;
+            TargetStatsShortText = result.Summary;
+            IsTargetStatsOk = result.IsHealthy;
+        });
     }
 
     private bool CanConfirmVerification() => CanAcknowledge && Acknowledged;
@@ -246,18 +348,35 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         HasDeletionFeedback = true;
     }
 
-    private static (string Detail, string Summary, bool IsHealthy) InspectPaths(MigrationTransactionRecord record)
+    private static (string Detail, string Summary, bool IsHealthy) InspectPaths(
+        MigrationTransactionRecord record,
+        MigrationTransactionRecord? supersedingRestore)
     {
         var text = new StringBuilder();
         bool hasIssue = false;
         bool restoreTargetBackup = BackupManagementService.IsRestoreTargetBackup(record);
+        bool supersededByRestore = supersedingRestore is not null;
         var checks = new List<(string Label, string Path, DirectoryIdentity? Expected)>
         {
-            (record.Mode == MigrationMode.Restore ? "原路径（已还原）" : "原路径",
+            (record.Mode == MigrationMode.Restore || supersededByRestore ? "原路径（已还原）" : "原路径",
                 record.SourcePath,
-                record.Mode == MigrationMode.Restore ? record.StagingIdentity : record.LinkIdentity)
+                record.Mode == MigrationMode.Restore
+                    ? record.StagingIdentity
+                    : supersededByRestore ? supersedingRestore!.StagingIdentity : record.LinkIdentity)
         };
-        if (restoreTargetBackup)
+        if (supersededByRestore)
+        {
+            text.AppendLine("该迁移记录已被后续还原操作替代，原迁移目标已转为还原备份；原路径现已恢复为实目录。");
+            if (record.BackupState is BackupState.Deleted or BackupState.Recycled)
+            {
+                text.AppendLine($"历史迁移备份已处理：{(record.BackupState == BackupState.Recycled ? "已移入回收站" : "已永久删除")}");
+            }
+            else if (record.BackupPath is not null)
+            {
+                checks.Add(("历史迁移备份", record.BackupPath, record.BackupIdentity));
+            }
+        }
+        else if (restoreTargetBackup)
         {
             if (record.BackupState is BackupState.Deleted or BackupState.Recycled)
             {
@@ -302,58 +421,39 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         }
         string summary = hasIssue
             ? "状态存在异常"
-            : record.Mode != MigrationMode.Restore
-                ? "链接与目标正常"
-                : restoreTargetBackup && record.BackupState is BackupState.Deleted or BackupState.Recycled
-                    ? "原目录已还原正常"
-                    : "原目录与备份正常";
+            : supersededByRestore
+                ? "原目录已还原正常"
+                : record.Mode != MigrationMode.Restore
+                    ? "链接与目标正常"
+                    : restoreTargetBackup && record.BackupState is BackupState.Deleted or BackupState.Recycled
+                        ? "原目录已还原正常"
+                        : "原目录与备份正常";
         return (text.ToString().TrimEnd(), summary, !hasIssue);
     }
 
-    private static (string Detail, string Summary, bool IsHealthy) InspectTarget(string path, bool isRestoredSource)
+    private static (string Detail, string Summary, bool IsHealthy) InspectTarget(string path, bool isRestoredSource, CancellationToken ct)
     {
         string subject = isRestoredSource ? "当前已还原目录" : "当前目标目录";
-        var errors = new List<string>();
-        long files = 0, directories = 0, bytes = 0, skipped = 0;
         string attributes;
-        var identity = new PathIdentityService();
+        FileStatsService.DirectoryInspectionSummary stats;
         try
         {
+            path = PathIdentityService.Normalize(path);
             MigrationRuntime.AssertDataPath(path);
-            if (identity.ReadDirectory(path, false).IsReparsePoint)
+            if (new PathIdentityService().ReadDirectory(path, false).IsReparsePoint)
                 throw new IOException($"{subject}已变为重解析点，未跟随统计。");
             var root = new DirectoryInfo(path);
             attributes = $"创建：{root.CreationTime:yyyy-MM-dd HH:mm:ss}；修改：{root.LastWriteTime:yyyy-MM-dd HH:mm:ss}\n目录属性：{root.Attributes}";
-            var pending = new Stack<string>();
-            pending.Push(path);
-            while (pending.TryPop(out string? current))
-            {
-                try
-                {
-                    MigrationRuntime.AssertDataPath(current);
-                    if (identity.ReadDirectory(current, false).IsReparsePoint) { skipped++; continue; }
-                    foreach (string entry in Directory.EnumerateFileSystemEntries(current))
-                    {
-                        try
-                        {
-                            var entryIdentity = identity.ReadEntry(entry, false);
-                            if (entryIdentity.IsReparsePoint) { skipped++; continue; }
-                            if (entryIdentity.IsDirectory) { directories++; pending.Push(entry); }
-                            else { bytes = checked(bytes + new FileInfo(entry).Length); files++; }
-                        }
-                        catch (Exception ex) { errors.Add($"{entry}：{ex.Message}"); }
-                    }
-                }
-                catch (Exception ex) { errors.Add($"{current}：{ex.Message}"); }
-            }
+            stats = FileStatsService.InspectDirectorySummary(path, ct);
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex) { return ($"{subject}属性/统计读取失败：" + ex.Message, "统计读取失败", false); }
-        string detail = $"{attributes}\n当前文件数：{files:N0}；子目录数：{directories:N0}；逻辑大小：{bytes:N0} 字节\n跳过重解析点：{skipped:N0}（不跟随）；统计时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n"
-            + (errors.Count == 0 ? "统计完成。" : $"部分统计失败，共 {errors.Count} 项；以上仅为已读取部分：\n" + string.Join(Environment.NewLine, errors))
+        string detail = $"{attributes}\n当前文件数：{stats.Files:N0}；子目录数：{stats.Directories:N0}；逻辑大小：{stats.LogicalBytes:N0} 字节\n跳过重解析点：{stats.SkippedReparsePoints:N0}（不跟随）；统计时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n"
+            + (stats.Errors.Length == 0 ? "统计完成。" : $"部分统计失败，共 {stats.Errors.Length} 项；以上仅为已读取部分：\n" + string.Join(Environment.NewLine, stats.Errors))
             + $"\n这是{subject}属性与统计，不是已保存的核对结果，也不代表内容一致或所属软件运行正常。";
-        string summary = $"{files:N0} 文件 · {directories:N0} 目录 · {FormatBytes(bytes)}"
-            + (errors.Count > 0 ? $"（{errors.Count} 项失败）" : "");
-        return (detail, summary, errors.Count == 0);
+        string summary = $"{stats.Files:N0} 文件 · {stats.Directories:N0} 目录 · {FormatBytes(stats.LogicalBytes)}"
+            + (stats.Errors.Length > 0 ? $"（{stats.Errors.Length} 项失败）" : "");
+        return (detail, summary, stats.Errors.Length == 0);
     }
 
     private static string FormatBytes(long bytes)

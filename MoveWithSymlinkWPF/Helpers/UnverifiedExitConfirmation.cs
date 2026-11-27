@@ -16,10 +16,14 @@ public static class UnverifiedExitConfirmation
         Func<string, bool>? directoryExists = null)
     {
         Func<string, bool> exists = directoryExists ?? Directory.Exists;
-        return records
+        MigrationTransactionRecord[] distinct = records
             .DistinctBy(record => record.TransactionId)
+            .ToArray();
+        return distinct
             .Where(record => record.Stage == MigrationStage.AwaitingUserVerification
-                && record.UserVerifiedAtUtc is null
+                && !MigrationCore.Services.BackupManagementService.IsEffectiveUserVerified(
+                    record,
+                    MigrationCore.Services.BackupManagementService.FindSupersedingRestore(record, distinct))
                 && HasLiveSubject(record, exists))
             .OrderByDescending(record => record.UpdatedAtUtc)
             .ToArray();

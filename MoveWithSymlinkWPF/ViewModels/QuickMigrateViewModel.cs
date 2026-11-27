@@ -712,7 +712,9 @@ public partial class QuickMigrateViewModel : ObservableObject
                 AddLog($"⚠️ [{task.DisplayName}] 扫描失败: {ex.Message}");
                 var result = CustomMessageBox.ShowQuestion(
                     $"任务 \"{task.DisplayName}\" 扫描失败:\n{ex.Message}\n\n是否继续？",
-                    "扫描警告");
+                    "扫描警告",
+                    yesText: "继续执行",
+                    noText: "取消");
 
                 if (!result)
                 {
@@ -863,7 +865,9 @@ public partial class QuickMigrateViewModel : ObservableObject
 
         var result = CustomMessageBox.ShowQuestion(
             $"确定要迁移以下任务吗？\n\n源: {task.SourcePath}\n目标: {task.TargetPath}\n\n迁移后，源位置将创建符号链接指向目标位置。",
-            "确认迁移");
+            "确认迁移",
+            yesText: "开始迁移",
+            noText: "取消");
 
         if (!result)
             return;
@@ -930,7 +934,9 @@ public partial class QuickMigrateViewModel : ObservableObject
 
         var result = CustomMessageBox.ShowQuestion(
             $"确定要还原以下任务吗？\n\n源: {task.SourcePath}\n目标: {task.TargetPath}\n\n还原后，数据将从目标位置复制回源位置，符号链接将被删除。",
-            "确认还原");
+            "确认还原",
+            yesText: "开始还原",
+            noText: "取消");
 
         if (!result)
             return;
@@ -1083,19 +1089,13 @@ public partial class QuickMigrateViewModel : ObservableObject
 
             var progress = new Progress<MigrationProgress>(p =>
             {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    task.CurrentPhase = p.CurrentPhase;
-                    task.PhaseDescription = p.PhaseDescription;
-                    task.ProgressPercent = p.PercentComplete;
-                    task.StatusMessage = p.Message;
-                });
+                task.CurrentPhase = p.CurrentPhase;
+                task.PhaseDescription = p.PhaseDescription;
+                task.ProgressPercent = p.PercentComplete;
+                task.StatusMessage = p.Message;
             });
 
-            var logProgress = new Progress<string>(msg =>
-            {
-                AddLog($"  {msg}");
-            });
+            var logProgress = new InlineProgress<string>(msg => AddLog($"  {msg}"));
 
             var result = await service.ExecuteAsync(progress, logProgress, _cancellationTokenSource?.Token ?? default);
             await ApplyTaskResultAsync(task, result);
@@ -1170,19 +1170,13 @@ public partial class QuickMigrateViewModel : ObservableObject
 
             var progress = new Progress<MigrationProgress>(p =>
             {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    task.CurrentPhase = p.CurrentPhase;
-                    task.PhaseDescription = p.PhaseDescription;
-                    task.ProgressPercent = p.PercentComplete;
-                    task.StatusMessage = p.Message;
-                });
+                task.CurrentPhase = p.CurrentPhase;
+                task.PhaseDescription = p.PhaseDescription;
+                task.ProgressPercent = p.PercentComplete;
+                task.StatusMessage = p.Message;
             });
 
-            var logProgress = new Progress<string>(msg =>
-            {
-                AddLog($"  {msg}");
-            });
+            var logProgress = new InlineProgress<string>(msg => AddLog($"  {msg}"));
 
             var result = await service.ExecuteAsync(progress, logProgress, _cancellationTokenSource?.Token ?? default);
             await ApplyTaskResultAsync(task, result);
@@ -1253,6 +1247,9 @@ public partial class QuickMigrateViewModel : ObservableObject
         task.StatusMessage = task.TransactionStatusText;
     }
 
+    private UiLogBatcher? _logBatcher;
+    private UiLogBatcher LogBatcher => _logBatcher ??= new UiLogBatcher(LogMessages);
+
     private void AddLog(string message)
     {
         var formattedMessage = $"[{DateTime.Now:HH:mm:ss}] {message}";
@@ -1266,10 +1263,7 @@ public partial class QuickMigrateViewModel : ObservableObject
             // 忽略在无控制台环境下写入失败的情况
         }
 
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            LogMessages.Add(formattedMessage);
-        });
+        LogBatcher.Enqueue(formattedMessage);
     }
 
     /// <summary>

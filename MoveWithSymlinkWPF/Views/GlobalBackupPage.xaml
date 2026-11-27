@@ -140,6 +140,7 @@
                   Background="Transparent"
                   VirtualizingPanel.IsVirtualizing="True"
                   VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel"
                   ScrollViewer.CanContentScroll="True"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListView.ItemContainerStyle>
@@ -158,89 +159,150 @@
             </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate>
-                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,11">
-                        <StackPanel>
-                            <!-- 卡片头部：标题 + 状态胶囊 + 时间 -->
-                            <DockPanel Margin="0,0,0,7">
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding UpdatedAtDisplay}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <Border Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
-                                        <TextBlock Text="{Binding StageLabel}" FontSize="11.5" FontWeight="Medium" Foreground="{Binding BadgeForeground}"/>
-                                    </Border>
-                                    <Border Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
-                                        <TextBlock Text="{Binding ModeLabel}" FontSize="11.5" FontWeight="Medium" Foreground="#0078D4"/>
-                                    </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
-                                        <TextBlock Text="{Binding BackupStateLabel}" FontSize="11" Foreground="#475569"/>
-                                    </Border>
-                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="9,2">
-                                        <TextBlock Text="{Binding VerificationModeLabel}" FontSize="11" Foreground="#64748B"/>
-                                    </Border>
-                                </StackPanel>
-                            </DockPanel>
-
-                            <!-- 中部路径块 PBox -->
-                            <Border Background="#F8FAFC" CornerRadius="7" Padding="10,7" Margin="0,0,0,8">
-                                <StackPanel>
-                                    <TextBlock FontSize="11.5" Foreground="#334155" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourcePath}">
-                                        <Run Text="原路径链接："/>
-                                        <Run Text="{Binding SourcePath, Mode=OneWay}" FontWeight="Medium"/>
-                                        <Run Text="   →   目标："/>
-                                        <Run Text="{Binding TargetPath, Mode=OneWay}" Foreground="#0078D4" FontWeight="Medium"/>
-                                    </TextBlock>
-                                    <TextBlock Text="{Binding BackupPathDisplay, StringFormat=源盘原备份：{0}}" FontSize="11.5" FontWeight="Medium"
-                                               Foreground="#B45309" TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupPathDisplay}" Margin="0,3,0,0"/>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- 底部操作栏 Act -->
-                            <DockPanel>
-                                <Button DockPanel.Dock="Right"
-                                        Command="{Binding DataContext.VerifyAndManageBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                        CommandParameter="{Binding}"
-                                        IsEnabled="{Binding CanOpenVerifyDialog}"
-                                        Style="{StaticResource FluentPrimaryButtonStyle}" Height="30">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource IconShieldCheck}" Width="14" Height="14" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                        <TextBlock Text="验证与处理备份"/>
+                    <Border Background="{Binding CardBackground}" BorderBrush="{Binding CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14,11" ClipToBounds="True">
+                        <Grid>
+                            <StackPanel>
+                                <!-- 卡片头部：标题 + 状态胶囊 + 时间 -->
+                                <DockPanel Margin="0,0,0,7">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding UpdatedAtDisplay}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="14" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <Border Background="{Binding BadgeBackground}" BorderBrush="{Binding BadgeBorder}" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding StageLabel}" FontSize="11.5" FontWeight="Medium" Foreground="{Binding BadgeForeground}"/>
+                                        </Border>
+                                        <Border Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding ModeLabel}" FontSize="11.5" FontWeight="Medium" Foreground="#0078D4"/>
+                                        </Border>
+                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="9,2" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding BackupStateLabel}" FontSize="11" Foreground="#475569"/>
+                                        </Border>
+                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="9,2">
+                                            <TextBlock Text="{Binding VerificationModeLabel}" FontSize="11" Foreground="#64748B"/>
+                                        </Border>
                                     </StackPanel>
-                                </Button>
-                                <StackPanel Orientation="Horizontal">
-                                    <Button Command="{Binding DataContext.OpenPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding SourcePath}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Data="{StaticResource IconFolderOpen}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                            <TextBlock Text="打开软件目录"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Command="{Binding DataContext.OpenPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding Record.BackupPath}"
-                                            Visibility="{Binding HasLiveBackup, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Data="{StaticResource IconArchive}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                            <TextBlock Text="打开原始备份"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Command="{Binding DataContext.JumpToRestoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                </DockPanel>
+
+                                <!-- 中部路径块 PBox -->
+                                <Border Background="#F8FAFC" CornerRadius="7" Padding="10,7" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock FontSize="11.5" Foreground="#334155" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourcePath}">
+                                            <Run Text="原路径链接："/>
+                                            <Run Text="{Binding SourcePath, Mode=OneWay}" FontWeight="Medium"/>
+                                            <Run Text="   →   目标："/>
+                                            <Run Text="{Binding TargetPath, Mode=OneWay}" Foreground="#0078D4" FontWeight="Medium"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding BackupPathDisplay, StringFormat=源盘原备份：{0}}" FontSize="11.5" FontWeight="Medium"
+                                                   Foreground="{Binding BackupPathForeground}" TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupPathDisplay}" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 底部操作栏 Act -->
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right"
+                                            Command="{Binding DataContext.VerifyAndManageBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
-                                            Visibility="{Binding CanJumpToRestore, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
+                                            IsEnabled="{Binding CanOpenVerifyDialog}"
+                                            Visibility="{Binding ShowVerifyActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Style="{StaticResource FluentPrimaryButtonStyle}" Height="30">
                                         <StackPanel Orientation="Horizontal">
-                                            <Path Data="{StaticResource IconRotateCcw}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                            <TextBlock Text="还原回原盘"/>
+                                            <Path Data="{StaticResource IconShieldCheck}" Width="14" Height="14" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                            <TextBlock Text="{Binding VerifyActionButtonText}"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button Content="处理明细"
-                                            Command="{Binding DataContext.ViewDeletionDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            Visibility="{Binding HasDeletionDetails, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
-                                </StackPanel>
-                            </DockPanel>
-                        </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Command="{Binding DataContext.OpenPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding SourcePath}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconFolderOpen}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                                <TextBlock Text="打开软件目录"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.OpenPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding Record.BackupPath}"
+                                                Visibility="{Binding HasLiveBackup, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconArchive}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                                <TextBlock Text="打开原始备份"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Command="{Binding DataContext.JumpToRestoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding CanJumpToRestore, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconRotateCcw}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                                <TextBlock Text="还原回原盘"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Content="处理明细"
+                                                Command="{Binding DataContext.ViewDeletionDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding HasDeletionDetails, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+
+                            <!-- 已处理 / 部分处理 印章标注（居中倾斜双框印章，不遮挡交互与右侧按钮） -->
+                            <Border HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Margin="0"
+                                    Padding="3"
+                                    CornerRadius="7"
+                                    BorderThickness="2"
+                                    Background="{Binding StampBackground}"
+                                    BorderBrush="{Binding StampOuterBorderBrush}"
+                                    Opacity="0.82"
+                                    IsHitTestVisible="False"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    Visibility="{Binding ShowStatusStamp, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Border.RenderTransform>
+                                    <RotateTransform Angle="-12"/>
+                                </Border.RenderTransform>
+                                <Border CornerRadius="4"
+                                        BorderThickness="1"
+                                        BorderBrush="{Binding StampInnerBorderBrush}"
+                                        Padding="11,3">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Path Width="11" Height="11"
+                                                  Stretch="Uniform"
+                                                  Stroke="{Binding StampForeground}"
+                                                  StrokeThickness="2.2"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,4,0">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Setter Property="Data" Value="{StaticResource IconTriangleAlert}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsProcessed}" Value="True">
+                                                                <Setter Property="Data" Value="{StaticResource IconCheck}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                            <TextBlock Text="{Binding StatusStampTitle}"
+                                                       FontSize="13.5"
+                                                       FontWeight="ExtraBold"
+                                                       Foreground="{Binding StampForeground}"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <Border Height="1"
+                                                Background="{Binding StampInnerBorderBrush}"
+                                                Opacity="0.65"
+                                                Margin="0,2,0,2"/>
+                                        <TextBlock Text="{Binding StatusStampSubText}"
+                                                   FontSize="9.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding StampForeground}"
+                                                   HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
+                        </Grid>
                     </Border>
                 </DataTemplate>
             </ListView.ItemTemplate>

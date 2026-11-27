@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:MoveWithSymlinkWPF.Converters"
         Title="迁移后的实际使用验证" Width="800" Height="608" MinWidth="640" MinHeight="480"
-        Icon="pack://application:,,,/Resources/app-icon.ico"
+        Icon="pack://application:,,,/目录迁移工具;component/Resources/app-icon.ico"
         Background="#F6F8FA"
         WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True"
@@ -503,7 +503,7 @@
                             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <TextBlock Text="2. 原始备份处理" Style="{StaticResource SectionLabel}"/>
                                 <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
-                                        ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可申请处理原始备份；点击后仍需两次独立确认。回收失败会保留备份，不会自动永久删除。">
+                                        ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可处理原始备份；永久删除需勾选核对原目录名并长按 1.5 秒，回收失败会保留备份，不会自动永久删除。">
                                     <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
@@ -515,14 +515,14 @@
                                       VerticalContentAlignment="Center" FontSize="12.5"
                                       AutomationProperties.AutomationId="VerificationBackupMode">
                                 <ComboBoxItem Content="保留备份（推荐，不处理）"/>
-                                <ComboBoxItem Content="移入回收站（双确认）"/>
-                                <ComboBoxItem Content="永久删除（双确认）"/>
+                                <ComboBoxItem Content="移入回收站"/>
+                                <ComboBoxItem Content="永久删除"/>
                             </ComboBox>
 
-                            <Button Grid.Column="2" Content="处理备份（双确认）" Click="ManageBackup_Click"
+                            <Button Grid.Column="2" Content="{Binding ManageBackupButtonText}" Click="ManageBackup_Click"
                                     IsEnabled="{Binding CanManageBackup}"
                                     Style="{StaticResource CompactPrimaryButton}" Width="142" VerticalAlignment="Center" Margin="12,0,0,0"
-                                    ToolTip="验证通过后进入独立双确认窗口；未选择回收或永久删除时不可点击"
+                                    ToolTip="验证通过后进入确认窗口；永久删除需勾选核对并长按 1.5 秒，未选择回收或永久删除时不可点击"
                                     AutomationProperties.AutomationId="ManageVerifiedBackup"/>
                         </Grid>
 
@@ -597,7 +597,10 @@
                     <TextBlock Text="{Binding ErrorText}" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap"
                                Margin="0,0,0,4"
                                Visibility="{Binding HasError, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                    <TextBlock Text="后台读取或处理备份期间不可关闭；未验证关闭时将询问确认，选择继续会保留备份。"
+                    <TextBlock Text="{Binding BusyStatusText}" Foreground="#0078D4" FontSize="12" FontWeight="Medium"
+                               TextTrimming="CharacterEllipsis" Margin="0,0,0,3"
+                               Visibility="{Binding HasBusyStatus, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <TextBlock Text="后台处理备份期间不可关闭；随时可关闭本窗口，原始备份会自动保留在顶栏「备份管理」中。"
                                FontSize="11.5" Foreground="#6B7280" TextWrapping="Wrap"/>
                     <ProgressBar IsIndeterminate="True" Height="3" Margin="0,5,0,0"
                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}"/>

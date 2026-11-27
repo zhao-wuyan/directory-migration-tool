@@ -230,8 +230,10 @@ public partial class CleanupViewModel
         {
             bool confirmed = CustomMessageBox.ShowQuestion(
                 $"检测到原路径已有 {row.Inspection.ConflictCount} 处同名新文件。\n\n" +
-                "点击「是」将执行「对比后恢复」：完整保留当前原路径新文件，隔离区恢复项将自动附加 .restored_ 时间戳后缀放回原目录，绝不静默覆盖。\n\n是否继续？",
-                "恢复冲突保护（保留双方）");
+                "点击「保留双方并恢复」将执行「对比后恢复」：完整保留当前原路径新文件，隔离区恢复项将自动附加 .restored_ 时间戳后缀放回原目录，绝不静默覆盖。\n\n是否继续？",
+                "恢复冲突保护（保留双方）",
+                yesText: "保留双方并恢复",
+                noText: "取消");
             if (!confirmed) return;
             allowConflictSuffix = true;
         }
@@ -239,7 +241,9 @@ public partial class CleanupViewModel
         {
             bool confirmed = CustomMessageBox.ShowQuestion(
                 $"确定要将隔离批次「{row.DisplayTitle}」（{row.SizeText}）一键恢复至原路径吗？",
-                "确认恢复隔离项");
+                "确认恢复隔离项",
+                yesText: "开始恢复",
+                noText: "取消");
             if (!confirmed) return;
         }
 

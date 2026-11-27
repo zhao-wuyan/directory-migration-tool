@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MigrationCore.Models;
@@ -35,26 +36,107 @@ public sealed record GlobalBackupItemView(
     string UpdatedAtDisplay,
     string LastErrorDisplay,
     bool HasLiveBackup,
+    bool CanCleanBackup,
+    bool CanContinuePartialCleanup,
     bool CanOpenVerifyDialog,
+    bool IsProcessed,
+    bool IsPartiallyDeleted,
     bool CanJumpToRestore,
     bool HasDeletionDetails,
     bool IsRecoveryRequired,
     bool IsPendingUnverified)
 {
-    public string BadgeBackground => IsRecoveryRequired ? "#FEF2F2"
-        : IsPendingUnverified ? "#FFFBEB"
-        : Record.BackupState is BackupState.Deleted or BackupState.Recycled ? "#ECFDF5"
-        : "#EBF5FF";
+    private static readonly Brush RedBg = Freeze(254, 242, 242);
+    private static readonly Brush RedBorder = Freeze(254, 202, 202);
+    private static readonly Brush RedFg = Freeze(196, 43, 28);
 
-    public string BadgeBorder => IsRecoveryRequired ? "#FECACA"
-        : IsPendingUnverified ? "#FDE68A"
-        : Record.BackupState is BackupState.Deleted or BackupState.Recycled ? "#A7F3D0"
-        : "#BFDBFE";
+    private static readonly Brush AmberBg = Freeze(255, 251, 235);
+    private static readonly Brush AmberBorder = Freeze(253, 230, 138);
+    private static readonly Brush AmberFg = Freeze(180, 83, 9);
 
-    public string BadgeForeground => IsRecoveryRequired ? "#C42B1C"
-        : IsPendingUnverified ? "#B45309"
-        : Record.BackupState is BackupState.Deleted or BackupState.Recycled ? "#0F7B4B"
-        : "#0078D4";
+    private static readonly Brush GreenBg = Freeze(236, 253, 245);
+    private static readonly Brush GreenBorder = Freeze(167, 243, 208);
+    private static readonly Brush GreenFg = Freeze(15, 123, 75);
+
+    private static readonly Brush BlueBg = Freeze(235, 245, 255);
+    private static readonly Brush BlueBorder = Freeze(191, 219, 254);
+    private static readonly Brush BlueFg = Freeze(0, 120, 212);
+
+    private static readonly Brush CardNormalBg = Freeze(255, 255, 255);
+    private static readonly Brush CardProcessedBg = Freeze(248, 250, 252);
+    private static readonly Brush CardNormalBorder = Freeze(226, 232, 240);
+    private static readonly Brush CardProcessedBorder = Freeze(209, 250, 229);
+
+    private static readonly Brush BackupActiveFg = Freeze(180, 83, 9);
+    private static readonly Brush BackupProcessedFg = Freeze(100, 116, 139);
+
+    private static readonly Brush StampGreenBg = FreezeArgb(214, 236, 253, 245);
+    private static readonly Brush StampGreenBorder = Freeze(5, 150, 105);
+    private static readonly Brush StampGreenInnerBorder = Freeze(52, 211, 153);
+    private static readonly Brush StampGreenFg = Freeze(4, 120, 87);
+
+    private static readonly Brush StampAmberBg = FreezeArgb(214, 255, 251, 235);
+    private static readonly Brush StampAmberBorder = Freeze(217, 119, 6);
+    private static readonly Brush StampAmberInnerBorder = Freeze(251, 191, 36);
+    private static readonly Brush StampAmberFg = Freeze(180, 83, 9);
+
+    private bool IsWarningState => IsRecoveryRequired
+        || Record.Stage == MigrationStage.Failed
+        || Record.BackupState is BackupState.IdentityChanged or BackupState.Missing;
+
+    private bool IsAmberState => IsPendingUnverified
+        || IsPartiallyDeleted
+        || Record.BackupState == BackupState.DeleteFailed;
+
+    public bool ShowVerifyActionButton => !IsProcessed && (!IsPartiallyDeleted || CanContinuePartialCleanup);
+    public string VerifyActionButtonText => IsPartiallyDeleted ? "继续处理" : "验证与处理备份";
+    public bool ShowStatusStamp => IsProcessed || IsPartiallyDeleted;
+    public string StatusStampTitle => IsProcessed ? "已 处 理" : "部分处理";
+    public string StatusStampSubText => Record.BackupState switch
+    {
+        BackupState.Recycled => "已移入回收站",
+        BackupState.Deleted => "已永久删除",
+        BackupState.PartiallyDeleted => CanContinuePartialCleanup ? "可点击继续处理" : "请查看处理明细",
+        _ => string.Empty
+    };
+
+    public Brush BadgeBackground => IsWarningState ? RedBg
+        : IsAmberState ? AmberBg
+        : IsProcessed ? GreenBg
+        : BlueBg;
+
+    public Brush BadgeBorder => IsWarningState ? RedBorder
+        : IsAmberState ? AmberBorder
+        : IsProcessed ? GreenBorder
+        : BlueBorder;
+
+    public Brush BadgeForeground => IsWarningState ? RedFg
+        : IsAmberState ? AmberFg
+        : IsProcessed ? GreenFg
+        : BlueFg;
+
+    public Brush CardBackground => IsProcessed ? CardProcessedBg : CardNormalBg;
+    public Brush CardBorderBrush => IsProcessed ? CardProcessedBorder : CardNormalBorder;
+    public Brush BackupPathForeground => IsProcessed ? BackupProcessedFg : BackupActiveFg;
+
+    public Brush StampBackground => IsProcessed ? StampGreenBg : StampAmberBg;
+    public Brush StampOuterBorderBrush => IsProcessed ? StampGreenBorder : StampAmberBorder;
+    public Brush StampInnerBorderBrush => IsProcessed ? StampGreenInnerBorder : StampAmberInnerBorder;
+    public Brush StampForeground => IsProcessed ? StampGreenFg : StampAmberFg;
+
+    private static Brush Freeze(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush FreezeArgb(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 }
 
 /// <summary>
@@ -121,12 +203,12 @@ public partial class GlobalBackupViewModel : ObservableObject
         try
         {
             var records = await new MigrationTransactionStore().ReadAllAsync();
-            var pendingIds = await Task.Run(() => UnverifiedExitConfirmation.SelectPendingUnverified(records)
+            var distinctRecords = records.DistinctBy(r => r.TransactionId).ToArray();
+            var pendingIds = await Task.Run(() => UnverifiedExitConfirmation.SelectPendingUnverified(distinctRecords)
                 .Select(r => r.TransactionId).ToHashSet());
-            var ordered = await Task.Run(() => records
-                .DistinctBy(r => r.TransactionId)
+            var ordered = await Task.Run(() => distinctRecords
                 .OrderByDescending(r => r.UpdatedAtUtc)
-                .Select(r => MapRecord(r, pendingIds.Contains(r.TransactionId)))
+                .Select(r => MapRecord(r, distinctRecords, pendingIds.Contains(r.TransactionId)))
                 .ToList());
 
             _allItems = ordered;
@@ -138,9 +220,9 @@ public partial class GlobalBackupViewModel : ObservableObject
             HasRecoveryItems = RecoveryItems.Count > 0;
 
             int unverified = pendingIds.Count;
-            int verifiedRetained = ordered.Count(i => i.Record.UserVerifiedAtUtc is not null && i.HasLiveBackup);
+            int verifiedRetained = ordered.Count(i => i.CanCleanBackup);
             int restoreCount = ordered.Count(i => i.Record.Mode == MigrationMode.Restore);
-            int cleanedCount = ordered.Count(i => i.Record.BackupState is BackupState.Deleted or BackupState.Recycled);
+            int cleanedCount = ordered.Count(i => i.IsProcessed);
             int abnormalCount = ordered.Count(IsAbnormal);
 
             HasUnverifiedBanner = unverified > 0;
@@ -236,9 +318,9 @@ public partial class GlobalBackupViewModel : ObservableObject
         IEnumerable<GlobalBackupItemView> query = ActiveFilter switch
         {
             GlobalBackupFilter.Unverified => _allItems.Where(i => i.IsPendingUnverified),
-            GlobalBackupFilter.VerifiedRetained => _allItems.Where(i => i.Record.UserVerifiedAtUtc is not null && i.HasLiveBackup),
+            GlobalBackupFilter.VerifiedRetained => _allItems.Where(i => i.CanCleanBackup),
             GlobalBackupFilter.RestoreBackups => _allItems.Where(i => i.Record.Mode == MigrationMode.Restore),
-            GlobalBackupFilter.Cleaned => _allItems.Where(i => i.Record.BackupState is BackupState.Deleted or BackupState.Recycled),
+            GlobalBackupFilter.Cleaned => _allItems.Where(i => i.IsProcessed),
             GlobalBackupFilter.Abnormal => _allItems.Where(IsAbnormal),
             _ => _allItems
         };
@@ -254,15 +336,54 @@ public partial class GlobalBackupViewModel : ObservableObject
         || i.Record.Stage == MigrationStage.Failed
         || i.Record.BackupState is BackupState.Missing or BackupState.IdentityChanged or BackupState.DeleteFailed or BackupState.PartiallyDeleted;
 
-    private static GlobalBackupItemView MapRecord(MigrationTransactionRecord r, bool isPendingUnverified)
+    public static GlobalBackupItemView MapRecord(
+        MigrationTransactionRecord r,
+        MigrationTransactionRecord[] allRecords,
+        bool isPendingUnverified,
+        Func<string, bool>? directoryExists = null,
+        Func<string, bool>? isSymbolicLink = null)
     {
+        Func<string, bool> exists = directoryExists ?? Directory.Exists;
+        Func<string, bool> isSymlink = isSymbolicLink ?? SymbolicLinkHelper.IsSymbolicLink;
+
+        MigrationTransactionRecord? supersedingRestore = BackupManagementService.FindSupersedingRestore(r, allRecords);
+        bool supersededByRestore = supersedingRestore is not null;
+        bool effectivelyVerified = BackupManagementService.IsEffectiveUserVerified(r, supersedingRestore);
+        bool isProcessed = r.BackupState is BackupState.Deleted or BackupState.Recycled;
+        bool isPartiallyDeleted = r.BackupState == BackupState.PartiallyDeleted;
+
         bool liveBackup = r.BackupPath is not null
-            && r.BackupState is not (BackupState.Deleted or BackupState.Recycled)
-            && Directory.Exists(r.BackupPath);
+            && !isProcessed
+            && exists(r.BackupPath);
+
+        bool canCleanBackup = r.Stage == MigrationStage.AwaitingUserVerification
+            && !r.BackupDeletionInProgress
+            && effectivelyVerified
+            && liveBackup
+            && r.BackupIdentity is not null
+            && r.BackupManifestDigest is not null
+            && (r.BackupState is BackupState.UserVerified or BackupState.DeleteRequested or BackupState.DeleteFailed
+                || (supersededByRestore && r.BackupState == BackupState.RetainedUnverified));
+
+        bool canContinuePartialCleanup = r.Stage == MigrationStage.AwaitingUserVerification
+            && !r.BackupDeletionInProgress
+            && effectivelyVerified
+            && liveBackup
+            && r.BackupIdentity is not null
+            && isPartiallyDeleted;
+
+        bool canAcknowledge = r.Stage == MigrationStage.AwaitingUserVerification
+            && !r.BackupDeletionInProgress
+            && !effectivelyVerified
+            && r.VerificationSummary?.IsMatch == true;
+
+        bool canOpenVerifyDialog = (!isProcessed && !isPartiallyDeleted && (canAcknowledge || canCleanBackup))
+            || canContinuePartialCleanup;
 
         bool canRestore = r.Mode == MigrationMode.Migrate
+            && !supersededByRestore
             && r.Stage == MigrationStage.AwaitingUserVerification
-            && SymbolicLinkHelper.IsSymbolicLink(r.SourcePath);
+            && isSymlink(r.SourcePath);
 
         string leaf = Path.GetFileName(r.SourcePath.TrimEnd('\\'));
         string parent = Path.GetFileName(Path.GetDirectoryName(r.SourcePath.TrimEnd('\\')) ?? string.Empty);
@@ -272,11 +393,19 @@ public partial class GlobalBackupViewModel : ObservableObject
         {
             MigrationMode.Restore => "还原",
             MigrationMode.Repair => "修复",
-            _ => "迁移"
+            _ => supersededByRestore ? "已还原" : "迁移"
         };
 
         string stageLabel = r.Stage switch
         {
+            MigrationStage.AwaitingUserVerification when isProcessed => "已处理",
+            MigrationStage.AwaitingUserVerification when isPartiallyDeleted => "部分删除 · 待核对",
+            MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.Missing => "备份缺失",
+            MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.IdentityChanged => "身份异常",
+            MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.DeleteFailed =>
+                effectivelyVerified ? "删除失败 · 可重试" : "删除失败 · 待重验",
+            MigrationStage.AwaitingUserVerification when supersededByRestore =>
+                effectivelyVerified ? "已还原 · 可清理" : "已还原 · 待验证",
             MigrationStage.AwaitingUserVerification => r.UserVerifiedAtUtc is null ? "待用户验证" : "用户已验证",
             MigrationStage.RecoveryRequired => "中断待恢复 (RecoveryRequired)",
             MigrationStage.Failed => "执行失败",
@@ -286,9 +415,11 @@ public partial class GlobalBackupViewModel : ObservableObject
 
         string backupLabel = r.BackupPath is null ? "无备份" : r.BackupState switch
         {
-            BackupState.RetainedUnverified => liveBackup ? "源盘备份保留" : "记录缺失/已移走",
+            BackupState.RetainedUnverified => liveBackup
+                ? (supersededByRestore && effectivelyVerified ? "旧备份可清理" : "源盘备份保留")
+                : "记录缺失/已移走",
             BackupState.UserVerified => liveBackup ? "已验证可清理" : "记录缺失",
-            BackupState.DeleteRequested => "待双确认处理",
+            BackupState.DeleteRequested => "待确认处理",
             BackupState.Recycled => "已移入回收站",
             BackupState.Deleted => "已永久删除",
             BackupState.PartiallyDeleted => "部分删除",
@@ -312,7 +443,11 @@ public partial class GlobalBackupViewModel : ObservableObject
             UpdatedAtDisplay: r.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
             LastErrorDisplay: r.LastError ?? string.Empty,
             HasLiveBackup: liveBackup,
-            CanOpenVerifyDialog: r.Stage == MigrationStage.AwaitingUserVerification,
+            CanCleanBackup: canCleanBackup,
+            CanContinuePartialCleanup: canContinuePartialCleanup,
+            CanOpenVerifyDialog: canOpenVerifyDialog,
+            IsProcessed: isProcessed,
+            IsPartiallyDeleted: isPartiallyDeleted,
             CanJumpToRestore: canRestore,
             HasDeletionDetails: r.LastDeletionResult is not null,
             IsRecoveryRequired: r.Stage == MigrationStage.RecoveryRequired,

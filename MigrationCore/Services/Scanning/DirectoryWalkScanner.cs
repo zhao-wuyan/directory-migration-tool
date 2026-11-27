@@ -426,6 +426,7 @@ internal readonly struct ParsedDirEntrySlice
     public readonly uint ReparseTag;
     public readonly long LastWriteUtcTicks;
     public readonly ulong FileId;
+    public readonly uint RawAttributes;
 
     public ParsedDirEntrySlice(
         int nameOffset,
@@ -435,7 +436,8 @@ internal readonly struct ParsedDirEntrySlice
         long allocatedBytes,
         uint reparseTag,
         long lastWriteUtcTicks,
-        ulong fileId = 0)
+        ulong fileId = 0,
+        uint rawAttributes = 0)
     {
         NameOffset = nameOffset;
         NameByteLength = nameByteLength;
@@ -445,6 +447,7 @@ internal readonly struct ParsedDirEntrySlice
         ReparseTag = reparseTag;
         LastWriteUtcTicks = lastWriteUtcTicks;
         FileId = fileId;
+        RawAttributes = rawAttributes;
     }
 
     public bool IsDirectory => (Flags & ScanNodeFlags.IsDirectory) != 0;
@@ -763,7 +766,7 @@ internal static class Win32DirectoryEnumerator
         }
 
         long writeTicks = FileTimeToUtcTicks(lastWriteFileTime);
-        return new ParsedDirEntrySlice(nameOffset, nameByteLength, flags, logicalBytes, allocatedBytes, reparseTag, writeTicks, fileId);
+        return new ParsedDirEntrySlice(nameOffset, nameByteLength, flags, logicalBytes, allocatedBytes, reparseTag, writeTicks, fileId, fileAttributes);
     }
 
     internal static string ToExtendedPath(string path)

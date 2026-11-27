@@ -24,6 +24,7 @@ public partial class MigrationVerificationWindow : Window
         Width = Math.Min(Width, MaxWidth);
         Height = Math.Min(Height, MaxHeight);
         Loaded += async (_, _) => await _viewModel.LoadAsync();
+        Closed += (_, _) => _viewModel.CancelBackgroundStats();
     }
 
     // 调用方持有迁移互斥状态；此处必须由 UI 线程进入，并保持模态直至关闭。
@@ -45,12 +46,18 @@ public partial class MigrationVerificationWindow : Window
         if (!_viewModel.CanManageBackup) return;
         var mode = _viewModel.BackupModeIndex == 1 ? BackupDeletionMode.Recycle : BackupDeletionMode.Permanent;
         _viewModel.IsBusy = true;
+        _viewModel.BusyStatusText = "正在扫描并冻结备份快照…";
         _viewModel.ErrorText = "";
         try
         {
             // 服务重新核验事务、身份与内容；界面勾选不能授予删除权限。
-            var result = await BackupConfirmationWindow.ShowDeletionAsync(_viewModel.Record!.TransactionId,
-                mode, CancellationToken.None, owner: this);
+            var result = await BackupConfirmationWindow.ShowDeletionAsync(
+                _viewModel.Record!.TransactionId,
+                mode,
+                CancellationToken.None,
+                owner: this,
+                allowResumePartial: _viewModel.IsPartiallyDeleted,
+                progress: message => Dispatcher.BeginInvoke(() => _viewModel.BusyStatusText = message));
             if (result is null) _viewModel.ShowDeletionCancelled();
             else _viewModel.ShowDeletionResult(result);
         }
@@ -71,29 +78,15 @@ public partial class MigrationVerificationWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private async void Window_Closing(object? sender, CancelEventArgs e)
+    private void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
-        e.Cancel = true;
-        if (_viewModel.IsBusy) return;
-        _viewModel.IsBusy = true;
-        bool close = false;
-        try
+        // 仅在正在执行验证写入或备份删除时阻止关闭；未验证时直接允许关闭，备份保留在顶栏「备份管理」中。
+        if (_viewModel.IsBusy)
         {
-            // 必须重新加载，不使用打开弹框时的过期确认状态。
-            await _viewModel.ReloadRecordAsync();
-            close = UnverifiedExitConfirmation.Confirm([_viewModel.Record!], "关闭迁移验证窗口");
+            e.Cancel = true;
+            return;
         }
-        catch (Exception ex)
-        {
-            _viewModel.ErrorText = "无法读取最新验证状态，暂不关闭以避免跳过确认：" + ex.Message;
-        }
-        finally { _viewModel.IsBusy = false; }
-        if (close)
-        {
-            _allowClose = true;
-            // 即使存储任务同步完成，也不能在首次 Closing 回调内再次关闭。
-            await Dispatcher.InvokeAsync(Close);
-        }
+        _allowClose = true;
     }
 }

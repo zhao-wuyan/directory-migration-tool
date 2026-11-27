@@ -11,6 +11,122 @@
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
         <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter"/>
         <converters:InverseBoolConverter x:Key="InverseBoolConverter"/>
+
+        <!-- 步骤横框内嵌进度条（0=待开始, 1=进行中蓝, 2=已完成绿, 3=中止红） -->
+        <Style x:Key="StepRowCardBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="ClipToBounds" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="1">
+                    <Setter Property="BorderBrush" Value="#93C5FD"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="2">
+                    <Setter Property="BorderBrush" Value="#86EFAC"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="3">
+                    <Setter Property="BorderBrush" Value="#FCA5A5"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="StepRowProgressBarStyle" TargetType="ProgressBar">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid x:Name="PART_Track" Background="{TemplateBinding Background}">
+                            <Grid x:Name="PART_Indicator" HorizontalAlignment="Left">
+                                <Border x:Name="FillBody" CornerRadius="6,0,0,6">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#E0F2FE" Offset="0"/>
+                                            <GradientStop Color="#BAE6FD" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Border x:Name="AccentEdge" Height="2.5" VerticalAlignment="Bottom" Background="#0078D4"/>
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="0">
+                                <Setter TargetName="FillBody" Property="Opacity" Value="0"/>
+                                <Setter TargetName="AccentEdge" Property="Opacity" Value="0"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="2">
+                                <Setter TargetName="FillBody" Property="CornerRadius" Value="6"/>
+                                <Setter TargetName="FillBody" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#ECFDF5" Offset="0"/>
+                                            <GradientStop Color="#D1FAE5" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="AccentEdge" Property="Background" Value="#10B981"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="3">
+                                <Setter TargetName="FillBody" Property="Background">
+                                    <Setter.Value>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#FEF2F2" Offset="0"/>
+                                            <GradientStop Color="#FEE2E2" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="AccentEdge" Property="Background" Value="#C42B1C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="StepRowTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="1">
+                    <Setter Property="Foreground" Value="#0F172A"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="2">
+                    <Setter Property="Foreground" Value="#0F172A"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="3">
+                    <Setter Property="Foreground" Value="#991B1B"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="StepRowNoteStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="1">
+                    <Setter Property="Foreground" Value="#0078D4"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="2">
+                    <Setter Property="Foreground" Value="#0F7B4B"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+                <Trigger Property="Tag" Value="3">
+                    <Setter Property="Foreground" Value="#C42B1C"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
         <!-- ========================================================================= -->
         <!-- 阶段 04：迁移执行 · 实时进度与原件保留（对齐 docs/untitled.pen Artboard 04） -->
@@ -171,39 +287,70 @@
                                 </Border>
                             </UniformGrid>
 
-                            <!-- 4 步执行流水线 -->
+                            <!-- 4 步执行流水线（每条横框自带实时子进度条） -->
                             <StackPanel>
-                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="11,7" Margin="0,0,0,6">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep1Note}" FontSize="11.5" FontWeight="Medium" Foreground="#0F7B4B"/>
-                                        <TextBlock Text="1. 身份与占用安全复核（含重命名快检与事务落盘）" FontSize="12" Foreground="#0F172A"/>
-                                    </DockPanel>
+                                <Border Style="{StaticResource StepRowCardBorderStyle}" Tag="{Binding ExecStep1StateTag}" Margin="0,0,0,6">
+                                    <Grid>
+                                        <ProgressBar Style="{StaticResource StepRowProgressBarStyle}"
+                                                     Value="{Binding ExecStep1Percent, Mode=OneWay}"
+                                                     Tag="{Binding ExecStep1StateTag}"/>
+                                        <DockPanel Margin="11,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep1Note}"
+                                                       Style="{StaticResource StepRowNoteStyle}" Tag="{Binding ExecStep1StateTag}"/>
+                                            <TextBlock Text="1. 身份与占用安全复核（含重命名快检与事务落盘）"
+                                                       Style="{StaticResource StepRowTitleStyle}" Tag="{Binding ExecStep1StateTag}"/>
+                                        </DockPanel>
+                                    </Grid>
                                 </Border>
-                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="11,7" Margin="0,0,0,6">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep2Note}" FontSize="11.5" FontWeight="Medium" Foreground="#0078D4"/>
-                                        <TextBlock Text="2. 多线程 Robocopy 复制到独占新目标目录" FontSize="12" Foreground="#0F172A"/>
-                                    </DockPanel>
+                                <Border Style="{StaticResource StepRowCardBorderStyle}" Tag="{Binding ExecStep2StateTag}" Margin="0,0,0,6">
+                                    <Grid>
+                                        <ProgressBar Style="{StaticResource StepRowProgressBarStyle}"
+                                                     Value="{Binding ExecStep2Percent, Mode=OneWay}"
+                                                     Tag="{Binding ExecStep2StateTag}"/>
+                                        <DockPanel Margin="11,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep2Note}"
+                                                       Style="{StaticResource StepRowNoteStyle}" Tag="{Binding ExecStep2StateTag}"/>
+                                            <TextBlock Text="2. 多线程 Robocopy 复制到独占新目标目录"
+                                                       Style="{StaticResource StepRowTitleStyle}" Tag="{Binding ExecStep2StateTag}"/>
+                                        </DockPanel>
+                                    </Grid>
                                 </Border>
-                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="11,7" Margin="0,0,0,6">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep3Note}" FontSize="11.5" FontWeight="Medium" Foreground="#64748B"/>
-                                        <TextBlock Text="3. 复制完整性核对（相对路径清单、逐文件大小、必要元数据或 SHA-256）" FontSize="12" Foreground="#0F172A"/>
-                                    </DockPanel>
+                                <Border Style="{StaticResource StepRowCardBorderStyle}" Tag="{Binding ExecStep3StateTag}" Margin="0,0,0,6">
+                                    <Grid>
+                                        <ProgressBar Style="{StaticResource StepRowProgressBarStyle}"
+                                                     Value="{Binding ExecStep3Percent, Mode=OneWay}"
+                                                     Tag="{Binding ExecStep3StateTag}"/>
+                                        <DockPanel Margin="11,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep3Note}"
+                                                       Style="{StaticResource StepRowNoteStyle}" Tag="{Binding ExecStep3StateTag}"/>
+                                            <TextBlock Text="3. 复制完整性核对（相对路径清单、逐文件大小、必要元数据或 SHA-256）"
+                                                       Style="{StaticResource StepRowTitleStyle}" Tag="{Binding ExecStep3StateTag}"/>
+                                        </DockPanel>
+                                    </Grid>
                                 </Border>
-                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="11,7">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep4Note}" FontSize="11.5" FontWeight="Medium" Foreground="#64748B"/>
-                                        <TextBlock Text="4. 原目录改名保留为源盘备份 → 创建目录符号链接 → 验证可达" FontSize="12" Foreground="#0F172A"/>
-                                    </DockPanel>
+                                <Border Style="{StaticResource StepRowCardBorderStyle}" Tag="{Binding ExecStep4StateTag}">
+                                    <Grid>
+                                        <ProgressBar Style="{StaticResource StepRowProgressBarStyle}"
+                                                     Value="{Binding ExecStep4Percent, Mode=OneWay}"
+                                                     Tag="{Binding ExecStep4StateTag}"/>
+                                        <DockPanel Margin="11,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding ExecStep4Note}"
+                                                       Style="{StaticResource StepRowNoteStyle}" Tag="{Binding ExecStep4StateTag}"/>
+                                            <TextBlock Text="4. 原目录改名保留为源盘备份 → 创建目录符号链接 → 验证可达"
+                                                       Style="{StaticResource StepRowTitleStyle}" Tag="{Binding ExecStep4StateTag}"/>
+                                        </DockPanel>
+                                    </Grid>
                                 </Border>
                             </StackPanel>
 
-                            <!-- 可折叠详细日志 -->
+                            <!-- 可折叠详细日志（虚拟化 + 自动滚到底部） -->
                             <Border Background="#0F172A" CornerRadius="8" Padding="10" Margin="0,10,0,0" MaxHeight="160"
                                     Visibility="{Binding ShowDetailedLogs, Converter={StaticResource BoolToVisibilityConverter}}">
-                                <ListBox ItemsSource="{Binding BatchLogs}" Background="Transparent" BorderThickness="0"
-                                         Foreground="#E2E8F0" FontFamily="Consolas" FontSize="11"/>
+                                <ListBox x:Name="BatchLogsListBox" ItemsSource="{Binding BatchLogs}" Background="Transparent" BorderThickness="0"
+                                         Foreground="#E2E8F0" FontFamily="Consolas" FontSize="11"
+                                         VirtualizingStackPanel.IsVirtualizing="True"
+                                         VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
                             </Border>
                         </StackPanel>
                     </ScrollViewer>

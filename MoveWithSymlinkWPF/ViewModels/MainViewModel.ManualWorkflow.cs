@@ -501,18 +501,12 @@ public partial class MainViewModel
 
             var progress = new Progress<MigrationProgress>(p =>
             {
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    ProgressPercent = p.PercentComplete;
-                    ProgressMessage = p.Message;
-                    PhaseDescription = $"[{p.CurrentPhase}/6] {p.PhaseDescription}";
-                });
+                ProgressPercent = p.PercentComplete;
+                ProgressMessage = p.Message;
+                PhaseDescription = $"[{p.CurrentPhase}/6] {p.PhaseDescription}";
             });
 
-            var logProgress = new Progress<string>(msg =>
-            {
-                AddLog(msg);
-            });
+            var logProgress = new InlineProgress<string>(AddLog);
 
             MigrationResult result;
 
@@ -582,6 +576,7 @@ public partial class MainViewModel
                 ShowFailureResult(result);
             }
 
+            LogBatcher.FlushNow();
             CurrentStep = 4;
         }
         catch (Exception ex)
@@ -638,30 +633,16 @@ public partial class MainViewModel
     {
         if (MigrationCompleted)
         {
+            LogBatcher.FlushNow();
             CurrentStep = 4;
         }
     }
 
     [RelayCommand]
-    private async Task BackToStep1Async()
+    private Task BackToStep1Async()
     {
-        if (IsOperationBusy) return;
-        IsMigrating = true;
-        try
-        {
-            if (BackupTask?.TransactionId is Guid id)
-            {
-                var record = await new MigrationTransactionStore().LoadAsync(id)
-                    ?? throw new IOException("事务记录缺失，不能确认备份保留状态。");
-                if (!UnverifiedExitConfirmation.Confirm([record], "完成并返回")) return;
-            }
-        }
-        catch (Exception ex)
-        {
-            CustomMessageBox.ShowWarning(ex.Message, "不能完成");
-            return;
-        }
-        finally { IsMigrating = false; }
+        if (IsOperationBusy) return Task.CompletedTask;
+        // 原始备份始终安全保留并在顶栏「备份管理」中可随时验证处理，点击完成直接返回第 1 步。
         BackupTask = null;
         CurrentStep = 1;
         HasValidationError = false;
@@ -684,14 +665,12 @@ public partial class MainViewModel
         PhaseDescription = string.Empty;
         
         // 清空日志（可选，根据需求决定是否保留日志）
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            LogMessages.Clear();
-        });
+        LogBatcher.Clear();
         
 #if DEBUG
         Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] Back to Step 1, all paths and states cleared");
 #endif
+        return Task.CompletedTask;
     }
 
     [RelayCommand]

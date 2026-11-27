@@ -213,7 +213,9 @@ public partial class DiskScanViewModel
             $"• 核对模式：{(UseContentHash ? "完整内容 SHA-256 哈希核对（较耗时）" : "默认快速核对（相对路径 + 大小 + 元数据）")}\n" +
             "• 每项迁移都会保留原盘备份，不会自动删除原件；\n" +
             "• 任一单项失败会立即暂停后续队列并保留现场证据。",
-            "确认开始批量安全迁移");
+            "确认开始批量安全迁移",
+            yesText: "开始迁移",
+            noText: "取消");
 
         if (!confirmed) return;
 
@@ -222,7 +224,8 @@ public partial class DiskScanViewModel
         IsBatchFinished = false;
         ExecutionHeaderTitle = "正在执行批量安全迁移";
         ExecutionHeaderSubtitle = $"串行复用手动迁移底座（{ActiveVerifyModeText}）；完成后原目录将在源盘改名保留，绝不自动删除。";
-        BatchLogs.Clear();
+        BatchLogBatcher.Clear();
+        ResetActiveExecutionVisuals();
 
         foreach (var row in PlanItems)
         {
@@ -264,9 +267,9 @@ public partial class DiskScanViewModel
                 UpdateExecutionMetricsAndSteps(p);
             });
 
-            var logProgress = new Progress<string>(msg =>
+            var logProgress = new InlineProgress<string>(msg =>
             {
-                Application.Current?.Dispatcher.BeginInvoke(() => BatchLogs.Add($"[{DateTime.Now:HH:mm:ss}] {msg}"));
+                BatchLogBatcher.Enqueue($"[{DateTime.Now:HH:mm:ss}] {msg}");
             });
 
             BatchMigrationSummary summary = await _batchService.ExecuteBatchAsync(
@@ -294,6 +297,7 @@ public partial class DiskScanViewModel
                 }
             }
 
+            BatchLogBatcher.FlushNow();
             IsBatchFinished = true;
             ExecutionQueueBadgeText = $"{summary.SucceededCount} / {summary.FinalItems.Length} 已完成";
             ExecutionHeaderTitle = summary.PausedDueToFailure ? "批量迁移已暂停（检测到失败项）" : "批量安全迁移已完成（待用户验证）";
@@ -315,12 +319,13 @@ public partial class DiskScanViewModel
             else if (summary.SucceededCount > 0)
             {
                 CustomMessageBox.ShowSuccess(
-                    $"已完成 {summary.SucceededCount} 项技术迁移！\n\n原始备份均已保留在源盘（不会释放原盘空间，也不会自动删除）。\n请先启动软件验证功能正常，再前往顶栏「备份管理」经两次确认后处理备份。",
+                    $"已完成 {summary.SucceededCount} 项技术迁移！\n\n原始备份均已保留在源盘（不会释放原盘空间，也不会自动删除）。\n请先启动软件验证功能正常，再前往顶栏「备份管理」确认处理备份。",
                     "批量迁移完成（待用户验证）");
             }
         }
         catch (Exception ex)
         {
+            BatchLogBatcher.FlushNow();
             IsBatchFinished = true;
             ExecutionHeaderTitle = "批量迁移异常中止";
             ExecutionHeaderSubtitle = ex.Message;
@@ -589,63 +594,159 @@ public partial class DiskScanViewModel
             maxCount,
             HotspotTraversalOptions.DiskScanUi);
 
+    private UiLogBatcher? _batchLogBatcher;
+    private UiLogBatcher BatchLogBatcher => _batchLogBatcher ??= new UiLogBatcher(BatchLogs);
+    private string _lastActiveItemSourcePath = string.Empty;
+
+    private void ResetActiveExecutionVisuals()
+    {
+        _lastActiveItemSourcePath = string.Empty;
+        ActiveItemPercent = 0;
+        ActivePercentText = "0%";
+        ActiveCopiedText = "—";
+        ActiveSpeedText = "—";
+        ActiveEtaText = "计算中…";
+        ActiveStageBadgeText = "阶段 1 / 4 · 安全复核";
+        ExecStep1State = 0; ExecStep1Percent = 0; ExecStep1Note = "等待开始";
+        ExecStep2State = 0; ExecStep2Percent = 0; ExecStep2Note = "等待复核通过";
+        ExecStep3State = 0; ExecStep3Percent = 0; ExecStep3Note = "等待复制完成";
+        ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
+    }
+
     private void UpdateExecutionMetricsAndSteps(BatchItemProgress p)
     {
+        if (!_lastActiveItemSourcePath.Equals(p.SourcePath, StringComparison.OrdinalIgnoreCase))
+        {
+            ResetActiveExecutionVisuals();
+            _lastActiveItemSourcePath = p.SourcePath;
+        }
+
         MigrationProgress? inner = p.InnerProgress;
         if (inner is not null)
         {
-            ActiveCopiedText = inner.TotalBytes > 0
-                ? $"{FileStatsService.FormatBytes(inner.CopiedBytes)} / {FileStatsService.FormatBytes(inner.TotalBytes)}"
-                : FileStatsService.FormatBytes(inner.CopiedBytes);
-            ActiveSpeedText = inner.SpeedBytesPerSecond > 0
-                ? $"{FileStatsService.FormatBytes((long)inner.SpeedBytesPerSecond)}/s"
-                : "—";
-            ActiveEtaText = inner.EstimatedTimeRemaining is TimeSpan eta && eta.TotalSeconds > 0
-                ? (eta.TotalMinutes >= 1 ? $"约 {(int)eta.TotalMinutes} 分 {eta.Seconds} 秒" : $"约 {eta.Seconds} 秒")
-                : "—";
+            if (inner.TotalBytes > 0)
+            {
+                ActiveCopiedText = $"{FileStatsService.FormatBytes(inner.CopiedBytes)} / {FileStatsService.FormatBytes(inner.TotalBytes)}";
+            }
+            else if (inner.CopiedBytes > 0)
+            {
+                ActiveCopiedText = FileStatsService.FormatBytes(inner.CopiedBytes);
+            }
 
-            int phase = inner.CurrentPhase;
-            if (phase <= 1)
+            if (inner.CopyPhase == CopyPhase.Sampling)
             {
-                ActiveStageBadgeText = "阶段 1 / 4 · 安全复核";
-                ExecStep1State = 1; ExecStep1Note = "复核中…";
-                ExecStep2State = 0; ExecStep2Note = "等待复核通过";
-                ExecStep3State = 0; ExecStep3Note = "等待复制完成";
-                ExecStep4State = 0; ExecStep4Note = "等待核对通过";
-            }
-            else if (phase == 2)
-            {
-                ActiveStageBadgeText = "阶段 2 / 4 · 复制文件";
-                ExecStep1State = 2; ExecStep1Note = "已通过";
-                ExecStep2State = 1; ExecStep2Note = "进行中 · 8 线程";
-                ExecStep3State = 0; ExecStep3Note = "等待复制完成";
-                ExecStep4State = 0; ExecStep4Note = "等待核对通过";
-            }
-            else if (phase == 3)
-            {
-                ActiveStageBadgeText = "阶段 3 / 4 · 完整性核对";
-                ExecStep1State = 2; ExecStep1Note = "已通过";
-                ExecStep2State = 2; ExecStep2Note = "复制完成";
-                ExecStep3State = 1; ExecStep3Note = UseContentHash ? "SHA-256 核对中…" : "快速核对中…";
-                ExecStep4State = 0; ExecStep4Note = "等待核对通过";
+                ActiveSpeedText = inner.SpeedBytesPerSecond > 0
+                    ? $"{FileStatsService.FormatBytes((long)inner.SpeedBytesPerSecond)}/s"
+                    : "—";
+                ActiveEtaText = inner.EstimatedTimeRemaining is TimeSpan eta && eta.TotalSeconds > 0
+                    ? (eta.TotalMinutes >= 1 ? $"约 {(int)eta.TotalMinutes} 分 {eta.Seconds} 秒" : $"约 {eta.Seconds} 秒")
+                    : "计算中…";
             }
             else
             {
-                ActiveStageBadgeText = "阶段 4 / 4 · 改名保留与建链";
-                ExecStep1State = 2; ExecStep1Note = "已通过";
-                ExecStep2State = 2; ExecStep2Note = "复制完成";
-                ExecStep3State = 2; ExecStep3Note = "核对通过";
-                ExecStep4State = p.ItemStatus == BatchPlanItemStatus.CompletedAwaitingVerification ? 2 : 1;
-                ExecStep4Note = p.ItemStatus == BatchPlanItemStatus.CompletedAwaitingVerification ? "已完成（备份保留）" : "建链与校验中…";
+                ActiveSpeedText = "—";
+                ActiveEtaText = inner.Stage == MigrationStage.AwaitingUserVerification ? "已完成" : "—";
             }
+
+            bool isCopyStage = inner.CopyPhase is CopyPhase.Preparing or CopyPhase.ProcessStarted
+                or CopyPhase.ReadingOutput or CopyPhase.WaitingForExit or CopyPhase.Sampling
+                || (inner.CopyPhase is null && inner.CurrentPhase == 2);
+            bool isVerifyStage = inner.CopyPhase is CopyPhase.Verifying or CopyPhase.Promoting or CopyPhase.Completed
+                || (inner.CopyPhase is null && inner.CurrentPhase == 3);
+
+            if (!isCopyStage && !isVerifyStage && inner.CurrentPhase <= 1)
+            {
+                bool step1Passed = inner.Stage == MigrationStage.Prepared;
+                ActiveStageBadgeText = "阶段 1 / 4 · 安全复核";
+                ExecStep1State = step1Passed ? 2 : 1;
+                ExecStep1Percent = step1Passed ? 100 : Math.Clamp(inner.StagePercent, 25, 95);
+                ExecStep1Note = step1Passed ? "已通过" : "复核与快检中…";
+                ExecStep2State = 0; ExecStep2Percent = 0; ExecStep2Note = "等待复核通过";
+                ExecStep3State = 0; ExecStep3Percent = 0; ExecStep3Note = "等待复制完成";
+                ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
+            }
+            else if (isCopyStage)
+            {
+                double step2Pct = Math.Clamp(inner.StagePercent, 0, 100);
+                ActiveStageBadgeText = inner.CopyPhase == CopyPhase.Preparing
+                    ? "阶段 2 / 4 · 采集基线"
+                    : "阶段 2 / 4 · 复制文件";
+                ExecStep1State = 2; ExecStep1Percent = 100; ExecStep1Note = "已通过";
+                ExecStep2State = 1; ExecStep2Percent = step2Pct;
+                ExecStep2Note = inner.CopyPhase == CopyPhase.Preparing
+                    ? (inner.TotalItems > 0 ? $"采集基线 · {inner.ProcessedItems:N0}/{inner.TotalItems:N0}" : "采集复制基线…")
+                    : $"进行中 · {step2Pct:F0}% (8 线程)";
+                ExecStep3State = 0; ExecStep3Percent = 0; ExecStep3Note = "等待复制完成";
+                ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
+            }
+            else if (isVerifyStage)
+            {
+                bool verifyDone = inner.CopyPhase is CopyPhase.Promoting or CopyPhase.Completed
+                    || inner.Stage == MigrationStage.CopyVerified;
+                double step3Pct = verifyDone ? 100 : Math.Clamp(inner.StagePercent, 0, 100);
+                ActiveStageBadgeText = verifyDone ? "阶段 3 / 4 · 核对通过" : "阶段 3 / 4 · 完整性核对";
+                ExecStep1State = 2; ExecStep1Percent = 100; ExecStep1Note = "已通过";
+                ExecStep2State = 2; ExecStep2Percent = 100; ExecStep2Note = "复制完成";
+                ExecStep3State = verifyDone ? 2 : 1;
+                ExecStep3Percent = step3Pct;
+                string modeLabel = UseContentHash ? "SHA-256" : "快速核对";
+                ExecStep3Note = verifyDone
+                    ? "核对通过"
+                    : (inner.TotalItems > 0
+                        ? $"{modeLabel} · {inner.ProcessedItems:N0}/{inner.TotalItems:N0} ({step3Pct:F0}%)"
+                        : $"{modeLabel}中…");
+                ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
+            }
+            else
+            {
+                bool allDone = inner.Stage == MigrationStage.AwaitingUserVerification
+                    || p.ItemStatus == BatchPlanItemStatus.CompletedAwaitingVerification;
+                double step4Pct = allDone ? 100 : Math.Clamp(inner.StagePercent, 20, 95);
+                ActiveStageBadgeText = allDone ? "已完成 · 备份已保留" : "阶段 4 / 4 · 改名保留与建链";
+                ExecStep1State = 2; ExecStep1Percent = 100; ExecStep1Note = "已通过";
+                ExecStep2State = 2; ExecStep2Percent = 100; ExecStep2Note = "复制完成";
+                ExecStep3State = 2; ExecStep3Percent = 100; ExecStep3Note = "核对通过";
+                ExecStep4State = allDone ? 2 : 1;
+                ExecStep4Percent = step4Pct;
+                ExecStep4Note = allDone
+                    ? "已完成（备份保留）"
+                    : inner.Stage == MigrationStage.LinkCreated
+                        ? "链接已建，校验可达中…"
+                        : inner.Stage == MigrationStage.SourceRenamed
+                            ? "备份已改名，复核并建链中…"
+                            : "改名保留与建链中…";
+            }
+        }
+        else if (p.ItemStatus == BatchPlanItemStatus.Running)
+        {
+            ActiveStageBadgeText = "阶段 1 / 4 · 安全复核";
+            ExecStep1State = 1; ExecStep1Percent = 40; ExecStep1Note = "定向复扫与重命名快检中…";
+            ExecStep2State = 0; ExecStep2Percent = 0; ExecStep2Note = "等待复核通过";
+            ExecStep3State = 0; ExecStep3Percent = 0; ExecStep3Note = "等待复制完成";
+            ExecStep4State = 0; ExecStep4Percent = 0; ExecStep4Note = "等待核对通过";
         }
         else if (p.ItemStatus == BatchPlanItemStatus.CompletedAwaitingVerification)
         {
+            ActiveItemPercent = 100;
+            ActivePercentText = "100%";
+            ActiveSpeedText = "—";
+            ActiveEtaText = "已完成";
             ActiveStageBadgeText = "已完成 · 备份已保留";
-            ExecStep1State = 2; ExecStep1Note = "已通过";
-            ExecStep2State = 2; ExecStep2Note = "复制完成";
-            ExecStep3State = 2; ExecStep3Note = "核对通过";
-            ExecStep4State = 2; ExecStep4Note = "已完成（备份保留）";
+            ExecStep1State = 2; ExecStep1Percent = 100; ExecStep1Note = "已通过";
+            ExecStep2State = 2; ExecStep2Percent = 100; ExecStep2Note = "复制完成";
+            ExecStep3State = 2; ExecStep3Percent = 100; ExecStep3Note = "核对通过";
+            ExecStep4State = 2; ExecStep4Percent = 100; ExecStep4Note = "已完成（备份保留）";
+        }
+        else if (p.ItemStatus is BatchPlanItemStatus.Failed or BatchPlanItemStatus.Cancelled)
+        {
+            string stopLabel = p.ItemStatus == BatchPlanItemStatus.Cancelled ? "已取消" : "已中止";
+            ActiveStageBadgeText = p.ItemStatus == BatchPlanItemStatus.Cancelled ? "已安全取消" : "执行已暂停";
+            ActiveSpeedText = "—";
+            ActiveEtaText = "—";
+            if (ExecStep4State == 1) { ExecStep4State = 3; ExecStep4Note = stopLabel; }
+            else if (ExecStep3State == 1) { ExecStep3State = 3; ExecStep3Note = stopLabel; }
+            else if (ExecStep2State == 1) { ExecStep2State = 3; ExecStep2Note = stopLabel; }
+            else { ExecStep1State = 3; ExecStep1Note = stopLabel; }
         }
     }
 }
