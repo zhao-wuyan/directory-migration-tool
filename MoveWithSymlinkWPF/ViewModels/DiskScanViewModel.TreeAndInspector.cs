@@ -87,13 +87,38 @@ public partial class DiskScanViewModel
             return;
         }
 
-        // L3 目录需要用户在右侧详情确认风险勾选框，避免行内误点绕过 L3 风险告知
+        if (IsBatchExecuting || SelectedRow.IsMigratedInSession || _selectedHasBlockingSubtreeHazard)
+        {
+            return;
+        }
+
+        // L3 目录在行内勾选时直接通过确认弹窗完成风险确认并加入清单，避免再跳到右侧面板重复勾选
         if (SelectedDecision?.Level == MigrationAdmissionLevel.ManualRiskConfirm && !IsL3RiskConfirmedForSelection)
         {
-            CustomMessageBox.ShowInformation(
-                "该目录属于 L3（未收录或普通个人数据），请先在右侧详情面板核对路径并勾选风险确认框后，再点击「加入待迁移清单」。",
-                "需要人工风险确认");
-            return;
+            if (!_snapshot.CanUseForMigrationPlanning)
+            {
+                CustomMessageBox.ShowWarning("当前扫描快照处于已取消或访问受限状态，不能直接用于生成迁移清单，请先完成完整扫描。", "无法加入清单");
+                return;
+            }
+
+            string message =
+                "确认将此 L3 目录加入待迁移清单吗？\n\n" +
+                $"• 目录路径：{row.FullPath}\n" +
+                $"• 实际占用：{row.AllocatedText}\n" +
+                "• 风险说明：未命中系统保护区与内置软件规则，未经官方兼容性实测；请确认其为个人数据或非系统业务目录，且不含正在运行的驱动或系统组件。\n\n" +
+                "点击「加入清单」即确认已知悉并自行承担迁移风险。仅加入清单不会立即执行迁移，后续执行时原目录会在源盘保留备份。";
+
+            bool confirmed = MessageWindow.Show(
+                message,
+                title: "需要人工风险确认",
+                type: MessageType.Warning,
+                buttons: MessageButtons.YesNo,
+                yesText: "加入清单",
+                noText: "取消") == MessageResult.Yes;
+
+            if (!confirmed) return;
+
+            IsL3RiskConfirmedForSelection = true;
         }
 
         AddSelectedToPlan();

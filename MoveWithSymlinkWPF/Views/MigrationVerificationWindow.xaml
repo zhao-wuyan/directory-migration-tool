@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:MoveWithSymlinkWPF.Converters"
-        Title="迁移后的实际使用验证" Width="800" Height="608" MinWidth="640" MinHeight="480"
+        Title="迁移后的实际使用验证" Width="840" Height="672" MinWidth="680" MinHeight="480"
         Icon="pack://application:,,,/目录迁移工具;component/Resources/app-icon.ico"
         Background="#F6F8FA"
         WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
@@ -18,8 +18,8 @@
             <Setter Property="BorderBrush" Value="#E5E7EB"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="12,10"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
         </Style>
 
         <Style x:Key="SectionLabel" TargetType="TextBlock">
@@ -31,7 +31,7 @@
         <Style x:Key="MetricCaption" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Foreground" Value="#6B7280"/>
-            <Setter Property="Margin" Value="0,0,0,3"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
         </Style>
 
         <Style x:Key="InfoHintBadge" TargetType="Border">
@@ -197,7 +197,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="16,14,16,14">
+    <Grid Margin="16,12,16,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -206,7 +206,7 @@
 
         <!-- 顶部：对象标题、状态徽章与精简提示 -->
         <StackPanel Grid.Row="0">
-            <Grid Margin="0,0,0,8">
+            <Grid Margin="0,0,0,7">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -277,7 +277,7 @@
 
             <!-- 精简提醒条（悬浮查看完整说明） -->
             <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6"
-                    Padding="10,7" Margin="0,0,0,10" Cursor="Help"
+                    Padding="10,6" Margin="0,0,0,8" Cursor="Help"
                     ToolTip="优先由您启动文件夹所属的软件，打开相关项目、资源或设置并实际使用，确认功能正常。普通文件请打开并检查实际内容。&#x0a;仅能打开目录、查看备份或看到统计数字，不能代替实际使用验证。本工具不会自动启动或退出所属软件。&#x0a;程序核对与实际使用验证是两个步骤；完整内容哈希也不能替代所属软件的实际使用验证。">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -292,20 +292,20 @@
             </Border>
         </StackPanel>
 
-        <!-- 主体内容区：默认收起详情时无需滚动 -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <!-- 主体内容区：默认收起详情时无需滚动，展开详情或小屏时按需滚动 -->
+        <ScrollViewer Grid.Row="1" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
                 <!-- 1. 核心状态概览条（悬浮查看各项详情） -->
-                <Border Style="{StaticResource CardBorder}" Padding="12,9">
+                <Border Style="{StaticResource CardBorder}" Padding="12,8">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.15*"/>
+                            <ColumnDefinition Width="1.1*"/>
                             <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="1.05*"/>
+                            <ColumnDefinition Width="1.0*"/>
                             <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="1.35*"/>
+                            <ColumnDefinition Width="1.5*"/>
                             <ColumnDefinition Width="1"/>
-                            <ColumnDefinition Width="0.95*"/>
+                            <ColumnDefinition Width="0.9*"/>
                         </Grid.ColumnDefinitions>
 
                         <!-- 程序核对 -->
@@ -393,9 +393,9 @@
                 </Border>
 
                 <!-- 2. 关键路径（单行紧凑排列） -->
-                <Border Style="{StaticResource CardBorder}" Padding="12,9">
+                <Border Style="{StaticResource CardBorder}" Padding="12,8">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,7">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                             <TextBlock Text="关键路径" Style="{StaticResource SectionLabel}"/>
                             <TextBlock Text="路径文字可选中复制，悬停查看说明与完整路径" FontSize="11.5" Foreground="#9CA3AF"
                                        Margin="8,1,0,0"/>
@@ -408,9 +408,9 @@
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="6"/>
+                                <RowDefinition Height="5"/>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="6"/>
+                                <RowDefinition Height="5"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
@@ -454,10 +454,10 @@
                 </Border>
 
                 <!-- 3. 核心操作区：步骤 1 验证确认 + 步骤 2 备份处理 -->
-                <Border Style="{StaticResource CardBorder}" Padding="10,9">
+                <Border Style="{StaticResource CardBorder}" Padding="10,8">
                     <StackPanel>
                         <!-- 步骤 1：确认实际使用验证 -->
-                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,8">
+                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,7">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="Transparent"/>
@@ -477,7 +477,7 @@
                                 </Grid.ColumnDefinitions>
 
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,4">
                                         <TextBlock Text="1. 确认实际使用验证" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
                                         <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
                                                 ToolTip="确认成功后将记录时间，不能重复确认；确认本身不会删除备份。">
@@ -543,7 +543,7 @@
                                         </Border>
                                         <CheckBox Content="我已使用所属软件或打开实际文件验证，确认迁移后可正常使用"
                                                   IsChecked="{Binding Acknowledged}" IsEnabled="{Binding CanAcknowledge}"
-                                                  Padding="6,4" Margin="2"
+                                                  Padding="6,3" Margin="2"
                                                   VerticalContentAlignment="Center" FontSize="12.5" Foreground="#1F2937"
                                                   AutomationProperties.AutomationId="VerificationAcknowledgement">
                                             <CheckBox.Resources>
@@ -562,10 +562,10 @@
                             </Grid>
                         </Border>
 
-                        <Border Height="1" Background="#F1F5F9" Margin="2,6"/>
+                        <Border Height="1" Background="#F1F5F9" Margin="2,5"/>
 
                         <!-- 步骤 2：备份处理 -->
-                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,8">
+                        <Border CornerRadius="7" BorderThickness="1.5" Padding="9,7">
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="Transparent"/>
@@ -583,7 +583,7 @@
                                 </Style>
                             </Border.Style>
                             <StackPanel>
-                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,7">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
                                     <TextBlock Text="2. 原始备份处理" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
                                     <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
                                             ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可处理原始备份；永久删除需勾选核对原目录名并长按 1.5 秒，回收失败会保留备份，不会自动永久删除。">
@@ -632,7 +632,7 @@
 
                                 <!-- 仅在有实际处理反馈/取消记录时展示一行摘要，并支持弹窗查看虚拟化完整明细 -->
                                 <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5"
-                                        Padding="8,5" Margin="0,8,0,0"
+                                        Padding="8,4" Margin="0,7,0,0"
                                         Visibility="{Binding HasDeletionFeedback, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -654,7 +654,7 @@
                 </Border>
 
                 <!-- 4. 可展开的详细信息（默认收起） -->
-                <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="10,6">
+                <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="10,5">
                     <Expander IsExpanded="False" Foreground="#4B5563" FontSize="12.5">
                         <Expander.Header>
                             <TextBlock Text="查看详细信息（事务编号、链接检查、目标属性与处理明细）"
@@ -739,7 +739,7 @@
         </Grid>
 
         <!-- 底部栏 -->
-        <Border Grid.Row="2" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,8,0,0">
+        <Border Grid.Row="2" BorderBrush="#E5E7EB" BorderThickness="0,1,0,0" Padding="0,9,0,0" Margin="0,7,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
