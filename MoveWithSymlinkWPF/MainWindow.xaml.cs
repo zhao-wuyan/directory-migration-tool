@@ -33,5 +33,6 @@ public partial class MainWindow : Window
             }
             finally { _checkingClose = false; }
         };
+        Closed += (_, _) => ViewModel.ShutdownMcpServer();
     }
 }

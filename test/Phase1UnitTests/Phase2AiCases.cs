@@ -2481,6 +2481,95 @@ internal static class Phase2AiCases
             Require(!foundHyperlink, "SafeMarkdownViewer MUST NEVER create Hyperlink controls in elevated WPF process");
             Require(!foundRawFileUri, "SafeMarkdownViewer MUST scrub dangerous file:/// URIs");
 
+            // 7.1 验证 SafeMarkdownViewer 在文本不变时调整 BaseFontSize / TextForeground 也能立即重绘已有内容
+            static List<TextBlock> CollectTextBlocks(DependencyObject root)
+            {
+                var result = new List<TextBlock>();
+                var s = new Stack<DependencyObject>();
+                s.Push(root);
+                while (s.Count > 0)
+                {
+                    DependencyObject cur = s.Pop();
+                    if (cur is TextBlock tb) result.Add(tb);
+                    int count = VisualTreeHelper.GetChildrenCount(cur);
+                    for (int i = 0; i < count; i++) s.Push(VisualTreeHelper.GetChild(cur, i));
+                }
+                return result;
+            }
+
+            double beforeParagraphSize = CollectTextBlocks(mdViewer)
+                .First(tb => tb.Inlines.OfType<Run>().Any(r => r.Text.Contains("可安全迁移目录", StringComparison.Ordinal)))
+                .FontSize;
+            Require(Math.Abs(beforeParagraphSize - 11.5) < 0.01,
+                $"Initial SafeMarkdownViewer paragraph FontSize should be 11.5, got {beforeParagraphSize}");
+
+            mdViewer.BaseFontSize = 14.5;
+            mdViewer.Measure(new Size(340, 2000));
+            mdViewer.Arrange(new Rect(0, 0, 340, 2000));
+            mdViewer.UpdateLayout();
+
+            TextBlock resizedParagraph = CollectTextBlocks(mdViewer)
+                .First(tb => tb.Inlines.OfType<Run>().Any(r => r.Text.Contains("可安全迁移目录", StringComparison.Ordinal)));
+            Require(Math.Abs(resizedParagraph.FontSize - 14.5) < 0.01,
+                $"Resized SafeMarkdownViewer paragraph FontSize should update to 14.5 immediately for existing content, got {resizedParagraph.FontSize}");
+
+            var customBrush = new SolidColorBrush(Colors.DarkBlue);
+            customBrush.Freeze();
+            mdViewer.TextForeground = customBrush;
+            mdViewer.UpdateLayout();
+            TextBlock recoloredParagraph = CollectTextBlocks(mdViewer)
+                .First(tb => tb.Inlines.OfType<Run>().Any(r => r.Text.Contains("可安全迁移目录", StringComparison.Ordinal)));
+            Require(Equals(recoloredParagraph.Foreground, customBrush),
+                "SafeMarkdownViewer should re-render existing content when TextForeground changes");
+
+            // 7.2 验证在真实 AiAssistantDrawerControl 视觉树中切换 Host.ChatFontSize 会实时更新已有会话消息
+            var fontTestTurn = new AiConversationTurnItem { UserPrompt = "帮我分析 C 盘空间" };
+            fontTestTurn.TimelineItems.Add(new AiAssistantMessageStepItem
+            {
+                Text = "已有会话正文内容，应该随字号切换立即缩放。",
+                IsStreaming = false
+            });
+            aiVm.GeneralSession.ConversationTurns.Add(fontTestTurn);
+            aiVm.SetChatFontSizeCommand.Execute("Default");
+
+            var drawer = new AiAssistantDrawerControl { DataContext = aiVm.GeneralSession };
+            drawer.Measure(new Size(420, 800));
+            drawer.Arrange(new Rect(0, 0, 420, 800));
+            drawer.UpdateLayout();
+
+            static SafeMarkdownViewer? FindFirstMarkdownViewer(DependencyObject root)
+            {
+                var s = new Stack<DependencyObject>();
+                s.Push(root);
+                while (s.Count > 0)
+                {
+                    DependencyObject cur = s.Pop();
+                    if (cur is SafeMarkdownViewer viewer) return viewer;
+                    int count = VisualTreeHelper.GetChildrenCount(cur);
+                    for (int i = 0; i < count; i++) s.Push(VisualTreeHelper.GetChild(cur, i));
+                }
+                return null;
+            }
+
+            SafeMarkdownViewer? drawerViewer = FindFirstMarkdownViewer(drawer);
+            Require(drawerViewer is not null, "AiAssistantDrawerControl should instantiate SafeMarkdownViewer for existing turn");
+            Require(Math.Abs(drawerViewer!.BaseFontSize - 11.5) < 0.01,
+                $"Drawer SafeMarkdownViewer initial BaseFontSize should be 11.5, got {drawerViewer.BaseFontSize}");
+
+            aiVm.SetChatFontSizeCommand.Execute("ExtraLarge");
+            drawer.Measure(new Size(420, 800));
+            drawer.Arrange(new Rect(0, 0, 420, 800));
+            drawer.UpdateLayout();
+
+            Require(Math.Abs(drawerViewer.BaseFontSize - 14.5) < 0.01,
+                $"Drawer SafeMarkdownViewer BaseFontSize should bind to Host.ChatFontSize=14.5, got {drawerViewer.BaseFontSize}");
+            TextBlock drawerParagraph = CollectTextBlocks(drawerViewer)
+                .First(tb => tb.Inlines.OfType<Run>().Any(r => r.Text.Contains("已有会话正文内容", StringComparison.Ordinal)));
+            Require(Math.Abs(drawerParagraph.FontSize - 14.5) < 0.01,
+                $"Existing session message in drawer should re-render at FontSize=14.5, got {drawerParagraph.FontSize}");
+            aiVm.GeneralSession.ConversationTurns.Remove(fontTestTurn);
+            aiVm.SetChatFontSizeCommand.Execute("Default");
+
             // 8. 验证 ReasoningEffortSlider（Fluent 亮色融冰能量滑块）与 EffortEnergyRenderer 纯原生 WPF 渲染及按钮安全性
             var renderer = new EffortEnergyRenderer();
             foreach (AiReasoningEffort level in Enum.GetValues<AiReasoningEffort>())

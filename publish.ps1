@@ -153,6 +153,17 @@ if ($publishSelfContained) {
             Move-Item -Path $originalExe -Destination $versionedExe -Force
             Write-Host "Renamed executable with version number" -ForegroundColor Green
         }
+
+        Write-Host "Publishing MoveFolder.McpBridge (Self-Contained single-file)..." -ForegroundColor Yellow
+        dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -o $publishDir --nologo
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "MoveFolder.McpBridge.exe bundled alongside main executable" -ForegroundColor Green
+        } else {
+            Write-Warning "Failed to publish MoveFolder.McpBridge for Self-Contained mode"
+        }
         
         $exeFile = Get-Item $versionedExe
         $exeSize = [math]::Round($exeFile.Length/1MB, 2)
@@ -202,6 +213,17 @@ if ($publishFrameworkDependent) {
         if (Test-Path $originalExe) {
             Move-Item -Path $originalExe -Destination $versionedExe -Force
             Write-Host "Renamed executable with version number" -ForegroundColor Green
+        }
+
+        Write-Host "Publishing MoveFolder.McpBridge (Framework-Dependent single-file)..." -ForegroundColor Yellow
+        dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
+            -c Release -r win-x64 --self-contained false `
+            -p:PublishSingleFile=true `
+            -o $publishDir --nologo
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "MoveFolder.McpBridge.exe bundled alongside lite executable" -ForegroundColor Green
+        } else {
+            Write-Warning "Failed to publish MoveFolder.McpBridge for Framework-Dependent mode"
         }
         
         $exeFile = Get-Item $versionedExe

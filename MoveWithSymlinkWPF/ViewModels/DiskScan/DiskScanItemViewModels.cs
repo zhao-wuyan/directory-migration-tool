@@ -424,6 +424,12 @@ public partial class BatchPlanRowItem : ObservableObject
     public bool HasBlockingReason => !string.IsNullOrWhiteSpace(BlockingReason);
     public bool IsL3Item => Level == MigrationAdmissionLevel.ManualRiskConfirm;
     public bool ShowL3SafeHint => IsL3Item && !HasBlockingReason;
+    public bool IsMcpProposal => Source == BatchPlanItemSource.McpProposal;
+    public bool ShowSourceBadge => Source is BatchPlanItemSource.McpProposal or BatchPlanItemSource.AiProposal;
+    public string SourceBadgeText => Source == BatchPlanItemSource.McpProposal ? "外部 MCP" : "内置 AI";
+    public string SourceBadgeBg => Source == BatchPlanItemSource.McpProposal ? "#EFF6FF" : "#F5F3FF";
+    public string SourceBadgeBorder => Source == BatchPlanItemSource.McpProposal ? "#93C5FD" : "#DDD6FE";
+    public string SourceBadgeFg => Source == BatchPlanItemSource.McpProposal ? "#1D4ED8" : "#6D28D9";
 
     public string CardBorderBrush => HasBlockingReason ? "#B45309" : "#E2E8F0";
 

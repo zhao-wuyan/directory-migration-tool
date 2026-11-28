@@ -6,7 +6,8 @@ public enum BatchPlanItemSource
 {
     ManualSelection,
     ScanDiscovery,
-    AiProposal
+    AiProposal,
+    McpProposal
 }
 
 public enum BatchPlanItemStatus

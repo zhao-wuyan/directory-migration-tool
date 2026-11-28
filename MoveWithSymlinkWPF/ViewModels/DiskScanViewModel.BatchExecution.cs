@@ -701,33 +701,64 @@ public partial class DiskScanViewModel
         IsAiDrawerOpen = !IsAiDrawerOpen;
     }
 
+    [RelayCommand]
+    private void ClearMcpStagedItems()
+    {
+        if (IsBatchExecuting) return;
+        for (int i = PlanItems.Count - 1; i >= 0; i--)
+        {
+            if (PlanItems[i].Source == BatchPlanItemSource.McpProposal)
+            {
+                PlanItems.RemoveAt(i);
+            }
+        }
+        InvalidateFrozenPlan();
+        UpdateCanAddSelected();
+    }
+
+    internal Task FreezeAndPreflightForMcpAsync() => FreezeAndPreflightAsync();
+
+    internal void OpenMigrationQueueFromMcp()
+    {
+        if (IsBatchExecuting) return;
+        PruneCompletedPlanItemsAndSyncTree();
+        ActiveSubView = DiskScanSubView.MigrationQueue;
+        UpdateTargetSpaceHint();
+    }
+
     /// <summary>
-    /// 接收用户人工审核并采纳的 AI 迁移建议（仅加入待迁移清单，绝不自动启动执行，仍须全量策略与子树复核）。
+    /// 接收用户人工审核采纳的内置 AI 建议或外部 MCP 暂存项（仅加入待迁移清单，绝不自动启动执行，仍须全量策略与子树复核）。
+    /// 支持按 scanId 跨盘查找有效会话快照（不局限于当前目录树显示的单盘快照）。
     /// </summary>
-    public (bool Added, string Message) TryAddAiProposalToPlan(Guid scanId, int nodeId, string? suggestedTargetPath)
+    public (bool Added, string Message) TryAddAiProposalToPlan(
+        Guid scanId,
+        int nodeId,
+        string? suggestedTargetPath,
+        BatchPlanItemSource source = BatchPlanItemSource.AiProposal)
     {
         if (IsBatchExecuting)
         {
             return (false, "当前正在执行批量迁移，请等待完成后再修改清单。");
         }
 
-        if (_snapshot is null || _snapshot.ScanId != scanId)
+        ScanSnapshot? targetSnapshot = ResolveSnapshotById(scanId);
+        if (targetSnapshot is null)
         {
-            return (false, "当前磁盘扫描快照已变更或已释放，请重新扫描后再审阅 AI 建议。");
+            return (false, "指定的磁盘扫描快照已变更或已释放，请重新扫描后再加入清单。");
         }
 
-        if (!_snapshot.CanUseForMigrationPlanning)
+        if (!targetSnapshot.CanUseForMigrationPlanning)
         {
             return (false, "当前扫描快照处于已取消或访问受限状态，不能用于生成迁移清单。");
         }
 
-        if ((uint)nodeId >= (uint)_snapshot.Nodes.Length || !_snapshot.Nodes[nodeId].IsDirectory)
+        if ((uint)nodeId >= (uint)targetSnapshot.Nodes.Length || !targetSnapshot.Nodes[nodeId].IsDirectory)
         {
             return (false, "建议指向的目录节点在当前快照中无效。");
         }
 
-        ref readonly ScanNodeRecord node = ref _snapshot.Nodes[nodeId];
-        string fullPath = _snapshot.GetFullPath(nodeId);
+        ref readonly ScanNodeRecord node = ref targetSnapshot.Nodes[nodeId];
+        string fullPath = targetSnapshot.GetFullPath(nodeId);
 
         if (PlanItems.Any(p => p.SourcePath.Equals(fullPath, StringComparison.OrdinalIgnoreCase)))
         {
@@ -747,7 +778,7 @@ public partial class DiskScanViewModel
             return (false, "该目录属于 L2 厂商原生引导项，不建议符号链接迁移，请使用官方原生方案。");
         }
 
-        SubtreeHazardReport hazards = _snapshot.AnalyzeSubtreeHazards(nodeId, maxExternalSamples: 2);
+        SubtreeHazardReport hazards = targetSnapshot.AnalyzeSubtreeHazards(nodeId, maxExternalSamples: 2);
         if (hazards.HasBlockingHardLinks)
         {
             string peerHint = hazards.SampleExternalPeerPaths.Length > 0
@@ -775,10 +806,11 @@ public partial class DiskScanViewModel
             catch { }
         }
 
+        string sourceLabel = source == BatchPlanItemSource.McpProposal ? "外部 MCP 暂存" : "AI 建议";
         PlanItems.Add(new BatchPlanRowItem
         {
             NodeId = nodeId,
-            ScanId = _snapshot.ScanId,
+            ScanId = targetSnapshot.ScanId,
             SourcePath = fullPath,
             TargetPath = targetPath,
             ApplicationId = decision.MatchedApplicationId,
@@ -792,19 +824,22 @@ public partial class DiskScanViewModel
             ExpectedFileCount = node.FileCount,
             HasReparseDescendants = hazards.HasReparseDescendants,
             Level = decision.Level,
-            Source = BatchPlanItemSource.AiProposal,
+            Source = source,
             // L3 项严禁替用户自动勾选确认，必须由用户在清单页人工核对后勾选
             L3RiskAcknowledged = false,
             StatusText = decision.Level == MigrationAdmissionLevel.ManualRiskConfirm
-                ? (hazards.HasInternalOnlyHardLinks ? "待预检（AI 建议 · 内部硬链接无损重建 · 需人工确认 L3）" : "待预检（AI 建议 · 需人工确认 L3）")
-                : (hazards.HasInternalOnlyHardLinks ? "待预检（AI 建议 · 内部硬链接无损重建）" : "待预检（AI 建议）")
+                ? (hazards.HasInternalOnlyHardLinks ? $"待预检（{sourceLabel} · 内部硬链接无损重建 · 需人工确认 L3）" : $"待预检（{sourceLabel} · 需人工确认 L3）")
+                : (hazards.HasInternalOnlyHardLinks ? $"待预检（{sourceLabel} · 内部硬链接无损重建）" : $"待预检（{sourceLabel}）")
         });
 
-        foreach (ScanTreeRowItem row in VisibleTreeRows)
+        if (_snapshot is not null && _snapshot.ScanId == targetSnapshot.ScanId)
         {
-            if (row.NodeId == nodeId)
+            foreach (ScanTreeRowItem row in VisibleTreeRows)
             {
-                row.IsInPlan = true;
+                if (row.NodeId == nodeId)
+                {
+                    row.IsInPlan = true;
+                }
             }
         }
 
@@ -812,6 +847,23 @@ public partial class DiskScanViewModel
         UpdateCanAddSelected();
 
         return (true, $"已将「{Path.GetFileName(fullPath.TrimEnd('\\'))}」加入待迁移清单（未执行，请前往清单页核对目标并手动启动）。");
+    }
+
+    private ScanSnapshot? ResolveSnapshotById(Guid scanId)
+    {
+        if (scanId == Guid.Empty) return null;
+        if (_snapshot is not null && _snapshot.ScanId == scanId)
+        {
+            return _snapshot;
+        }
+
+        VolumeSnapshotLookup? cached = _snapshotCache.TryGetByScanId(scanId, runLiveProbe: false);
+        if (cached is not null)
+        {
+            return cached.Entry.Snapshot;
+        }
+
+        return AiAssistant?.Toolset.GetAuthorizedSnapshots().FirstOrDefault(s => s.ScanId == scanId);
     }
 
     /// <summary>

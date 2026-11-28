@@ -223,6 +223,11 @@ public partial class DiskScanViewModel : ObservableObject
     // 清单汇总脚栏
     public int PlanItemCount => PlanItems.Count;
     public bool HasPlanItems => PlanItems.Count > 0;
+    public int McpStagedItemCount => PlanItems.Count(p => p.Source == BatchPlanItemSource.McpProposal);
+    public bool HasMcpStagedItems => McpStagedItemCount > 0;
+    public string McpStagedBannerText => HasMcpStagedItems
+        ? $"外部 MCP 已暂存 {McpStagedItemCount} 项待迁移目录（尚未执行），请核对目标路径、L3 风险确认与预检状态后再手动启动。"
+        : string.Empty;
     public string PlanSelectionBadgeText => PlanItems.Count == 0
         ? "尚未勾选目录"
         : $"已勾选 {PlanItems.Count} 个目录 · {FileStatsService.FormatBytes(PlanItems.Sum(p => Math.Max(p.AllocatedBytes, p.LogicalBytes)))}";
@@ -442,6 +447,9 @@ public partial class DiskScanViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(PlanItemCount));
         OnPropertyChanged(nameof(HasPlanItems));
+        OnPropertyChanged(nameof(McpStagedItemCount));
+        OnPropertyChanged(nameof(HasMcpStagedItems));
+        OnPropertyChanged(nameof(McpStagedBannerText));
         OnPropertyChanged(nameof(PlanSelectionBadgeText));
         OnPropertyChanged(nameof(GoToQueueButtonText));
         OnPropertyChanged(nameof(StartBatchButtonText));

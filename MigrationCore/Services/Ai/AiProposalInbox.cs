@@ -51,6 +51,36 @@ public sealed class AiProposalInbox
         }
     }
 
+    public AiMigrationProposalReceipt? GetMigrationReceipt(Guid proposalId)
+    {
+        lock (_sync)
+        {
+            return _byProposalId.TryGetValue(proposalId, out StoredProposal? stored)
+                ? stored.Receipt
+                : null;
+        }
+    }
+
+    public AiCleanupProposalReceipt? GetCleanupReceipt(Guid proposalId)
+    {
+        lock (_sync)
+        {
+            return _cleanupReceipts.TryGetValue(proposalId, out AiCleanupProposalReceipt? stored)
+                ? stored
+                : null;
+        }
+    }
+
+    public IReadOnlyList<AiCleanupProposalReceipt> GetAllCleanupReceipts()
+    {
+        lock (_sync)
+        {
+            return _cleanupReceipts.Values
+                .OrderByDescending(r => r.ReceivedAtUtc)
+                .ToArray();
+        }
+    }
+
     public bool TryGetIdempotentOrConflict(
         string clientRequestId,
         string requestDigest,

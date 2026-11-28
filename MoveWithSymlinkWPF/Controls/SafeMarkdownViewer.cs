@@ -58,6 +58,8 @@ public sealed partial class SafeMarkdownViewer : UserControl
     private DispatcherTimer? _debounceTimer;
     private DateTime _lastRenderUtc = DateTime.MinValue;
     private string _lastRenderedText = string.Empty;
+    private double _lastRenderedFontSize = double.NaN;
+    private Brush? _lastRenderedForeground;
 
     [GeneratedRegex(@"^(#{1,4})\s+(.+)$", RegexOptions.CultureInvariant)]
     private static partial Regex HeadingRegex();
@@ -124,7 +126,8 @@ public sealed partial class SafeMarkdownViewer : UserControl
     {
         if (d is SafeMarkdownViewer viewer)
         {
-            viewer.RenderNow(viewer.MarkdownText ?? string.Empty);
+            viewer._debounceTimer?.Stop();
+            viewer.RenderNow(viewer.MarkdownText ?? string.Empty, force: true);
         }
     }
 
@@ -156,15 +159,23 @@ public sealed partial class SafeMarkdownViewer : UserControl
         }
     }
 
-    private void RenderNow(string rawText)
+    private void RenderNow(string rawText, bool force = false)
     {
         _lastRenderUtc = DateTime.UtcNow;
-        if (string.Equals(rawText, _lastRenderedText, StringComparison.Ordinal) && _rootPanel.Children.Count > 0)
+        double currentFontSize = BaseFontSize;
+        Brush? currentForeground = TextForeground;
+        if (!force
+            && string.Equals(rawText, _lastRenderedText, StringComparison.Ordinal)
+            && _lastRenderedFontSize.Equals(currentFontSize)
+            && Equals(_lastRenderedForeground, currentForeground)
+            && _rootPanel.Children.Count > 0)
         {
             return;
         }
 
         _lastRenderedText = rawText;
+        _lastRenderedFontSize = currentFontSize;
+        _lastRenderedForeground = currentForeground;
         _rootPanel.Children.Clear();
 
         if (string.IsNullOrWhiteSpace(rawText))

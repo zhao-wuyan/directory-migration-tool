@@ -85,16 +85,35 @@ public partial class AiAssistantViewModel : ObservableObject
     public string DiskScanSessionChipTag => IsDiskScanSessionActive ? "Active" : string.Empty;
     public string CleanupSessionChipTag => IsCleanupSessionActive ? "Active" : string.Empty;
 
-    // ---- 独立 AI 页左栏标签切换（未配模型默认进配置页，配好默认进全局分析上下文） ----
+    // ---- 独立 AI 页左栏标签切换（分析上下文 | 模型配置 | 外部 MCP） ----
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsContextTabActive))]
     [NotifyPropertyChangedFor(nameof(ContextTabChipTag))]
     [NotifyPropertyChangedFor(nameof(ConfigTabChipTag))]
+    [NotifyPropertyChangedFor(nameof(McpTabChipTag))]
     private bool _isConfigTabActive;
 
-    public bool IsContextTabActive => !IsConfigTabActive;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsContextTabActive))]
+    [NotifyPropertyChangedFor(nameof(ContextTabChipTag))]
+    [NotifyPropertyChangedFor(nameof(ConfigTabChipTag))]
+    [NotifyPropertyChangedFor(nameof(McpTabChipTag))]
+    private bool _isMcpTabActive;
+
+    public bool IsContextTabActive => !IsConfigTabActive && !IsMcpTabActive;
     public string ContextTabChipTag => IsContextTabActive ? "Active" : string.Empty;
     public string ConfigTabChipTag => IsConfigTabActive ? "Active" : string.Empty;
+    public string McpTabChipTag => IsMcpTabActive ? "Active" : string.Empty;
+
+    partial void OnIsConfigTabActiveChanged(bool value)
+    {
+        if (value && IsMcpTabActive) IsMcpTabActive = false;
+    }
+
+    partial void OnIsMcpTabActiveChanged(bool value)
+    {
+        if (value && IsConfigTabActive) IsConfigTabActive = false;
+    }
 
     public ObservableCollection<AiPresetChipItem> PresetChips { get; } = [];
     public ObservableCollection<AiContextHotspotRow> ContextHotspots { get; } = [];
@@ -505,6 +524,14 @@ public partial class AiAssistantViewModel : ObservableObject
     [RelayCommand]
     private void SelectLeftTab(string? tabKey)
     {
+        if (string.Equals(tabKey, "Mcp", StringComparison.OrdinalIgnoreCase))
+        {
+            IsConfigTabActive = false;
+            IsMcpTabActive = true;
+            return;
+        }
+
+        IsMcpTabActive = false;
         IsConfigTabActive = string.Equals(tabKey, "Config", StringComparison.OrdinalIgnoreCase);
     }
 

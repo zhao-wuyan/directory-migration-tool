@@ -361,6 +361,17 @@ public partial class MainViewModel : ObservableObject
             cleanupVm.AiAssistant = AiAssistantViewModel;
         }
 
+        if (diskScanVm is not null && cleanupVm is not null)
+        {
+            var mcpCoordinator = new WpfMcpHostCoordinator(
+                this,
+                diskScanVm,
+                cleanupVm,
+                AiAssistantViewModel,
+                () => AiAssistantViewModel.GetCurrentMcpPermissions());
+            AiAssistantViewModel.InitializeMcpHost(mcpCoordinator);
+        }
+
         AiAssistantPage = new AiAssistantPage { DataContext = AiAssistantViewModel };
 
         _ = RestoreLastTransactionAsync();
@@ -646,6 +657,11 @@ public partial class MainViewModel : ObservableObject
         // 仅当存在正在执行的迁移/清理/备份删除等后台写操作时阻止关闭；
         // 未验证的原始备份已由顶栏「备份管理」常驻保留并提醒，不再弹出多余的退出拦截确认框。
         return Task.FromResult(!IsOperationBusy);
+    }
+
+    public void ShutdownMcpServer()
+    {
+        AiAssistantViewModel.ShutdownMcpServer();
     }
 
     public void CancelCurrentOperations()
