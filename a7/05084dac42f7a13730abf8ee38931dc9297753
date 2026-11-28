@@ -1,0 +1,72 @@
+MigrationCore/Models/BatchMigrationModels.cs
+  h_867dc18f6ff205 9-10
+MigrationCore/Models/Mcp/McpContracts.cs
+  h_867dc18f6ff205 1-214
+MigrationCore/Services/Ai/AiProposalInbox.cs
+  h_867dc18f6ff205 54-83
+MigrationCore/Services/Mcp/IMcpHostCoordinator.cs
+  h_867dc18f6ff205 1-34
+MigrationCore/Services/Mcp/McpControlPlaneDispatcher.cs
+  h_867dc18f6ff205 1-524
+MigrationCore/Services/Mcp/McpNamedPipeClient.cs
+  h_867dc18f6ff205 1-133
+MigrationCore/Services/Mcp/McpNamedPipeSecurity.cs
+  h_867dc18f6ff205 1-161
+MigrationCore/Services/Mcp/McpNamedPipeServer.cs
+  h_867dc18f6ff205 1-265
+MigrationCore/Services/Mcp/McpSessionTokenStore.cs
+  h_867dc18f6ff205 1-192
+MigrationCore/Services/Mcp/McpSettingsStore.cs
+  h_867dc18f6ff205 1-71
+MoveFolder.McpBridge/DirectoryMigrationMcpTools.cs
+  h_867dc18f6ff205 1-278
+MoveFolder.McpBridge/MoveFolder.McpBridge.csproj
+  h_867dc18f6ff205 1-30
+MoveFolder.McpBridge/Program.cs
+  h_867dc18f6ff205 1-40
+MoveWithSymlink.sln
+  h_867dc18f6ff205 10-11,46-57
+MoveWithSymlinkWPF/Controls/SafeMarkdownViewer.cs
+  h_867dc18f6ff205 61-62,129-130,162,165-171,177-178
+MoveWithSymlinkWPF/MainWindow.xaml.cs
+  h_867dc18f6ff205 36
+MoveWithSymlinkWPF/Services/WpfMcpHostCoordinator.cs
+  h_867dc18f6ff205 1-770
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.Mcp.cs
+  h_867dc18f6ff205 1-469
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.cs
+  h_867dc18f6ff205 88,93,96-103,106-116,527-534
+MoveWithSymlinkWPF/ViewModels/DiskScan/DiskScanItemViewModels.cs
+  h_867dc18f6ff205 427-432
+MoveWithSymlinkWPF/ViewModels/DiskScanViewModel.BatchExecution.cs
+  h_867dc18f6ff205 704-728,730-731,733-737,744-745,747,750,755,760-761,781,809,813,827,831-832,835,837,839-842,852-868
+MoveWithSymlinkWPF/ViewModels/DiskScanViewModel.cs
+  h_867dc18f6ff205 226-230,450-452
+MoveWithSymlinkWPF/ViewModels/MainViewModel.cs
+  h_867dc18f6ff205 364-374,662-666
+MoveWithSymlinkWPF/Views/AiAssistantPage.xaml
+  h_867dc18f6ff205 54,57-63,594-721
+MoveWithSymlinkWPF/Views/DiskScan/DiskScanMigrationQueueView.xaml
+  h_867dc18f6ff205 20,114-129,131,168-171,254
+docs/扫描模式与安全迁移及垃圾清理设计方案.md
+  h_867dc18f6ff205 3-6,332,334,336-352,546-547
+publish.ps1
+  h_867dc18f6ff205 156-166,217-227
+test/Phase1UnitTests/Phase2AiCases.cs
+  h_867dc18f6ff205 2484-2572
+test/Phase1UnitTests/Phase4McpCases.cs
+  h_867dc18f6ff205 1-487
+test/Phase1UnitTests/Program.cs
+  h_867dc18f6ff205 43-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a705084dac42f7a13730abf8ee38931dc9297753",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
