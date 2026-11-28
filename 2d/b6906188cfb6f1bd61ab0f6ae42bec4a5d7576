@@ -1,0 +1,22 @@
+MoveWithSymlinkWPF/ViewModels/DiskScanViewModel.TreeAndInspector.cs
+  h_867dc18f6ff205 90,95-123
+MoveWithSymlinkWPF/Views/MigrationVerificationWindow.xaml
+  h_867dc18f6ff205 5,21-22,34,200,209,280,295-296,299,302,304,306,308,396,398,411,413,457,460,480,546,565,568,586,635,657,742
+wiki/entries/entry-484939de7b.md
+  h_867dc18f6ff205 16-20,23
+wiki/entries/entry-4d388b8476.md
+  h_867dc18f6ff205 16-19,22
+wiki/entries/entry-81d3a87604.md
+  h_867dc18f6ff205 13-16,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2db6906188cfb6f1bd61ab0f6ae42bec4a5d7576",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
