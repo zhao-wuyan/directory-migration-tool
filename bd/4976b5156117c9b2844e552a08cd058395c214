@@ -1,0 +1,16 @@
+wiki/entries/entry-5d8341a32b.md
+  h_867dc18f6ff205 1-18
+wiki/entries/entry-b2fde818eb.md
+  h_867dc18f6ff205 15,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd4976b5156117c9b2844e552a08cd058395c214",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
