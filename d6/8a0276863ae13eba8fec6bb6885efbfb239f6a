@@ -1,0 +1,52 @@
+MigrationCore/Models/Ai/AiAnalysisModels.cs
+  h_867dc18f6ff205 96-97,118-119,220-221,237-239
+MigrationCore/Models/Scanning/ScanModels.cs
+  h_867dc18f6ff205 118-120,122-126
+MigrationCore/Services/Ai/BuiltInAiAgentService.cs
+  h_867dc18f6ff205 1025,1054,1123,1307,1396-1398
+MigrationCore/Services/Ai/ReadOnlyAiAnalysisToolset.cs
+  h_867dc18f6ff205 431-432,456-457,730,766-770,799,816-818,821-825
+MigrationCore/Services/Cleanup/CleanupExclusionPolicy.cs
+  h_867dc18f6ff205 27,393-400,403,412-420,440-454,574-698
+MigrationCore/Services/Safety/ProtectedPathVocabulary.cs
+  h_867dc18f6ff205 24-50
+MigrationCore/Services/Scanning/NtfsMftRecordParser.cs
+  h_867dc18f6ff205 776,790-796,806
+MoveFolder.McpBridge/DirectoryMigrationMcpTools.cs
+  h_867dc18f6ff205 24,163,219,393,408
+MoveWithSymlinkWPF/ViewModels/Ai/AiProposalReviewViewModel.cs
+  h_867dc18f6ff205 350-379,444,453-470,500,714
+MoveWithSymlinkWPF/ViewModels/Ai/AiTimelineItemViewModels.cs
+  h_867dc18f6ff205 308-310
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.Mcp.cs
+  h_867dc18f6ff205 106-108,121-122,133-134,144-145,155-156
+MoveWithSymlinkWPF/ViewModels/Cleanup/CleanupItemViewModels.cs
+  h_867dc18f6ff205 766-767
+MoveWithSymlinkWPF/ViewModels/CleanupViewModel.AiResidual.cs
+  h_867dc18f6ff205 302
+MoveWithSymlinkWPF/ViewModels/MainViewModel.cs
+  h_867dc18f6ff205 190-193,196-197,233-234
+MoveWithSymlinkWPF/Views/AiAssistantPage.xaml
+  h_867dc18f6ff205 835
+MoveWithSymlinkWPF/Views/AiProposalReviewWindow.xaml
+  h_867dc18f6ff205 102-109,121,162
+MoveWithSymlinkWPF/Views/Cleanup/CleanupAiResidualView.xaml
+  h_867dc18f6ff205 174-186
+test/Phase1UnitTests/Phase2AiCases.cs
+  h_867dc18f6ff205 230-345,2554-2555,2569-2593
+test/Phase1UnitTests/Phase3CleanupCases.cs
+  h_867dc18f6ff205 70-74,83-150
+test/Phase1UnitTests/Phase4McpCases.cs
+  h_867dc18f6ff205 246-260,430-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d68a0276863ae13eba8fec6bb6885efbfb239f6a",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
