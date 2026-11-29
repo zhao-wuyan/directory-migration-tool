@@ -94,7 +94,7 @@ jobs:
         env:
           ATOMGIT_GIT_HOST: ${{ vars.ATOMGIT_GIT_HOST || 'atomgit.com' }}
           ATOMGIT_OWNER: ${{ secrets.ATOMGIT_REPO_OWNER || vars.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
-          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'directory-migration-tool' }}
+          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'ShiftSpaceTool' }}
           ATOMGIT_GIT_USERNAME: ${{ secrets.ATOMGIT_GIT_USERNAME || vars.ATOMGIT_GIT_USERNAME || secrets.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
         run: |
@@ -160,5 +160,5 @@ jobs:
           ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
           ATOMGIT_API_BASE: ${{ vars.ATOMGIT_API_BASE || 'https://api.atomgit.com' }}
           ATOMGIT_OWNER: ${{ secrets.ATOMGIT_REPO_OWNER || vars.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
-          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'directory-migration-tool' }}
+          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'ShiftSpaceTool' }}
         run: node .github/scripts/sync-atomgit-release.js
