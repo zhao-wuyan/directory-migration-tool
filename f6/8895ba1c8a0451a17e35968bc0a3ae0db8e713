@@ -1,0 +1,18 @@
+.github/scripts/sync-atomgit-release.js
+  h_867dc18f6ff205 1-376
+.github/workflows/release.yml
+  h_867dc18f6ff205 1-158
+.github/workflows/sync-atomgit-release.yml
+  h_867dc18f6ff205 1-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f68895ba1c8a0451a17e35968bc0a3ae0db8e713",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
