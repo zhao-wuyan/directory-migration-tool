@@ -428,9 +428,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
 
             long childBytes = Math.Max(child.UniqueAllocatedBytes, child.LogicalBytes);
             double share = Math.Clamp(childBytes * 100.0 / parentTotal, 0, 100);
-            DateTimeOffset? lastWrite = child.LastWriteUtcTicks > 0
-                ? new DateTimeOffset(child.LastWriteUtcTicks, TimeSpan.Zero)
-                : null;
+            DateTimeOffset? lastWrite = ToUtcDateTimeOffsetOrNull(child.LastWriteUtcTicks);
+            DateTimeOffset? latestFileLastWrite = ToUtcDateTimeOffsetOrNull(child.SubtreeLatestFileWriteUtcTicks);
             bool canDrillDown = HasChildDirectories(snapshot, cid)
                 && !child.IsReparsePoint
                 && (!decision.IsHardDenied || IsContainerToDescend(fullPath, decision));
@@ -454,7 +453,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
                 DirectoryRoleTitle: exp?.RoleTitle,
                 HasSpecialFsFlags: child.IsReparsePoint || child.IsCloudPlaceholder || child.IsWofCompressed || child.IsSparseOrCompressed || child.IsHardLinkSecondary,
                 LastWriteUtc: lastWrite,
-                CanDrillDown: canDrillDown);
+                CanDrillDown: canDrillDown,
+                LatestFileLastWriteUtc: latestFileLastWrite);
         }
 
         string? nextCursor = offset + dtos.Length < dirChildren.Count
@@ -727,6 +727,7 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
         (int Count, long Bytes) bucket90d = default;
         (int Count, long Bytes) bucketOlder = default;
         (int Count, long Bytes) bucketUnknown = default;
+        long visitedMaxFileWriteTicks = 0;
 
         // 有界遍历内存快照子树（上限 50,000 节点，保证毫秒级完成）
         var stack = new Stack<int>();
@@ -762,6 +763,11 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
             extStats.TryGetValue(extKey, out var agg);
             extStats[extKey] = (agg.Count + 1, agg.Bytes + bytes);
 
+            if (curNode.LastWriteUtcTicks > visitedMaxFileWriteTicks)
+            {
+                visitedMaxFileWriteTicks = curNode.LastWriteUtcTicks;
+            }
+
             if (curNode.LastWriteUtcTicks <= 0 || curNode.LastWriteUtcTicks > nowTicks)
             {
                 bucketUnknown = (bucketUnknown.Count + 1, bucketUnknown.Bytes + bytes);
@@ -790,6 +796,7 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
         if (bucketOlder.Count > 0) ageBuckets.Add(new("90 天以上未修改", bucketOlder.Count, bucketOlder.Bytes));
         if (bucketUnknown.Count > 0) ageBuckets.Add(new("时间未知", bucketUnknown.Count, bucketUnknown.Bytes));
 
+        long latestFileWriteTicks = Math.Max(root.SubtreeLatestFileWriteUtcTicks, visitedMaxFileWriteTicks);
         DirectoryExplanation? exp = KnownDirectoryExplainer.Explain(fullPath, _catalog, decision);
 
         return new AiUnknownDirectoryMetadataResponse(
@@ -806,8 +813,15 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
             ModifiedAgeBuckets: ageBuckets.ToArray(),
             DirectoryRoleTitle: exp?.RoleTitle,
             DirectoryPurpose: exp?.Purpose,
-            ReadOnlyNotice: "仅基于内存扫描快照元数据聚合，绝未读取任何文件内容；结论仅供参考，请自行在资源管理器核实。");
+            ReadOnlyNotice: "仅基于内存扫描快照元数据聚合，绝未读取任何文件内容；结论仅供参考，请自行在资源管理器核实。",
+            DirectoryLastWriteUtc: ToUtcDateTimeOffsetOrNull(root.LastWriteUtcTicks),
+            LatestFileLastWriteUtc: ToUtcDateTimeOffsetOrNull(latestFileWriteTicks));
     }
+
+    private static DateTimeOffset? ToUtcDateTimeOffsetOrNull(long utcTicks) =>
+        utcTicks > 0 && utcTicks <= DateTime.MaxValue.Ticks
+            ? new DateTimeOffset(utcTicks, TimeSpan.Zero)
+            : null;
 
     public AiMigrationPolicyResponse GetMigrationPolicy()
     {

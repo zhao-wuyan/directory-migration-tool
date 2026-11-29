@@ -171,9 +171,19 @@
                                                 <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="9" Padding="11" Margin="0,0,0,9">
                                                     <StackPanel>
                                                         <DockPanel Margin="0,0,0,5">
-                                                            <Border DockPanel.Dock="Right" Background="#FFFFFF" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="7,2" Margin="6,0,0,0">
-                                                                <TextBlock Text="永久排除 · 不可解锁" FontSize="10" FontWeight="SemiBold" Foreground="#C42B1C"/>
-                                                            </Border>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                                <Button Command="{Binding DataContext.OpenDirectoryInExplorerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding ActualLocalPath}"
+                                                                        Visibility="{Binding CanOpenInExplorer, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                                                                        Height="22" MinWidth="0" Padding="7,0" FontSize="10" Margin="0,0,6,0"
+                                                                        ToolTip="在资源管理器中只读打开目录以便手动核查或用官方工具处理">
+                                                                    <TextBlock Text="打开目录" FontSize="10" FontWeight="SemiBold" Foreground="#0078D4"/>
+                                                                </Button>
+                                                                <Border Background="#FFFFFF" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="7,2">
+                                                                    <TextBlock Text="永久排除 · 不可解锁" FontSize="10" FontWeight="SemiBold" Foreground="#C42B1C"/>
+                                                                </Border>
+                                                            </StackPanel>
                                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                                 <Path Data="{StaticResource IconShieldBan}" Width="14" Height="14" Stretch="Uniform"
                                                                       Stroke="#C42B1C" StrokeThickness="1.9" Margin="0,0,6,0" VerticalAlignment="Center"/>

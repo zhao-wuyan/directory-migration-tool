@@ -243,6 +243,21 @@ internal static class Phase4McpCases
             }
         });
 
+        await test("mcp-mainviewmodel-isoperationbusy-threadsafe-from-background", async () =>
+        {
+            MainViewModel? mainVm = null;
+            await RunOnStaThread(() =>
+            {
+                mainVm = new MainViewModel();
+                mainVm.IsMigrating = false; // 跳过无 Dispatcher 泵的异步启动恢复锁，确保真正走到所有子 ViewModel 分支
+            });
+            Require(mainVm is not null, "MainViewModel 应成功构造");
+
+            // 模拟 Named Pipe 后台线程读取 IsOperationBusy（绝不能触发 WPF 跨线程访问异常）
+            bool busyFromBg = await Task.Run(() => mainVm!.IsOperationBusy);
+            Require(!busyFromBg, "空闲态后台线程读取 MainViewModel.IsOperationBusy 应为 false 且不抛跨线程异常");
+        });
+
         await test("mcp-real-stdio-bridge-protocol-smoke", async () =>
         {
             string? bridgeExe = LocateBuiltBridgeExe();
@@ -412,8 +427,10 @@ internal static class Phase4McpCases
             Require(!aiVm.ShowMcpConfigPreview && aiVm.ShowMcpConfigPlaceholder,
                 "未开启本地 MCP 服务时应隐藏配置 JSON 并显示先开启服务的提示");
             Require(aiVm.McpStarterPrompts.Count == 4
-                && aiVm.McpStarterPrompts.All(p => p.PromptText.Contains("shiftspace MCP", StringComparison.Ordinal)),
-                "外部 MCP 应内置 4 条包含 shiftspace MCP 触发引导的开箱提示词");
+                && aiVm.McpStarterPrompts.All(p =>
+                    p.PromptText.Contains("shiftspace MCP", StringComparison.Ordinal)
+                    && p.PromptText.Contains("严禁调用", StringComparison.Ordinal)),
+                "外部 MCP 应内置 4 条包含 shiftspace MCP 触发引导且严禁绕过使用其他工具清理文件的开箱提示词");
             var diskVm = new DiskScanViewModel();
             diskVm.AiAssistant = aiVm;
 

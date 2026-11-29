@@ -115,7 +115,15 @@ public struct ScanNodeRecord
     public int FileCount;
     public int DirectoryCount;
     public uint ReparseTag;
+    /// <summary>
+    /// 节点自身的最后修改时间（UTC Ticks）。对于目录节点仅反映目录项增删/改名时间，不反映子文件内容原地写入时间。
+    /// </summary>
     public long LastWriteUtcTicks;
+    /// <summary>
+    /// 目录子树内所有文件节点的最大最后修改时间（UTC Ticks；文件节点为 0，由目录树汇总自底向上填充）。
+    /// 用于明确区分目录自身时间与子树内文件最新修改时间（如 .vhdx / 数据库原地写入场景）。
+    /// </summary>
+    public long SubtreeLatestFileWriteUtcTicks;
     public ushort LinkCount;
 
     public readonly bool IsDirectory => (Flags & ScanNodeFlags.IsDirectory) != 0;

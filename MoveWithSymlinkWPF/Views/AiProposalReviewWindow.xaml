@@ -68,13 +68,6 @@
                             Height="24" MinWidth="0" Padding="9,0" FontSize="10.5" Margin="0,0,5,2">
                         <TextBlock Text="{Binding MigrationTabText}"/>
                     </Button>
-                    <Button Command="{Binding SelectTabCommand}" CommandParameter="CleanupResidual"
-                            Tag="{Binding ResidualTabTag}"
-                            Visibility="{Binding HasResidualTab, Converter={StaticResource BoolToVisibilityConverter}}"
-                            Style="{StaticResource FluentSecondaryButtonStyle}"
-                            Height="24" MinWidth="0" Padding="9,0" FontSize="10.5" Margin="0,0,5,2">
-                        <TextBlock Text="{Binding ResidualTabText}"/>
-                    </Button>
                     <Button Command="{Binding SelectTabCommand}" CommandParameter="CleanupRule"
                             Tag="{Binding RuleTabTag}"
                             Visibility="{Binding HasRuleTab, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -106,6 +99,14 @@
                             Height="24" MinWidth="0" Padding="9,0" FontSize="10.5" Margin="0,0,5,2">
                         <TextBlock Text="{Binding RuleCautionTabText}"/>
                     </Button>
+                    <Button Command="{Binding SelectTabCommand}" CommandParameter="CleanupResidual"
+                            Tag="{Binding ResidualTabTag}"
+                            Visibility="{Binding HasResidualTab, Converter={StaticResource BoolToVisibilityConverter}}"
+                            Style="{StaticResource FluentSecondaryButtonStyle}"
+                            Foreground="#B45309"
+                            Height="24" MinWidth="0" Padding="9,0" FontSize="10.5" Margin="0,0,5,2">
+                        <TextBlock Text="{Binding ResidualTabText}"/>
+                    </Button>
                     <Button Command="{Binding SelectTabCommand}" CommandParameter="NativeGuide"
                             Tag="{Binding NativeTabTag}"
                             Visibility="{Binding HasNativeTab, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -117,6 +118,7 @@
                             Tag="{Binding BlockedTabTag}"
                             Visibility="{Binding HasBlockedTab, Converter={StaticResource BoolToVisibilityConverter}}"
                             Style="{StaticResource FluentSecondaryButtonStyle}"
+                            Foreground="#C42B1C"
                             Height="24" MinWidth="0" Padding="9,0" FontSize="10.5" Margin="0,0,5,2">
                         <TextBlock Text="{Binding BlockedTabText}"/>
                     </Button>
@@ -157,6 +159,7 @@
                     <Button Grid.Column="2"
                             Command="{Binding ToggleSelectAllVisibleCommand}"
                             IsEnabled="{Binding HasSelectableInVisible}"
+                            ToolTip="{Binding ToggleSelectVisibleToolTip}"
                             Style="{StaticResource FluentSecondaryButtonStyle}"
                             Height="28" MinWidth="0" Padding="10,0" FontSize="11"
                             AutomationProperties.AutomationId="AiProposalReviewSelectAllButton">

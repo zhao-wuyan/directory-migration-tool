@@ -21,7 +21,7 @@ public sealed class DirectoryMigrationMcpTools
         "1. 磁盘迁移：先调用 get_capabilities / get_system_environment / start_disk_scan（可复用缓存或轮询 get_scan_job_status），再钻取 list_migration_candidates / list_directory_children；形成方案后调用 stage_migration_items 直接暂存至待迁移清单并自动预检，最后调用 navigate_to_confirmation(target='migration_queue') 引导用户确认。\n" +
         "2. 垃圾清理：先调用 start_cleanup_scan，再用 get_cleanup_scan_summary / list_cleanup_items / get_cleanup_item_details 分析；形成建议后调用 submit_cleanup_proposal，再调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口由用户勾选确认（严禁直接改动主清理页复选框）。\n" +
         "3. 混合方案：可同时调用 submit_migration_proposal 与 submit_cleanup_proposal，再调用 open_proposal_review 在同一审阅窗口集中呈现。\n" +
-        "安全红线：本服务绝不执行迁移、清理、隔离、删除或命令行操作，也不读取磁盘文件内容；所有实际写盘操作均须用户在工具界面人工核对后手动触发。";
+        "安全红线：本服务绝不执行迁移、清理、隔离、删除或命令行操作，也不读取磁盘文件内容；在处理磁盘空间诊断、垃圾清理或目录迁移任务时，客户端 Agent 亦严禁绕过本工具调用 PowerShell / CMD / Shell 或其他本地文件工具自行清理、删除、移动文件或创建符号链接（此约束仅针对磁盘清理与目录迁移任务，不影响用户在当前代码或项目工作区内的正常开发与文件操作）；所有磁盘清理与迁移写盘操作均须用户在清移空间助手界面人工核对后手动触发。";
 
     private sealed record ToolSpec(
         string Name,
@@ -160,7 +160,7 @@ public sealed class DirectoryMigrationMcpTools
         new(
             "list_directory_children",
             "钻取目录子节点",
-            "按服务端 nodeId 分页列出指定目录的脱敏子目录与大小统计（不读取文件内容）。",
+            "按服务端 nodeId 分页列出指定目录的脱敏子目录与大小统计（不读取文件内容）；其中 lastWriteUtc 为目录项自身修改时间（原地写文件不会更新），latestFileLastWriteUtc 为子树内文件最新修改时间（判断近期写入活跃度以 latestFileLastWriteUtc 为准）。",
             ReadOnly: true,
             Idempotent: true,
             """
@@ -216,7 +216,7 @@ public sealed class DirectoryMigrationMcpTools
         new(
             "inspect_unknown_directory_metadata",
             "查看未知目录脱敏元数据画像",
-            "针对非永久排除区目录返回浅层子目录名、Top 扩展名分布、文件数与修改时间桶，严禁读取文件内容。",
+            "针对非永久排除区目录返回浅层子目录名、Top 扩展名分布、文件数、目录自身修改时间（directoryLastWriteUtc）、子树最新文件修改时间（latestFileLastWriteUtc）与修改时间桶，严禁读取文件内容。",
             ReadOnly: true,
             Idempotent: true,
             """
@@ -390,7 +390,7 @@ public sealed class DirectoryMigrationMcpTools
         new(
             "submit_cleanup_proposal",
             "提交垃圾清理建议至审阅收件箱",
-            "提交内置清理规则建议（1/2/3 档）或规则外「AI 疑似残留」建议至收件箱；随后应调用 open_proposal_review 弹出统一审阅窗让用户核实并勾选，不直接改动主清理页复选框。",
+            "提交内置清理规则建议（1/2/3 档）或规则外「AI 疑似残留」建议至收件箱；随后应调用 open_proposal_review 弹出统一审阅窗让用户核实并勾选，不直接改动主清理页复选框。注意：Docker / WSL2 / 虚拟机虚拟磁盘（含 .vhdx/.vhd/.vmdk/.vdi/.qcow2）与个人/模型/凭据目录受永久排除区硬拦截，严禁作为 AiSuspectedResidual 提交，请在回复中给出官方原生核实与清理命令（如 wsl --list -v / docker system prune）。",
             ReadOnly: false,
             Idempotent: true,
             """
@@ -405,7 +405,7 @@ public sealed class DirectoryMigrationMcpTools
                   "items": {
                     "type": "object",
                     "properties": {
-                      "kind": { "type": "string", "default": "", "description": "建议类型：'RuleMatched'（内置垃圾清理规则排序/解读，须填 ruleId）或 'AiSuspectedResidual'（规则外疑似残留目录隔离候选，须填 nodeId）；可省略，将按 ruleId/nodeId 自动推断。" },
+                      "kind": { "type": "string", "default": "", "description": "建议类型：'RuleMatched'（内置垃圾清理规则排序/解读，须填 ruleId）或 'AiSuspectedResidual'（规则外疑似旧缓存/卸载残留/废弃构建目录隔离候选，须填 nodeId；严禁用于 Docker/WSL/虚拟机磁盘）；可省略，将按 ruleId/nodeId 自动推断。" },
                       "ruleId": { "type": ["string", "null"], "default": null, "description": "内置清理规则 ID（取自 list_cleanup_items 返回的 ruleId，如 'sys-temp-24h'）；kind='RuleMatched' 时必填，提交疑似残留时省略或传 null。" },
                       "nodeId": { "type": ["integer", "null"], "default": null, "description": "磁盘扫描目录节点整数 ID（取自磁盘扫描工具返回的 nodeId）；kind='AiSuspectedResidual' 时必填，提交内置规则时省略或传 null。" },
                       "suggestedAction": { "type": ["string", "null"], "default": "QuarantineSameVolume", "description": "建议动作（可选）：'QuarantineSameVolume'（默认，同卷隔离）或 'RuleReviewOnly'；服务端强制受限，禁止永久删除。" },

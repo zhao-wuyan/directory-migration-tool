@@ -103,6 +103,9 @@ public partial class AiAssistantViewModel
 
     public bool HasMcpPromptCopyFeedback => !string.IsNullOrWhiteSpace(McpPromptCopyFeedbackMessage);
 
+    private const string McpStarterPromptSafetyFooter =
+        "安全红线：本次磁盘空间诊断/清理/迁移任务仅允许使用 shiftspace MCP 工具，严禁调用 PowerShell / CMD / Bash 或其他本地工具自行清理、删除、移动磁盘文件或创建符号链接，也严禁读取磁盘文件内容（此约束仅针对本次磁盘清理与迁移任务，不影响我在当前项目工作区的正常开发与文件操作）；若 shiftspace MCP 暂时不可用，请直接告知原因并等待我处理。";
+
     public IReadOnlyList<McpStarterPromptItem> McpStarterPrompts { get; } =
     [
         new(
@@ -115,7 +118,8 @@ public partial class AiAssistantViewModel
                 "1. 先检查能力边界与本机磁盘环境（包含已有备份与隔离区可回收空间）；\n" +
                 "2. 对 C 盘执行只读磁盘扫描，并同步触发全盘垃圾清理扫描；\n" +
                 "3. 结合结果区分「适合直接清理的 1/2/3 档及疑似残留」与「适合无感迁移到数据盘的 L1/L2/L3 大目录」；\n" +
-                "4. 将稳妥的清理与迁移建议提交到审阅收件箱，然后调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口由我逐项勾选确认（严禁直接执行迁移或删除）。"),
+                "4. 将稳妥的清理与迁移建议提交到审阅收件箱，然后调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口由我逐项勾选确认。\n" +
+                McpStarterPromptSafetyFooter),
         new(
             Key: "migration",
             Title: "C 盘大目录无感迁移",
@@ -126,7 +130,8 @@ public partial class AiAssistantViewModel
                 "1. 查看本机磁盘环境，推荐空间充足的 NTFS 数据盘作为目标卷；\n" +
                 "2. 对 C 盘执行只读扫描，钻取占用最大的热点目录与 L1/L2/L3 安全迁移候选；\n" +
                 "3. 给出按优先级排序的迁移方案和需提前关闭的进程提醒；\n" +
-                "4. 将稳妥的候选目录通过 stage_migration_items 暂存到待迁移清单并自动运行只读安全预检，最后调用 navigate_to_confirmation(target='migration_queue') 引导我到待迁移清单核对确认。"),
+                "4. 将稳妥的候选目录通过 stage_migration_items 暂存到待迁移清单并自动运行只读安全预检，最后调用 navigate_to_confirmation(target='migration_queue') 引导我到待迁移清单核对确认。\n" +
+                McpStarterPromptSafetyFooter),
         new(
             Key: "cleanup",
             Title: "全盘垃圾清理诊断",
@@ -136,7 +141,8 @@ public partial class AiAssistantViewModel
                 "请调用 shiftspace MCP 触发全盘只读垃圾清理扫描：\n" +
                 "1. 按 1 档建议 / 2 档按需 / 3 档谨慎汇总可释放空间、进程占用与清理代价说明；\n" +
                 "2. 如发现可疑的大体积缓存或残留目录，一并结合元数据画像核实（不读取文件内容）；\n" +
-                "3. 通过 submit_cleanup_proposal 提交清理建议，并调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口让我勾选确认。"),
+                "3. 通过 submit_cleanup_proposal 提交清理建议，并调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口让我勾选确认。\n" +
+                McpStarterPromptSafetyFooter),
         new(
             Key: "readonly-audit",
             Title: "纯只读空间盘点报告",
@@ -146,7 +152,8 @@ public partial class AiAssistantViewModel
                 "请调用 shiftspace MCP 仅执行只读空间盘点（不要修改待迁移清单，也不要弹窗或跳转页面）：\n" +
                 "1. 汇总各磁盘容量余量、常用系统文件夹所在盘符以及已有备份/隔离区占用；\n" +
                 "2. 对 C 盘执行只读扫描并逐层钻取前几大热点目录；\n" +
-                "3. 输出一份清晰的空间占用结构报告，以及按风险等级（L1/L2/L3）分类的清理与迁移建议清单供我参考。")
+                "3. 输出一份清晰的空间占用结构报告，以及按风险等级（L1/L2/L3）分类的清理与迁移建议清单供我参考。\n" +
+                McpStarterPromptSafetyFooter)
     ];
 
     public string McpStatusBadgeText => IsMcpEnabled && _mcpServer?.IsRunning == true ? "已开启 · 本机受限管道" : "已关闭";

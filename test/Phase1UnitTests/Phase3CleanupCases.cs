@@ -67,13 +67,85 @@ internal static class Phase3CleanupCases
                 @"E:\Users\Alice\.ssh",
                 @"E:\Users\Alice\AppData\Local\Google\Chrome\User Data\Default",
                 @"E:\Windows\System32",
-                @"D:\AI\ComfyUI\models"
+                @"D:\AI\ComfyUI\models",
+                @"D:\DockerData\DockerDesktopWSL\disk",
+                @"D:\WSL\Ubuntu",
+                @"D:\VMware\Win11",
+                @"C:\ProgramData\DockerDesktop\vm-data"
             ];
             foreach (string path in mustBlockAi)
             {
                 CleanupExclusionVerdict v = CleanupExclusionPolicy.EvaluateAiSuspectedResidualDirectory(
                     path, snapshot: null, nodeId: null, registeredTransactionPaths: registeredTx, environment: env, checkFilesystem: false);
                 Require(v.IsExcluded, $"AI residual must be hard-blocked for {path}");
+            }
+
+            // 3b. 自定义路径只要子树内含 .vhdx/.vmdk 等虚拟磁盘镜像，快照校验与实时文件系统校验均强制硬拦截
+            {
+                var pool = new Utf8NamePool();
+                (byte pg, int off, ushort len) Add(string n) => pool.AddName(n);
+                var n0 = Add(@"D:\");
+                var n1 = Add("CustomAppStorage");
+                var n2 = Add("disk");
+                var n3 = Add("docker_data.vhdx");
+                ScanNodeRecord[] nodes =
+                [
+                    new() { NodeId = 0, ParentNodeId = -1, NamePageIndex = n0.pg, NameOffset = n0.off, NameLength = n0.len, Flags = ScanNodeFlags.IsDirectory, LinkCount = 1 },
+                    new() { NodeId = 1, ParentNodeId = 0, NamePageIndex = n1.pg, NameOffset = n1.off, NameLength = n1.len, Flags = ScanNodeFlags.IsDirectory, LinkCount = 1 },
+                    new() { NodeId = 2, ParentNodeId = 1, NamePageIndex = n2.pg, NameOffset = n2.off, NameLength = n2.len, Flags = ScanNodeFlags.IsDirectory, LinkCount = 1 },
+                    new() { NodeId = 3, ParentNodeId = 2, NamePageIndex = n3.pg, NameOffset = n3.off, NameLength = n3.len, Flags = ScanNodeFlags.None, LogicalBytes = 1024L * 1024 * 1024, UniqueAllocatedBytes = 1024L * 1024 * 1024, FileCount = 1, LinkCount = 1 }
+                ];
+                NtfsMftRecordParser.BuildCsrAndAggregate(nodes, rootNodeId: 0, out int[] csrOffsets, out int[] csrChildren);
+                var snap = new ScanSnapshot
+                {
+                    Volume = new ScanVolumeInfo(@"D:\", "Data", @"\\?\Volume{vdisk-test}\", 1, "NTFS", 500L * 1024 * 1024 * 1024, 200L * 1024 * 1024 * 1024, true, "test"),
+                    Backend = ScanBackendKind.RawNtfsMft,
+                    Coverage = ScanCoverageStatus.Complete,
+                    StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1),
+                    CompletedAtUtc = DateTimeOffset.UtcNow,
+                    PolicyVersion = MigrationSafetyPolicy.CurrentPolicyVersion,
+                    RootNodeId = 0,
+                    Nodes = nodes,
+                    CsrOffsets = csrOffsets,
+                    CsrChildren = csrChildren,
+                    NamePool = pool
+                };
+
+                CleanupExclusionVerdict snapVerdict = CleanupExclusionPolicy.EvaluateAiSuspectedResidualDirectory(
+                    @"D:\CustomAppStorage\disk", snapshot: snap, nodeId: 2, registeredTransactionPaths: registeredTx, environment: env, checkFilesystem: false);
+                Require(snapVerdict.IsExcluded && snapVerdict.ReasonCode == CleanupExclusionPolicy.ReasonCodes.VirtualDiskOrContainerData,
+                    $"Snapshot containing .vhdx must be hard-blocked with VirtualDiskOrContainerData, got excluded={snapVerdict.IsExcluded}, code={snapVerdict.ReasonCode}");
+
+                // 验证通过 ReadOnlyAiAnalysisToolset.SubmitCleanupProposal 提交也会被服务端强制硬拦截
+                var toolset = new ReadOnlyAiAnalysisToolset(ApplicationCatalog.Shared, env);
+                toolset.AuthorizeSnapshot(snap);
+                AiCleanupProposalReceipt receipt = toolset.SubmitCleanupProposal(new AiCleanupProposalRequest(
+                    SchemaVersion: 1,
+                    ClientRequestId: "vdisk-block-01",
+                    ScanId: snap.ScanId,
+                    CleanupScanId: null,
+                    PolicyVersion: MigrationSafetyPolicy.CurrentPolicyVersion,
+                    Items: [new AiCleanupProposalItemInput("AiSuspectedResidual", null, 2, "QuarantineSameVolume", 1, "疑似闲置镜像", null)]));
+                Require(receipt.HardBlockedCount == 1 && receipt.AcceptedResidualCount == 0
+                    && receipt.Items[0].Verdict == AiCleanupProposalItemVerdict.HardBlockedByExclusion
+                    && receipt.Items[0].ExclusionReasonCode == CleanupExclusionPolicy.ReasonCodes.VirtualDiskOrContainerData,
+                    $"SubmitCleanupProposal must hard-block .vhdx directory, got verdict={receipt.Items[0].Verdict}");
+
+                // 实时文件系统校验（checkFilesystem=true, snapshot=null）
+                string liveVdiskDir = Path.Combine(Path.GetTempPath(), "MoveFolder_VdiskCheck_" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(liveVdiskDir);
+                try
+                {
+                    File.WriteAllText(Path.Combine(liveVdiskDir, "ext4.vhdx"), "stub");
+                    CleanupExclusionVerdict liveVerdict = CleanupExclusionPolicy.EvaluateAiSuspectedResidualDirectory(
+                        liveVdiskDir, snapshot: null, nodeId: null, registeredTransactionPaths: registeredTx, environment: env, checkFilesystem: true);
+                    Require(liveVerdict.IsExcluded && liveVerdict.ReasonCode == CleanupExclusionPolicy.ReasonCodes.VirtualDiskOrContainerData,
+                        $"Live filesystem check must hard-block directory containing .vhdx, got excluded={liveVerdict.IsExcluded}, code={liveVerdict.ReasonCode}");
+                }
+                finally
+                {
+                    try { Directory.Delete(liveVdiskDir, recursive: true); } catch { }
+                }
             }
 
             // 4. 非排除区未知构建临时目录允许通过硬拦截（仅入通道 A 同卷隔离候选）

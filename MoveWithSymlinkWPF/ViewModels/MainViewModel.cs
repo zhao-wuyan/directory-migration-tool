@@ -187,10 +187,14 @@ public partial class MainViewModel : ObservableObject
     private QuickMigrateTask? _backupTask;
     [ObservableProperty]
     private bool _useContentHash;
+    private readonly QuickMigrateViewModel? _quickMigrateViewModel;
+    private readonly CleanupViewModel? _cleanupViewModel;
+
+    // 供 UI 线程与 MCP Named Pipe 后台线程并发只读访问，严禁直接读取 WPF Page.DataContext（跨线程会抛 Dispatcher 异常）
     public bool IsOperationBusy => IsMigrating
         || OperationExecutionGate.Shared.IsBusy
-        || (QuickMigratePage is QuickMigratePage page && page.DataContext is QuickMigrateViewModel vm && vm.IsExecuting)
-        || (CleanupPage is CleanupPage cp && cp.DataContext is CleanupViewModel cvm && cvm.IsExecuting);
+        || (_quickMigrateViewModel?.IsExecuting ?? false)
+        || (_cleanupViewModel?.IsExecuting ?? false);
 
     public ObservableCollection<string> LogMessages { get; } = new();
 
@@ -226,6 +230,8 @@ public partial class MainViewModel : ObservableObject
         QuickMigrateViewModel? quickMigrateVm = (QuickMigratePage as QuickMigratePage)?.DataContext as QuickMigrateViewModel;
         DiskScanViewModel? diskScanVm = (DiskScanPage as DiskScanPage)?.DataContext as DiskScanViewModel;
         CleanupViewModel? cleanupVm = (CleanupPage as CleanupPage)?.DataContext as CleanupViewModel;
+        _quickMigrateViewModel = quickMigrateVm;
+        _cleanupViewModel = cleanupVm;
         if (cleanupVm is not null)
         {
             cleanupVm.PropertyChanged += (_, e) =>

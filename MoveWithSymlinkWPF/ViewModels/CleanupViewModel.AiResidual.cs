@@ -299,6 +299,7 @@ public partial class CleanupViewModel
                 {
                     Title = $"已自动拦截：{rec.DisplayName}（{FileStatsService.FormatBytes(rec.SizeBytes)}）",
                     PathText = rec.SanitizedPath,
+                    ActualLocalPath = rec.ActualLocalPath,
                     ExclusionMessage = rec.ExclusionMessage ?? "命中「永久排除区」；即使 AI 建议清理，核心安全策略也强制拒收且永不提供勾选入口。"
                 });
             }

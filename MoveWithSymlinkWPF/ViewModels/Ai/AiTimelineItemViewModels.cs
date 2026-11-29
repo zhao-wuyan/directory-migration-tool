@@ -305,8 +305,9 @@ public partial class AiProposalCardItem : ObservableObject
 
     public bool ShowOpenCleanupResidualButton => !IsBlockedByPolicy && (IsCleanupResidualProposal || IsSuspectedCacheAdvisory);
     public bool ShowLocateButton => !IsBlockedByPolicy && !IsAdoptableToMigrationPlan && !ShowOpenCleanupResidualButton && NodeId > 0;
-    public bool CanLocateInTree => !IsBlockedByPolicy && ScanId != Guid.Empty && NodeId > 0;
-    public bool CanOpenInExplorer => !IsBlockedByPolicy && !string.IsNullOrWhiteSpace(ActualLocalPath);
+    // 只读跳转（目录树定位 / 资源管理器核实）：即使命中永久拦截，也保留人工查看与手动处理入口，不开放任何勾选或隔离能力
+    public bool CanLocateInTree => ScanId != Guid.Empty && NodeId > 0;
+    public bool CanOpenInExplorer => !string.IsNullOrWhiteSpace(ActualLocalPath);
     public bool CanLocateCleanupRule => !IsBlockedByPolicy && IsCleanupRuleAdvice && !string.IsNullOrWhiteSpace(RuleId);
 }
 

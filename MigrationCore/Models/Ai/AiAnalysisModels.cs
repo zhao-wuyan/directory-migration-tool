@@ -93,6 +93,8 @@ public sealed record AiTargetCandidateDto(
 
 /// <summary>
 /// 目录级只读子节点（仅通过服务端 nodeId 标识，路径已完成用户名脱敏）。
+/// 其中 <paramref name="LastWriteUtc"/> 为目录项自身的修改时间（NTFS 原地写入已有文件时不会更新）；
+/// <paramref name="LatestFileLastWriteUtc"/> 为子树内所有文件的最新修改时间（空目录为 null）。
 /// </summary>
 public sealed record AiDirectoryNodeDto(
     int NodeId,
@@ -113,7 +115,8 @@ public sealed record AiDirectoryNodeDto(
     string? DirectoryRoleTitle,
     bool HasSpecialFsFlags,
     DateTimeOffset? LastWriteUtc,
-    bool CanDrillDown = false);
+    bool CanDrillDown = false,
+    DateTimeOffset? LatestFileLastWriteUtc = null);
 
 public sealed record AiDirectoryChildrenResponse(
     Guid ScanId,
@@ -214,6 +217,8 @@ public sealed record AiAgeBucketDto(
 
 /// <summary>
 /// 未知大占用目录的只读元数据画像（仅限非 L0 硬拒绝区，零文件内容读取）。
+/// 显式区分 <paramref name="DirectoryLastWriteUtc"/>（目录自身修改时间）与
+/// <paramref name="LatestFileLastWriteUtc"/>（子树内所有文件最新修改时间），避免 &gt;90 天文件仅见粗粒度时间桶。
 /// </summary>
 public sealed record AiUnknownDirectoryMetadataResponse(
     Guid ScanId,
@@ -229,7 +234,9 @@ public sealed record AiUnknownDirectoryMetadataResponse(
     AiAgeBucketDto[] ModifiedAgeBuckets,
     string? DirectoryRoleTitle,
     string? DirectoryPurpose,
-    string ReadOnlyNotice);
+    string ReadOnlyNotice,
+    DateTimeOffset? DirectoryLastWriteUtc = null,
+    DateTimeOffset? LatestFileLastWriteUtc = null);
 
 /// <summary>
 /// 只读公开策略说明（不可修改）。

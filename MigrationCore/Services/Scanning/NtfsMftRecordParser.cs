@@ -773,6 +773,7 @@ public static class NtfsMftRecordParser
             long adsLogical = 0;
             int files = 0;
             int dirs = 0;
+            long latestFileWriteTicks = 0;
             bool childIncomplete = false;
 
             int start = csrOffsets[curr];
@@ -786,6 +787,13 @@ public static class NtfsMftRecordParser
                 adsLogical = SafeAdd(adsLogical, child.AdsLogicalBytes);
                 files += child.FileCount;
                 dirs += child.IsDirectory ? 1 + child.DirectoryCount : 0;
+                long childLatestFileWrite = child.IsDirectory
+                    ? child.SubtreeLatestFileWriteUtcTicks
+                    : child.LastWriteUtcTicks;
+                if (childLatestFileWrite > latestFileWriteTicks)
+                {
+                    latestFileWriteTicks = childLatestFileWrite;
+                }
                 if (child.IsIncomplete) childIncomplete = true;
             }
 
@@ -795,6 +803,7 @@ public static class NtfsMftRecordParser
             nodes[curr].AdsLogicalBytes = adsLogical;
             nodes[curr].FileCount = files;
             nodes[curr].DirectoryCount = dirs;
+            nodes[curr].SubtreeLatestFileWriteUtcTicks = latestFileWriteTicks;
             if (childIncomplete)
             {
                 nodes[curr].Flags |= ScanNodeFlags.IsIncomplete;

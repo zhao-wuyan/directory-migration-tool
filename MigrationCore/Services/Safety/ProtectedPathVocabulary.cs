@@ -22,6 +22,33 @@ internal static class ProtectedPathVocabulary
     ]);
 
     /// <summary>
+    /// Docker / WSL2 / 虚拟机虚拟磁盘与容器数据目录段名（迁移归入 L2 原生引导，垃圾清理 AI 疑似残留通道强制硬拦截）。
+    /// </summary>
+    public static FrozenSet<string> VirtualizationAndContainerDataSegments { get; } = CreateIgnoreCaseSet(
+    [
+        "DockerDesktopWSL",
+        "docker-desktop-data",
+        "WSL",
+        "VirtualBox VMs",
+        "Hyper-V",
+        "Virtual Machines",
+        "VMware"
+    ]);
+
+    /// <summary>
+    /// 虚拟磁盘镜像文件扩展名（承载容器卷、数据库或完整系统环境，垃圾清理 AI 疑似残留通道强制硬拦截）。
+    /// </summary>
+    public static FrozenSet<string> VirtualDiskFileExtensions { get; } = CreateIgnoreCaseSet(
+    [
+        ".vhdx",
+        ".vhd",
+        ".avhdx",
+        ".vmdk",
+        ".vdi",
+        ".qcow2"
+    ]);
+
+    /// <summary>
     /// 密钥、证书与高危凭据目录段名（L0 迁移禁区与垃圾清理永久排除区共享核心子集）。
     /// </summary>
     public static FrozenSet<string> SharedKeyAndCertificateSegments { get; } = CreateIgnoreCaseSet(

@@ -347,9 +347,36 @@ public partial class AiProposalReviewViewModel : ObservableObject
     }
 
     public bool HasVisibleRows => VisibleRows.Count > 0;
-    public bool HasSelectableInVisible => VisibleRows.Any(r => r.CanSelect);
-    public bool AreAllVisibleSelectableChecked => HasSelectableInVisible && VisibleRows.Where(r => r.CanSelect).All(r => r.IsSelected);
-    public string ToggleSelectVisibleText => AreAllVisibleSelectableChecked ? "取消全选" : "全选当前可添加项";
+    public bool HasSelectableInVisible => GetBatchSelectAllCandidates().Any();
+    public bool AreAllVisibleSelectableChecked =>
+        HasSelectableInVisible && GetBatchSelectAllCandidates().All(r => r.IsSelected);
+
+    public string ToggleSelectVisibleText
+    {
+        get
+        {
+            if (SelectedTabKey == "CleanupResidual")
+            {
+                return "残留须逐条勾选";
+            }
+            if (AreAllVisibleSelectableChecked)
+            {
+                return "取消全选";
+            }
+            return VisibleRows.Any(r => r.CanSelect && r.CategoryKind == AiProposalCategoryKind.CleanupResidual)
+                ? "全选安全可添加项"
+                : "全选当前可添加项";
+        }
+    }
+
+    public string ToggleSelectVisibleToolTip => SelectedTabKey == "CleanupResidual"
+        ? "「AI 疑似残留」为规则外目录，禁止一键全选；请先打开目录核实后再逐条勾选。"
+        : "仅批量勾选内置 1/2 档安全清理规则与可迁移目录，不会自动勾选「AI 疑似残留」项。";
+
+    private IEnumerable<AiProposalReviewRowItem> GetBatchSelectAllCandidates() =>
+        SelectedTabKey == "CleanupResidual"
+            ? []
+            : VisibleRows.Where(r => r.CanSelect && r.CategoryKind != AiProposalCategoryKind.CleanupResidual);
 
     public int SelectedCount => _allRows.Count(r => r.IsSelected);
     public bool CanConfirmSelected => SelectedCount > 0;
@@ -414,13 +441,31 @@ public partial class AiProposalReviewViewModel : ObservableObject
         HeaderSubtitle = headerSubtitle;
 
         foreach (AiProposalCardItem card in cards
-            .OrderBy(c => c.IsBlockedByPolicy ? 2 : (c.CanBatchSelectInModal ? 0 : 1))
+            .OrderBy(GetDisplayPriority)
             .ThenByDescending(c => c.SizeBytes))
         {
             _allRows.Add(new AiProposalReviewRowItem(this, card, OnSelectionOrItemStateChanged));
         }
 
         RebuildVisibleRows();
+    }
+
+    private static int GetDisplayPriority(AiProposalCardItem card)
+    {
+        if (card.IsBlockedByPolicy) return 5;
+        if (!card.CanBatchSelectInModal) return 4;
+        if (card.CategoryKind == AiProposalCategoryKind.CleanupResidual) return 3;
+        if (card.CategoryKind == AiProposalCategoryKind.CleanupRule)
+        {
+            return card.OriginalRuleTier switch
+            {
+                CleanupRecommendationTier.Recommended => 0,
+                CleanupRecommendationTier.OnDemand => 1,
+                _ => 4
+            };
+        }
+        // 可采纳迁移建议优先排在 1/2 档安全区内，位于 AI 疑似残留之前
+        return 2;
     }
 
     public void CleanupSubscriptions()
@@ -452,7 +497,7 @@ public partial class AiProposalReviewViewModel : ObservableObject
     [RelayCommand]
     private void ToggleSelectAllVisible()
     {
-        AiProposalReviewRowItem[] selectable = VisibleRows.Where(r => r.CanSelect).ToArray();
+        AiProposalReviewRowItem[] selectable = GetBatchSelectAllCandidates().ToArray();
         if (selectable.Length == 0) return;
 
         bool target = !AreAllVisibleSelectableChecked;
@@ -666,6 +711,7 @@ public partial class AiProposalReviewViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSelectableInVisible));
         OnPropertyChanged(nameof(AreAllVisibleSelectableChecked));
         OnPropertyChanged(nameof(ToggleSelectVisibleText));
+        OnPropertyChanged(nameof(ToggleSelectVisibleToolTip));
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(CanConfirmSelected));
         OnPropertyChanged(nameof(SelectionSummaryText));

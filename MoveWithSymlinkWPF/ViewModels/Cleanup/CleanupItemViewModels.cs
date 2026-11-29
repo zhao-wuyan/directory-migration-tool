@@ -763,4 +763,6 @@ public sealed class AiHardBlockedRowViewModel
     public string Title { get; init; } = string.Empty;
     public string ExclusionMessage { get; init; } = string.Empty;
     public string PathText { get; init; } = string.Empty;
+    public string ActualLocalPath { get; init; } = string.Empty;
+    public bool CanOpenInExplorer => !string.IsNullOrWhiteSpace(ActualLocalPath);
 }

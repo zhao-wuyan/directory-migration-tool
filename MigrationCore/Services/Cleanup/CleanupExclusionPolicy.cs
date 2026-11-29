@@ -24,6 +24,7 @@ public static class CleanupExclusionPolicy
         public const string SystemCoreOrProtected = "CLEANUP_EXCLUDED_SYSTEM_CORE";
         public const string BrowserCredentialsOrProfile = "CLEANUP_EXCLUDED_BROWSER_CREDENTIALS";
         public const string PersonalDocumentsOrData = "CLEANUP_EXCLUDED_PERSONAL_DATA";
+        public const string VirtualDiskOrContainerData = "CLEANUP_EXCLUDED_VIRTUAL_DISK_OR_CONTAINER";
         public const string AppDataOrUserRoot = "CLEANUP_EXCLUDED_CONTAINER_ROOT";
         public const string SpecialFsStructure = "CLEANUP_EXCLUDED_SPECIAL_FS";
         public const string ToolOrQuarantineSelf = "CLEANUP_EXCLUDED_TOOL_SELF";
@@ -389,9 +390,17 @@ public static class CleanupExclusionPolicy
                     "个人文档 / 模型库 / 游戏存档",
                     $"命中「永久排除区（个人文档 / 模型库 / 存档：{seg}）」，AI 疑似残留通道强制拒收且永不提供勾选入口。");
             }
+
+            if (ProtectedPathVocabulary.VirtualizationAndContainerDataSegments.Contains(seg))
+            {
+                return Exclude(
+                    ReasonCodes.VirtualDiskOrContainerData,
+                    "Docker / WSL2 / 虚拟机数据",
+                    $"命中「永久排除区（Docker / WSL2 / 虚拟机数据：{seg}）」：虚拟磁盘与容器数据涉及不可重建业务状态且与系统注册表强绑定，AI 疑似残留通道强制拒收且永不提供勾选入口；请先通过 Docker Desktop、`wsl --list -v` / `wsl --unregister` 或虚拟机管理工具核实导出后再原生处理。");
+            }
         }
 
-        // 4. 浏览器 User Data 目录硬拦截（规则外 AI 不得建议清理浏览器配置目录）
+        // 4. 浏览器 User Data 与 Docker 虚拟机数据子路径硬拦截
         if (IsBrowserUserDataPath(segments))
         {
             return Exclude(
@@ -400,7 +409,15 @@ public static class CleanupExclusionPolicy
                 "命中「永久排除区（浏览器配置与登录凭据）」；浏览器缓存仅允许通过内置受审规则清理，AI 疑似残留通道禁止触碰。");
         }
 
-        // 5. 若绑定了扫描快照节点，核查子树是否存在重解析点、硬链接、云占位或未完成节点
+        if (IsDockerVirtualMachineDataPath(segments))
+        {
+            return Exclude(
+                ReasonCodes.VirtualDiskOrContainerData,
+                "Docker / WSL2 / 虚拟机数据",
+                "命中「永久排除区（Docker Desktop 虚拟磁盘数据目录）」：严禁通过 AI 疑似残留直接隔离清理，请使用 Docker Desktop 原生设置或 `docker system prune` / `wsl` 官方命令处理。");
+        }
+
+        // 5. 若绑定了扫描快照节点，核查子树是否存在重解析点、硬链接、云占位、未完成节点或虚拟磁盘镜像文件（.vhdx 等）
         if (snapshot is not null && nodeId is int nid && (uint)nid < (uint)snapshot.Nodes.Length)
         {
             ref readonly ScanNodeRecord node = ref snapshot.Nodes[nid];
@@ -420,6 +437,21 @@ public static class CleanupExclusionPolicy
                     "子树含链接 / 硬链接 / 不可读节点",
                     "目录子树包含符号链接/联接点、硬链接或权限受限节点，按防误删底线强制拒收。");
             }
+
+            if (TryFindVirtualDiskInSnapshotSubtree(snapshot, nid, out string? vdiskSample))
+            {
+                return Exclude(
+                    ReasonCodes.VirtualDiskOrContainerData,
+                    "虚拟磁盘镜像（.vhdx / VM 数据）",
+                    $"目录子树包含虚拟磁盘镜像文件（如 {vdiskSample}），可能承载 Docker 容器卷、WSL2 系统或虚拟机业务数据；AI 疑似残留通道强制拒收且永不提供勾选入口，请通过 Docker Desktop、`wsl --list -v` / `wsl --unregister` 或虚拟机管理界面核实后再原生处理。");
+            }
+        }
+        else if (checkFilesystem && TryFindVirtualDiskOnFilesystem(normalized, out string? liveVdiskSample))
+        {
+            return Exclude(
+                ReasonCodes.VirtualDiskOrContainerData,
+                "虚拟磁盘镜像（.vhdx / VM 数据）",
+                $"实时核验发现目录内包含虚拟磁盘镜像文件（如 {liveVdiskSample}），可能承载 Docker 容器卷、WSL2 系统或虚拟机业务数据；已触发永久排除硬拦截，请通过对应官方工具原生处理。");
         }
 
         return Allow();
@@ -536,6 +568,131 @@ public static class CleanupExclusionPolicy
                 return true;
             }
         }
+        return false;
+    }
+
+    private static bool IsDockerVirtualMachineDataPath(string[] segments)
+    {
+        for (int i = 0; i < segments.Length - 1; i++)
+        {
+            if (segments[i].Equals("DockerDesktop", StringComparison.OrdinalIgnoreCase)
+                && (segments[i + 1].Equals("vm-data", StringComparison.OrdinalIgnoreCase)
+                    || segments[i + 1].Equals("vms", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+            if (segments[i].Equals("ProgramData", StringComparison.OrdinalIgnoreCase)
+                && segments[i + 1].Equals("DockerDesktop", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryFindVirtualDiskInSnapshotSubtree(ScanSnapshot snapshot, int rootNodeId, out string? sampleFileName)
+    {
+        sampleFileName = null;
+        var stack = new Stack<int>();
+        stack.Push(rootNodeId);
+        int visited = 0;
+        const int maxVisit = 100_000;
+
+        while (stack.Count > 0 && visited < maxVisit)
+        {
+            int cur = stack.Pop();
+            visited++;
+            ref readonly ScanNodeRecord curNode = ref snapshot.Nodes[cur];
+
+            if (curNode.IsDirectory)
+            {
+                if (!curNode.IsReparsePoint)
+                {
+                    ReadOnlySpan<int> children = snapshot.GetChildrenSpan(cur);
+                    for (int i = 0; i < children.Length; i++)
+                    {
+                        stack.Push(children[i]);
+                    }
+                }
+                continue;
+            }
+
+            string name = snapshot.GetNodeName(cur);
+            string ext = Path.GetExtension(name);
+            if (!string.IsNullOrEmpty(ext) && ProtectedPathVocabulary.VirtualDiskFileExtensions.Contains(ext))
+            {
+                sampleFileName = name;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryFindVirtualDiskOnFilesystem(string rootDirectory, out string? sampleFileName)
+    {
+        sampleFileName = null;
+        if (!Directory.Exists(rootDirectory))
+        {
+            return false;
+        }
+
+        const int maxDepth = 4;
+        const int maxEntries = 4096;
+        int visited = 0;
+        var queue = new Queue<(string Path, int Depth)>();
+        queue.Enqueue((rootDirectory, 0));
+
+        while (queue.Count > 0 && visited < maxEntries)
+        {
+            var (dir, depth) = queue.Dequeue();
+            IEnumerable<FileSystemInfo> entries;
+            try
+            {
+                entries = new DirectoryInfo(dir).EnumerateFileSystemInfos();
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (FileSystemInfo entry in entries)
+            {
+                if (++visited > maxEntries) break;
+
+                FileAttributes attrs;
+                try
+                {
+                    attrs = entry.Attributes;
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                {
+                    continue;
+                }
+
+                if ((attrs & FileAttributes.Directory) != 0)
+                {
+                    if (depth < maxDepth)
+                    {
+                        queue.Enqueue((entry.FullName, depth + 1));
+                    }
+                    continue;
+                }
+
+                string ext = entry.Extension;
+                if (!string.IsNullOrEmpty(ext) && ProtectedPathVocabulary.VirtualDiskFileExtensions.Contains(ext))
+                {
+                    sampleFileName = entry.Name;
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
 

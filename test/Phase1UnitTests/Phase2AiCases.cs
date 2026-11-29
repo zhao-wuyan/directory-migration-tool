@@ -227,6 +227,122 @@ internal static class Phase2AiCases
             return Task.CompletedTask;
         });
 
+        await test("SubtreeLatestFileWriteUtcTicks-distinguishes-directory-mtime-from-file-mtime", () =>
+        {
+            const long GB = 1024L * 1024 * 1024;
+            var pool = new Utf8NamePool();
+            (byte p, int o, ushort l) AddName(string n) => pool.AddName(n);
+
+            // 模拟 DockerDesktopWSL\disk\docker_data.vhdx 场景：
+            // 目录自身修改时间停留在 2025-03-12（远早于文件实际最后写入时间），而内部 .vhdx 在 200 天前被修改（>90 天但远晚于目录自身时间）；
+            // 同时包含一个空目录，验证其 LatestFileLastWriteUtc 为 null。
+            DateTimeOffset dirOwnWriteUtc = new(2025, 3, 12, 4, 59, 15, TimeSpan.Zero);
+            DateTimeOffset vhdWriteUtc = DateTimeOffset.UtcNow.AddDays(-200);
+            DateTimeOffset emptyDirWriteUtc = new(2025, 6, 1, 8, 0, 0, TimeSpan.Zero);
+
+            var specs = new (string Name, int Parent, bool IsDir, long Size, long WriteTicks)[]
+            {
+                (@"D:\", -1, true, 0, dirOwnWriteUtc.UtcTicks),
+                ("DockerData", 0, true, 0, dirOwnWriteUtc.UtcTicks),
+                ("DockerDesktopWSL", 1, true, 0, dirOwnWriteUtc.UtcTicks),
+                ("disk", 2, true, 0, dirOwnWriteUtc.UtcTicks),
+                ("docker_data.vhdx", 3, false, 60 * GB, vhdWriteUtc.UtcTicks),
+                ("EmptyFolder", 1, true, 0, emptyDirWriteUtc.UtcTicks)
+            };
+
+            var nodes = new ScanNodeRecord[specs.Length];
+            for (int i = 0; i < specs.Length; i++)
+            {
+                var (pg, off, len) = AddName(specs[i].Name);
+                nodes[i] = new ScanNodeRecord
+                {
+                    NodeId = i,
+                    ParentNodeId = specs[i].Parent,
+                    NamePageIndex = pg,
+                    NameOffset = off,
+                    NameLength = len,
+                    Flags = specs[i].IsDir ? ScanNodeFlags.IsDirectory : ScanNodeFlags.None,
+                    LogicalBytes = specs[i].Size,
+                    AllocatedBytes = specs[i].Size,
+                    UniqueAllocatedBytes = specs[i].Size,
+                    FileCount = specs[i].IsDir ? 0 : 1,
+                    LastWriteUtcTicks = specs[i].WriteTicks,
+                    LinkCount = 1
+                };
+            }
+
+            NtfsMftRecordParser.BuildCsrAndAggregate(nodes, rootNodeId: 0, out int[] csrOffsets, out int[] csrChildren);
+
+            // 1. 聚合后目录自身 LastWriteUtcTicks 保持不变，同时 SubtreeLatestFileWriteUtcTicks 自底向上传播至所有祖先目录
+            Require(nodes[3].LastWriteUtcTicks == dirOwnWriteUtc.UtcTicks,
+                "disk directory own LastWriteUtcTicks must remain unchanged");
+            Require(nodes[3].SubtreeLatestFileWriteUtcTicks == vhdWriteUtc.UtcTicks,
+                "disk SubtreeLatestFileWriteUtcTicks must match docker_data.vhdx LastWriteUtcTicks");
+            Require(nodes[1].SubtreeLatestFileWriteUtcTicks == vhdWriteUtc.UtcTicks,
+                "Ancestor DockerData must propagate SubtreeLatestFileWriteUtcTicks");
+            Require(nodes[5].SubtreeLatestFileWriteUtcTicks == 0,
+                "EmptyFolder must have SubtreeLatestFileWriteUtcTicks == 0");
+
+            var snapshot = new ScanSnapshot
+            {
+                Volume = new ScanVolumeInfo(@"D:\", "Data", @"\\?\Volume{ts-test}\", 2, "NTFS", 1000 * GB, 500 * GB, true, "test"),
+                Backend = ScanBackendKind.RawNtfsMft,
+                Coverage = ScanCoverageStatus.Complete,
+                StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1),
+                CompletedAtUtc = DateTimeOffset.UtcNow,
+                PolicyVersion = MigrationSafetyPolicy.CurrentPolicyVersion,
+                RootNodeId = 0,
+                Nodes = nodes,
+                CsrOffsets = csrOffsets,
+                CsrChildren = csrChildren,
+                NamePool = pool
+            };
+
+            var env = new SafetyPolicyEnvironment(
+                WindowsDirectories: [@"C:\Windows"],
+                ProgramFilesDirectories: [@"C:\Program Files", @"C:\Program Files (x86)"],
+                ProgramDataDirectories: [@"C:\ProgramData"],
+                UsersRoots: [@"C:\Users"],
+                UserProfileRoots: [@"C:\Users\Alice"],
+                AppDataRoots: [@"C:\Users\Alice\AppData", @"C:\Users\Alice\AppData\Local", @"C:\Users\Alice\AppData\Roaming", @"C:\Users\Alice\AppData\LocalLow"],
+                ToolAndStateDirectories: [@"C:\Tools\MoveFolder"],
+                IsFixedNtfsVolume: _ => true);
+            var toolset = new ReadOnlyAiAnalysisToolset(ApplicationCatalog.Shared, env);
+            toolset.AuthorizeSnapshot(snapshot);
+
+            // 2. list_directory_children 明确区分目录自身时间 LastWriteUtc 与子树最新文件时间 LatestFileLastWriteUtc
+            AiDirectoryChildrenResponse wslChildren = toolset.ListDirectoryChildren(snapshot.ScanId, nodeId: 2);
+            AiDirectoryNodeDto diskDto = wslChildren.Children.Single(c => c.Name == "disk");
+            Require(diskDto.LastWriteUtc == dirOwnWriteUtc,
+                $"disk LastWriteUtc should be directory own time {dirOwnWriteUtc}, got {diskDto.LastWriteUtc}");
+            Require(diskDto.LatestFileLastWriteUtc == vhdWriteUtc,
+                $"disk LatestFileLastWriteUtc should be file write time {vhdWriteUtc}, got {diskDto.LatestFileLastWriteUtc}");
+
+            AiDirectoryChildrenResponse dockerDataChildren = toolset.ListDirectoryChildren(snapshot.ScanId, nodeId: 1);
+            AiDirectoryNodeDto emptyDto = dockerDataChildren.Children.Single(c => c.Name == "EmptyFolder");
+            Require(emptyDto.LastWriteUtc == emptyDirWriteUtc, "EmptyFolder LastWriteUtc should remain its own time");
+            Require(emptyDto.LatestFileLastWriteUtc is null, "EmptyFolder LatestFileLastWriteUtc must be null");
+
+            // 3. inspect_unknown_directory_metadata 同时返回精确的 DirectoryLastWriteUtc 与 LatestFileLastWriteUtc，避免 >90 天文件仅见粗粒度时间桶
+            AiUnknownDirectoryMetadataResponse diskMeta = toolset.InspectUnknownDirectoryMetadata(snapshot.ScanId, nodeId: 3);
+            Require(diskMeta.DirectoryLastWriteUtc == dirOwnWriteUtc,
+                $"diskMeta.DirectoryLastWriteUtc mismatch: {diskMeta.DirectoryLastWriteUtc}");
+            Require(diskMeta.LatestFileLastWriteUtc == vhdWriteUtc,
+                $"diskMeta.LatestFileLastWriteUtc should expose exact >90d file timestamp {vhdWriteUtc}, got {diskMeta.LatestFileLastWriteUtc}");
+            Require(diskMeta.ModifiedAgeBuckets.Any(b => b.BucketLabel.Contains("90 天以上")),
+                "200-day-old file should still classify into >90d bucket");
+
+            // 4. 确认内置 AI 摘要与 JSON 序列化包含新字段
+            string json = BuiltInAiAgentService.SerializeAndClampToolResult(diskMeta, out string summary);
+            Require(json.Contains("\"directoryLastWriteUtc\"", StringComparison.Ordinal)
+                && json.Contains("\"latestFileLastWriteUtc\"", StringComparison.Ordinal),
+                "Serialized metadata JSON must contain directoryLastWriteUtc and latestFileLastWriteUtc");
+            Require(summary.Contains("最新文件", StringComparison.Ordinal),
+                $"Summary should highlight latest file date, got: {summary}");
+
+            return Task.CompletedTask;
+        });
+
         await test("BuiltInAiAgentService-enforces-whitelist-step-limit-and-cancellation", async () =>
         {
             var (snapshot, env, ids) = BuildAiTestSnapshot();
@@ -2435,6 +2551,8 @@ internal static class Phase2AiCases
             AiProposalReviewRowItem blockedRow = reviewModalVm.VisibleRows.Single(r => r.IsBlockedByPolicy);
             Require(!cautionRow.CanSelect && !blockedRow.CanSelect,
                 "Tier-3 Caution rule and HardBlocked items must NEVER be batch-selectable in review modal");
+            Require(blockedRow.CanOpenInExplorer && blockedRow.CanLocateInTree,
+                "HardBlocked item should still retain read-only Explorer & tree locate actions for manual handling");
 
             AiProposalReviewRowItem residualRow = reviewModalVm.VisibleRows.Single(r => r.Card.CandidateId == residualCandId);
             AiProposalReviewRowItem tier1RuleRow = reviewModalVm.VisibleRows.Single(r => r.Card.RuleId == "sys-temp-24h");
@@ -2447,6 +2565,31 @@ internal static class Phase2AiCases
                 $"Tier-3 caution rule must use amber palette and keep risk warning, got fg={cautionRow.CategoryBadgeFg}");
             Require(residualRow.CanSelect && tier1RuleRow.CanSelect && tier2RuleRow.CanSelect,
                 "Awaiting residual and Tier-1/2 rule advices should be selectable in review modal");
+
+            // 验证排序与批量全选防误勾：
+            // 1) 1档/2档安全清理规则必须排在「AI 疑似残留」之前；
+            // 2) 「全部」页签点击「全选」只勾选安全规则与迁移项，绝不自动勾选「AI 疑似残留」；
+            // 3) 切到「AI 疑似残留」页签时禁止一键全选（须逐条人工核实勾选）。
+            int tier1Idx = reviewModalVm.VisibleRows.ToList().IndexOf(tier1RuleRow);
+            int tier2Idx = reviewModalVm.VisibleRows.ToList().IndexOf(tier2RuleRow);
+            int residualIdx = reviewModalVm.VisibleRows.ToList().IndexOf(residualRow);
+            Require(tier1Idx >= 0 && tier2Idx > tier1Idx && residualIdx > tier2Idx,
+                $"Safe Tier-1/2 rules must appear before AI residual (indices: t1={tier1Idx}, t2={tier2Idx}, res={residualIdx})");
+            Require(reviewModalVm.ToggleSelectVisibleText == "全选安全可添加项",
+                $"All tab with residuals should label bulk-select clearly, got: {reviewModalVm.ToggleSelectVisibleText}");
+
+            reviewModalVm.ToggleSelectAllVisibleCommand.Execute(null);
+            Require(tier1RuleRow.IsSelected && tier2RuleRow.IsSelected && !residualRow.IsSelected && !cautionRow.IsSelected && !blockedRow.IsSelected,
+                "Select-All on All tab must NEVER auto-check AI suspected residual, Tier-3 caution, or hard-blocked rows");
+            reviewModalVm.ToggleSelectAllVisibleCommand.Execute(null);
+            Require(reviewModalVm.SelectedCount == 0, "Toggling Select-All off should clear batch selection");
+
+            reviewModalVm.SelectTabCommand.Execute("CleanupResidual");
+            Require(!reviewModalVm.HasSelectableInVisible && reviewModalVm.ToggleSelectVisibleText == "残留须逐条勾选",
+                $"CleanupResidual tab must disable bulk select-all, got enabled={reviewModalVm.HasSelectableInVisible}, text={reviewModalVm.ToggleSelectVisibleText}");
+            reviewModalVm.ToggleSelectAllVisibleCommand.Execute(null);
+            Require(!residualRow.IsSelected, "Select-All on CleanupResidual tab must not select residual row");
+            reviewModalVm.SelectTabCommand.Execute("All");
 
             residualRow.IsSelected = true;
             tier1RuleRow.IsSelected = true;

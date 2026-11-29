@@ -832,7 +832,7 @@
                                     <DataTemplate>
                                         <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,5">
                                             <DockPanel>
-                                                <TextBlock DockPanel.Dock="Right" Text="{Binding TimestampUtc, StringFormat='{}{0:HH:mm:ss}'}"
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding TimestampUtc.LocalDateTime, StringFormat='{}{0:HH:mm:ss}'}"
                                                            FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding Method}" FontSize="11" FontWeight="SemiBold" Foreground="#0F172A"/>
