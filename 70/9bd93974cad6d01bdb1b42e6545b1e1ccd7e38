@@ -1,0 +1,14 @@
+README.md
+  h_867dc18f6ff205 7,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "709bd93974cad6d01bdb1b42e6545b1e1ccd7e38",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
