@@ -1,159 +1,197 @@
+using System.Buffers;
+using System.Text;
 using MigrationCore.Models;
+using MigrationCore.Services.Scanning;
 
 namespace MigrationCore.Services;
 
-/// <summary>
-/// 文件统计服务
-/// </summary>
 public class FileStatsService
 {
-    /// <summary>
-    /// 扫描目录并获取统计信息
-    /// </summary>
-    public static async Task<FileStats> ScanDirectoryAsync(string directoryPath, long largeFileThresholdBytes, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    private static readonly string[] Sizes = ["B", "KB", "MB", "GB", "TB", "PB"];
+
+    public static Task<FileStats> ScanDirectoryAsync(string directoryPath, long largeFileThresholdBytes,
+        IProgress<string>? progress = null, CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         var stats = new FileStats();
-
-        if (!Directory.Exists(directoryPath))
-            return stats;
-
-        await Task.Run(() =>
+        WalkFilesBatched(directoryPath, cancellationToken, (length) =>
         {
-            try
-            {
-                var files = Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories);
-                
-                foreach (var file in files)
-                {
-                    if (cancellationToken.IsCancellationRequested)
-                        break;
-
-                    try
-                    {
-                        var fileInfo = new FileInfo(file);
-                        stats.TotalBytes += fileInfo.Length;
-                        stats.TotalFiles++;
-
-                        if (fileInfo.Length >= largeFileThresholdBytes)
-                        {
-                            stats.LargeFiles++;
-                        }
-
-                        // 每100个文件报告一次进度
-                        if (stats.TotalFiles % 100 == 0)
-                        {
-                            progress?.Report($"已扫描 {stats.TotalFiles} 个文件...");
-                        }
-                    }
-                    catch
-                    {
-                        // 忽略无法访问的文件
-                    }
-                }
-            }
-            catch
-            {
-                // 忽略枚举错误
-            }
-        }, cancellationToken);
-
+            stats.TotalBytes = checked(stats.TotalBytes + length);
+            stats.TotalFiles++;
+            if (length >= largeFileThresholdBytes) stats.LargeFiles++;
+            if (stats.TotalFiles % 1000 == 0) progress?.Report($"已扫描 {stats.TotalFiles:N0} 个文件...");
+        });
         return stats;
-    }
+    }, cancellationToken);
 
-    /// <summary>
-    /// 获取目录大小（字节）
-    /// </summary>
+    // 聚合数值仅用于进度估计，不表示完整性或已经落盘。
     public static long GetDirectorySize(string directoryPath)
     {
-        if (!Directory.Exists(directoryPath))
-            return 0;
-
-        long totalSize = 0;
-
-        try
-        {
-            var files = Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories);
-            foreach (var file in files)
-            {
-                try
-                {
-                    totalSize += new FileInfo(file).Length;
-                }
-                catch
-                {
-                    // 忽略无法访问的文件
-                }
-            }
-        }
-        catch
-        {
-            // 忽略枚举错误
-        }
-
-        return totalSize;
+        long size = 0;
+        WalkFilesBatched(directoryPath, CancellationToken.None, length => size = checked(size + length));
+        return size;
     }
 
-    /// <summary>
-    /// 获取目录实际占用的磁盘空间（字节）- 使用磁盘上的实际大小
-    /// 这个方法会返回文件实际写入磁盘的字节数，而不是文件分配的大小
-    /// </summary>
-    public static long GetDirectorySizeOnDisk(string directoryPath)
+    /// <summary>返回逻辑长度估计，不是物理分配容量；沿用既有进度查询接口。</summary>
+    public static long GetDirectorySizeOnDisk(string directoryPath) => GetDirectorySize(directoryPath);
+
+    private static void WalkFilesBatched(string path, CancellationToken ct, Action<long> onFile)
     {
-        if (!Directory.Exists(directoryPath))
-            return 0;
+        path = PathIdentityService.Normalize(path);
+        MigrationRuntime.AssertDataPath(path);
+        var identity = new PathIdentityService();
+        DirectoryIdentity root = identity.ReadDirectory(path, false);
+        if (root.IsReparsePoint) throw new IOException($"不能统计未知重解析目录：{path}");
 
-        long totalSize = 0;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batchBuffer = new List<ParsedDirEntrySlice>(256);
+        var pending = new Stack<(string Path, bool IsRoot)>();
+        pending.Push((path, true));
 
         try
         {
-            var files = Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories);
-            foreach (var file in files)
+            while (pending.Count > 0)
             {
-                try
+                ct.ThrowIfCancellationRequested();
+                (string directory, bool isRoot) = pending.Pop();
+                if (!isRoot)
                 {
-                    var fileInfo = new FileInfo(file);
-                    // 使用Length而不是GetCompressedFileSize，因为后者需要P/Invoke
-                    // 我们通过监控增量变化来平滑进度
-                    totalSize += fileInfo.Length;
+                    var (dirId, _, _, _, _) = identity.ReadDirectMetadataWithLinkCount(
+                        directory, root.VolumeGuid, root.VolumeSerial, followLink: false);
+                    if (!dirId.IsDirectory || dirId.IsReparsePoint)
+                        throw new IOException($"发现未知重解析目录：{directory}");
                 }
-                catch
+
+                string? reparsePath = null;
+                DirectoryEnumStatus status = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
+                    directory,
+                    isRootDirectory: isRoot,
+                    ref buffer,
+                    batchBuffer,
+                    (buf, entries) =>
+                    {
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            ParsedDirEntrySlice entry = entries[i];
+                            if (entry.IsReparsePoint)
+                            {
+                                string name = Encoding.Unicode.GetString(buf, entry.NameOffset, entry.NameByteLength);
+                                reparsePath = Path.Combine(directory, name);
+                                return;
+                            }
+
+                            if (entry.IsDirectory)
+                            {
+                                string name = Encoding.Unicode.GetString(buf, entry.NameOffset, entry.NameByteLength);
+                                pending.Push((Path.Combine(directory, name), false));
+                            }
+                            else
+                            {
+                                onFile(entry.LogicalBytes);
+                            }
+                        }
+                    },
+                    ct);
+
+                if (reparsePath is not null)
+                    throw new IOException($"发现未知重解析点：{reparsePath}");
+                if (status == DirectoryEnumStatus.Cancelled)
+                    ct.ThrowIfCancellationRequested();
+                if (status != DirectoryEnumStatus.Ok)
+                    throw new IOException($"无法完整统计目录（{status}）：{directory}");
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        identity.RequireSame(path, root);
+    }
+
+    public sealed record DirectoryInspectionSummary(
+        long Files,
+        long Directories,
+        long LogicalBytes,
+        long SkippedReparsePoints,
+        string[] Errors);
+
+    /// <summary>
+    /// 使用 Win32 批量目录枚举（FileIdBothDirectoryInfo / FileFullDirectoryInfo + OPEN_REPARSE_POINT）快速统计目录只读摘要，
+    /// 供「迁移后的实际使用验证」弹窗异步展示，不跟随重解析点且不重复打开祖先链。
+    /// </summary>
+    public static DirectoryInspectionSummary InspectDirectorySummary(string path, CancellationToken ct = default)
+    {
+        path = PathIdentityService.Normalize(path);
+        MigrationRuntime.AssertDataPath(path);
+        var identity = new PathIdentityService();
+        if (identity.ReadDirectory(path, false).IsReparsePoint)
+            throw new IOException($"目录已变为重解析点，未跟随统计：{path}");
+
+        long files = 0, directories = 0, bytes = 0, skipped = 0;
+        var errors = new List<string>();
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batchBuffer = new List<ParsedDirEntrySlice>(256);
+        var pending = new Stack<(string Path, bool IsRoot)>();
+        pending.Push((path, true));
+        try
+        {
+            while (pending.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                (string current, bool isRoot) = pending.Pop();
+                DirectoryEnumStatus status = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
+                    current,
+                    isRootDirectory: isRoot,
+                    ref buffer,
+                    batchBuffer,
+                    (buf, entries) =>
+                    {
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            ParsedDirEntrySlice entry = entries[i];
+                            if (entry.IsReparsePoint)
+                            {
+                                skipped++;
+                                continue;
+                            }
+                            if (entry.IsDirectory)
+                            {
+                                directories++;
+                                string name = Encoding.Unicode.GetString(buf, entry.NameOffset, entry.NameByteLength);
+                                pending.Push((Path.Combine(current, name), false));
+                            }
+                            else
+                            {
+                                bytes = checked(bytes + entry.LogicalBytes);
+                                files++;
+                            }
+                        }
+                    },
+                    ct);
+
+                if (status == DirectoryEnumStatus.Cancelled) ct.ThrowIfCancellationRequested();
+                if (status != DirectoryEnumStatus.Ok)
                 {
-                    // 忽略无法访问的文件
+                    errors.Add($"{current}：读取状态 {status}");
                 }
             }
         }
-        catch
+        finally
         {
-            // 忽略枚举错误
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        return totalSize;
+        return new DirectoryInspectionSummary(files, directories, bytes, skipped, errors.ToArray());
     }
 
-    /// <summary>
-    /// 格式化字节数为可读字符串
-    /// </summary>
     public static string FormatBytes(long bytes)
     {
-        string[] sizes = { "B", "KB", "MB", "GB", "TB", "PB" };
-        double len = bytes;
+        double length = bytes;
         int order = 0;
-
-        while (len >= 1024 && order < sizes.Length - 1)
-        {
-            order++;
-            len = len / 1024;
-        }
-
-        return $"{len:N2} {sizes[order]}";
+        while (length >= 1024 && order < Sizes.Length - 1) { order++; length /= 1024; }
+        return $"{length:N2} {Sizes[order]}";
     }
 
-    /// <summary>
-    /// 格式化速度为可读字符串
-    /// </summary>
-    public static string FormatSpeed(double bytesPerSecond)
-    {
-        return FormatBytes((long)bytesPerSecond) + "/s";
-    }
+    public static string FormatSpeed(double bytesPerSecond) => FormatBytes((long)bytesPerSecond) + "/s";
 }
-

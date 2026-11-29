@@ -12,6 +12,23 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        try
+        {
+            MigrationCore.Services.MigrationRuntime.ConfigureFromArguments(e.Args);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Shutdown(2);
+            return;
+        }
+
+        // 生产启动阶段执行一次幂等状态目录检查：新用户用 %LocalAppData%\ShiftSpace，老用户安全迁移旧目录
+        if (!MigrationCore.Services.MigrationRuntime.IsTestLab)
+        {
+            MigrationCore.Services.AppStateDirectoryService.EnsureProductionInitialized();
+        }
+
         base.OnStartup(e);
 
 #if DEBUG
@@ -30,6 +47,11 @@ public partial class App : Application
         Console.WriteLine("Global exception handlers registered");
         Console.WriteLine();
 #endif
+
+        var window = new MainWindow();
+        if (MigrationCore.Services.MigrationRuntime.IsTestLab) window.Title += " — Test Lab";
+        MainWindow = window;
+        window.Show();
     }
 
 #if DEBUG

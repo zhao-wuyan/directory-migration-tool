@@ -1,8 +1,8 @@
-#!/usr/bin/env pwsh
+﻿#!/usr/bin/env pwsh
 # Publish script for MoveWithSymlink WPF Application
 # 支持多种发布模式：
 #   1. 自包含版本 (SelfContained): 包含完整运行时，体积大，无需安装 .NET
-#   2. 框架依赖版本 (Framework-Dependent): 轻量级，需要系统安装 .NET 8.0 Desktop Runtime
+#   2. 框架依赖版本 (Framework-Dependent): 轻量级，需要系统安装 .NET 10.0 Desktop Runtime
 #   3. 调试版本 (Debug): 显示控制台窗口，便于排查问题
 
 param(
@@ -41,7 +41,7 @@ if ($Help) {
 }
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Publishing MoveWithSymlink WPF" -ForegroundColor Cyan
+Write-Host "  Publishing 清移空间助手 (ShiftSpace)" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -80,24 +80,25 @@ if ($shouldIncrementVersion) {
     }
 }
 
-# Always update .csproj file to sync with version.json
-Write-Host "Updating project file with version $newVersion..." -ForegroundColor Yellow
-$csprojFile = "MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj"
-$csprojContent = Get-Content $csprojFile -Encoding UTF8 -Raw
-
-$csprojContent = $csprojContent -replace '<Version>[\d.]+</Version>', "<Version>$newVersion</Version>"
-$csprojContent = $csprojContent -replace '<AssemblyVersion>[\d.]+</AssemblyVersion>', "<AssemblyVersion>$newVersion.0</AssemblyVersion>"
-$csprojContent = $csprojContent -replace '<FileVersion>[\d.]+</FileVersion>', "<FileVersion>$newVersion.0</FileVersion>"
-
-$csprojContent | Set-Content $csprojFile -Encoding UTF8 -NoNewline
-Write-Host "Project file updated with version $newVersion" -ForegroundColor Green
+# Always update .csproj files to sync with version.json
+Write-Host "Updating project files with version $newVersion..." -ForegroundColor Yellow
+foreach ($csprojFile in @("MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj", "MoveFolder.McpBridge\MoveFolder.McpBridge.csproj")) {
+    if (Test-Path $csprojFile) {
+        $csprojContent = Get-Content $csprojFile -Encoding UTF8 -Raw
+        $csprojContent = $csprojContent -replace '<Version>[\d.]+</Version>', "<Version>$newVersion</Version>"
+        $csprojContent = $csprojContent -replace '<AssemblyVersion>[\d.]+</AssemblyVersion>', "<AssemblyVersion>$newVersion.0</AssemblyVersion>"
+        $csprojContent = $csprojContent -replace '<FileVersion>[\d.]+</FileVersion>', "<FileVersion>$newVersion.0</FileVersion>"
+        $csprojContent | Set-Content $csprojFile -Encoding UTF8 -NoNewline
+    }
+}
+Write-Host "Project files updated with version $newVersion" -ForegroundColor Green
 Write-Host ""
 
 # Check .NET SDK
 Write-Host "Checking .NET SDK version..." -ForegroundColor Yellow
 $dotnetVersion = dotnet --version
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to detect .NET SDK. Please install .NET 8.0 SDK or later."
+    Write-Error "Failed to detect .NET SDK. Please install .NET 10.0 SDK or later."
     exit 1
 }
 Write-Host "Found .NET SDK: $dotnetVersion" -ForegroundColor Green
@@ -118,6 +119,65 @@ switch ($modeLower) {
 
 $results = @()
 
+# Build NativeAOT ShiftSpace.McpBridge once and stage compressed embedded payload for WPF single-file exe
+if ($publishSelfContained -or $publishFrameworkDependent) {
+    Write-Host "========================================" -ForegroundColor Magenta
+    Write-Host "  Building NativeAOT ShiftSpace.McpBridge" -ForegroundColor Magenta
+    Write-Host "  原生零依赖 MCP 桥接进程（将压缩内嵌至主程序）" -ForegroundColor Magenta
+    Write-Host "========================================" -ForegroundColor Magenta
+    Write-Host ""
+
+    $aotOutDir = "MoveFolder.McpBridge\bin\publish\win-x64-aot"
+    Remove-Item -Path $aotOutDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
+        -c Release -r win-x64 `
+        -o $aotOutDir --nologo
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to publish NativeAOT ShiftSpace.McpBridge"
+        exit 1
+    }
+
+    $aotExePath = Join-Path $aotOutDir "ShiftSpace.McpBridge.exe"
+    if (-not (Test-Path $aotExePath)) {
+        Write-Error "NativeAOT ShiftSpace.McpBridge.exe not found at $aotExePath"
+        exit 1
+    }
+
+    $stageDir = "MoveWithSymlinkWPF\obj\EmbeddedMcpBridge"
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+    $gzPath = Join-Path $stageDir "ShiftSpace.McpBridge.exe.gz"
+    $shaPath = Join-Path $stageDir "ShiftSpace.McpBridge.exe.sha256"
+
+    $inStream = [System.IO.File]::OpenRead((Resolve-Path $aotExePath).Path)
+    $outStream = [System.IO.File]::Create((Join-Path (Resolve-Path $stageDir).Path "ShiftSpace.McpBridge.exe.gz"))
+    $gzStream = New-Object System.IO.Compression.GZipStream($outStream, [System.IO.Compression.CompressionLevel]::Optimal)
+    try {
+        $inStream.CopyTo($gzStream)
+    } finally {
+        $gzStream.Dispose()
+        $outStream.Dispose()
+        $inStream.Dispose()
+    }
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $hashStream = [System.IO.File]::OpenRead((Resolve-Path $aotExePath).Path)
+    try {
+        $hashBytes = $sha256.ComputeHash($hashStream)
+        $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $hashStream.Dispose()
+        $sha256.Dispose()
+    }
+    [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $stageDir).Path "ShiftSpace.McpBridge.exe.sha256"), $hashHex, [System.Text.Encoding]::ASCII)
+
+    $rawSizeMB = [math]::Round((Get-Item $aotExePath).Length / 1MB, 2)
+    $gzSizeMB = [math]::Round((Get-Item $gzPath).Length / 1MB, 2)
+    Write-Host "NativeAOT ShiftSpace.McpBridge ready: $rawSizeMB MB raw -> $gzSizeMB MB GZip embedded (SHA256: $($hashHex.Substring(0, 12))...)" -ForegroundColor Green
+    Write-Host ""
+}
+
 # Publish Self-Contained version
 if ($publishSelfContained) {
     Write-Host "========================================" -ForegroundColor Magenta
@@ -132,7 +192,7 @@ if ($publishSelfContained) {
     Write-Host ""
     
     # Publish the WPF application
-    Write-Host "Publishing as single-file executable with embedded runtime..." -ForegroundColor Yellow
+    Write-Host "Publishing as single-file executable with embedded runtime and MCP Bridge..." -ForegroundColor Yellow
     dotnet publish MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj `
         -p:PublishProfile=win-x64 `
         -c Release
@@ -145,8 +205,8 @@ if ($publishSelfContained) {
         
         # Get file info and rename with version
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion.exe"
         
         # Rename exe with version
         if (Test-Path $originalExe) {
@@ -159,10 +219,10 @@ if ($publishSelfContained) {
         
         $results += [PSCustomObject]@{
             Type = "Self-Contained"
-            Name = "目录迁移工具-v$newVersion.exe"
+            Name = "清移空间助手-v$newVersion.exe"
             Size = "$exeSize MB"
             Path = $publishDir
-            Runtime = "包含完整 .NET 8.0 运行时"
+            Runtime = "包含完整 .NET 10.0 运行时 + 内嵌 NativeAOT MCP Bridge（运行按需自动释放）"
         }
     }
 }
@@ -182,7 +242,7 @@ if ($publishFrameworkDependent) {
     
     # Publish the WPF application
     Write-Host "Publishing Framework-Dependent version..." -ForegroundColor Yellow
-    Write-Host "Note: This version requires .NET 8.0 Desktop Runtime on target system" -ForegroundColor Yellow
+    Write-Host "Note: This version requires .NET 10.0 Desktop Runtime on target system" -ForegroundColor Yellow
     dotnet publish MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj `
         -p:PublishProfile=win-x64-framework-dependent `
         -c Release
@@ -195,8 +255,8 @@ if ($publishFrameworkDependent) {
         
         # Get file info and rename with version
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion-lite.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion-lite.exe"
         
         # Rename exe with version
         if (Test-Path $originalExe) {
@@ -209,10 +269,10 @@ if ($publishFrameworkDependent) {
         
         $results += [PSCustomObject]@{
             Type = "Framework-Dependent"
-            Name = "目录迁移工具-v$newVersion-lite.exe"
+            Name = "清移空间助手-v$newVersion-lite.exe"
             Size = "$exeSize MB"
             Path = $publishDir
-            Runtime = "需要系统安装 .NET 8.0 Desktop Runtime"
+            Runtime = "需要系统安装 .NET 10.0 Desktop Runtime | 内嵌 NativeAOT MCP Bridge（运行按需自动释放）"
         }
     }
 }
@@ -243,8 +303,8 @@ if ($publishDebug) {
         Write-Host ""
         
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64-debug"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion-debug.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion-debug.exe"
         
         if (Test-Path $originalExe) {
             # 先删除目标文件（如果存在）
@@ -255,9 +315,9 @@ if ($publishDebug) {
             Write-Host "Renamed debug executable with version suffix" -ForegroundColor Green
         }
 
-        $originalPdb = "$publishDir\目录迁移工具.pdb"
+        $originalPdb = "$publishDir\清移空间助手.pdb"
         if (Test-Path $originalPdb) {
-            $versionedPdb = "$publishDir\目录迁移工具-v$newVersion-debug.pdb"
+            $versionedPdb = "$publishDir\清移空间助手-v$newVersion-debug.pdb"
             # 先删除目标文件（如果存在）
             if (Test-Path $versionedPdb) {
                 Remove-Item -Path $versionedPdb -Force
@@ -270,10 +330,10 @@ if ($publishDebug) {
         
         $results += [PSCustomObject]@{
             Type = "Debug (Console)"
-            Name = "目录迁移工具-v$newVersion-debug.exe"
+            Name = "清移空间助手-v$newVersion-debug.exe"
             Size = "$exeSize MB"
             Path = $publishDir
-            Runtime = "需要系统安装 .NET 8.0 Desktop Runtime | 控制台输出可见"
+            Runtime = "需要系统安装 .NET 10.0 Desktop Runtime | 控制台输出可见"
         }
     }
 }
@@ -312,18 +372,18 @@ Write-Host ""
 
 if ($publishFrameworkDependent) {
     Write-Host "框架依赖版本系统要求:" -ForegroundColor Yellow
-    Write-Host "  目标系统需要安装 .NET 8.0 Desktop Runtime" -ForegroundColor White
-    Write-Host "  下载: https://dotnet.microsoft.com/download/dotnet/8.0" -ForegroundColor White
-    Write-Host "  选择: .NET Desktop Runtime 8.0.x (x64)" -ForegroundColor White
+    Write-Host "  目标系统需要安装 .NET 10.0 Desktop Runtime" -ForegroundColor White
+    Write-Host "  下载: https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0" -ForegroundColor White
+    Write-Host "  选择: .NET Desktop Runtime 10.0.x (x64)" -ForegroundColor White
     Write-Host ""
     
-    # Check if .NET 8.0 runtime is installed on current system
+    # Check if .NET 10.0 runtime is installed on current system
     Write-Host "Checking local .NET runtime..." -ForegroundColor Yellow
-    $runtimes = dotnet --list-runtimes 2>$null | Select-String "Microsoft.WindowsDesktop.App 8\."
+    $runtimes = dotnet --list-runtimes 2>$null | Select-String "Microsoft.WindowsDesktop.App 10\."
     if ($runtimes) {
-        Write-Host "  ✓ .NET 8.0 Desktop Runtime is installed on this system" -ForegroundColor Green
+        Write-Host "  ✓ .NET 10.0 Desktop Runtime is installed on this system" -ForegroundColor Green
     } else {
-        Write-Host "  ✗ .NET 8.0 Desktop Runtime NOT found on this system" -ForegroundColor Red
+        Write-Host "  ✗ .NET 10.0 Desktop Runtime NOT found on this system" -ForegroundColor Red
     }
     Write-Host ""
 }
