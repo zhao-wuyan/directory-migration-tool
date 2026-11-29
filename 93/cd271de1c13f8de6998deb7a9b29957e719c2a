@@ -1,0 +1,32 @@
+MigrationCore/Services/Ai/AiProviderConfigStore.cs
+  h_867dc18f6ff205 42-43
+MigrationCore/Services/AppStateDirectoryService.cs
+  h_867dc18f6ff205 1-417
+MigrationCore/Services/Mcp/McpSessionTokenStore.cs
+  h_867dc18f6ff205 26-30,34-35,43
+MigrationCore/Services/Mcp/McpSettingsStore.cs
+  h_867dc18f6ff205 31
+MigrationCore/Services/MigrationRuntime.cs
+  h_867dc18f6ff205 16-17
+MigrationCore/Services/Safety/MigrationSafetyPolicy.cs
+  h_867dc18f6ff205 45-47
+MigrationCore/Services/Scanning/ScanSnapshotDevCache.cs
+  h_867dc18f6ff205 35
+MoveWithSymlinkWPF/App.xaml.cs
+  h_867dc18f6ff205 26-31
+test/Phase1UnitTests/AppStateDirectoryCases.cs
+  h_867dc18f6ff205 1-199
+test/Phase1UnitTests/Program.cs
+  h_867dc18f6ff205 44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93cd271de1c13f8de6998deb7a9b29957e719c2a",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
