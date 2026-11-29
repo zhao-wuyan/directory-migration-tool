@@ -7,9 +7,9 @@
     <Nullable>enable</Nullable>
     <Platforms>x64;x86;AnyCPU</Platforms>
     <RuntimeIdentifiers>win-x64;win-x86</RuntimeIdentifiers>
-    <AssemblyName>MoveFolder.McpBridge</AssemblyName>
+    <AssemblyName>ShiftSpace.McpBridge</AssemblyName>
     <RootNamespace>MoveFolder.McpBridge</RootNamespace>
-    <Product>目录迁移工具 MCP Bridge</Product>
+    <Product>清移空间助手 MCP Bridge</Product>
     <Description>普通权限本地 stdio MCP 桥接进程（受限 Named Pipe 通信，物理零执行权）</Description>
   </PropertyGroup>
 

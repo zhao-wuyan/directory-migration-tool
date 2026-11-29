@@ -406,15 +406,15 @@ internal static class Phase3CleanupCases
                         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/AppIcon.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/AppIcon.xaml", UriKind.Absolute)
                         });
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/FluentTheme.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/FluentTheme.xaml", UriKind.Absolute)
                         });
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
                         });
                     }
 
@@ -829,15 +829,15 @@ internal static class Phase3CleanupCases
                         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/AppIcon.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/AppIcon.xaml", UriKind.Absolute)
                         });
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/FluentTheme.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/FluentTheme.xaml", UriKind.Absolute)
                         });
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
-                            Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
+                            Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
                         });
                     }
 
@@ -1047,15 +1047,15 @@ internal static class Phase3CleanupCases
                             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/AppIcon.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/AppIcon.xaml", UriKind.Absolute)
                             });
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/FluentTheme.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/FluentTheme.xaml", UriKind.Absolute)
                             });
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
                             });
                         }
 
@@ -1241,15 +1241,15 @@ internal static class Phase3CleanupCases
                             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/AppIcon.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/AppIcon.xaml", UriKind.Absolute)
                             });
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/FluentTheme.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/FluentTheme.xaml", UriKind.Absolute)
                             });
                             app.Resources.MergedDictionaries.Add(new ResourceDictionary
                             {
-                                Source = new Uri("pack://application:,,,/目录迁移工具;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
+                                Source = new Uri("pack://application:,,,/清移空间助手;component/Resources/UserGuideTexts.xaml", UriKind.Absolute)
                             });
                         }
 

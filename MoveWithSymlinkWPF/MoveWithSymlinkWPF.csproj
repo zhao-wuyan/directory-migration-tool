@@ -8,13 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Resources\app-icon.ico</ApplicationIcon>
-    <AssemblyName>目录迁移工具</AssemblyName>
+    <AssemblyName>清移空间助手</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     
     <!-- 产品信息 -->
-    <Product>目录迁移工具</Product>
-    <Title>目录迁移工具</Title>
-    <Description>智能目录迁移工具，自动创建符号链接</Description>
+    <Product>清移空间助手</Product>
+    <Title>清移空间助手</Title>
+    <Description>智清移·知轻易 — Windows 空间扫描、安全清理与无感迁移工具</Description>
     <Company>诏无言</Company>
     <Authors>诏无言</Authors>
     <Copyright>Copyright © 2025 诏无言</Copyright>

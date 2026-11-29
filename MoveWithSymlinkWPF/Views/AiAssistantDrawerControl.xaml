@@ -406,26 +406,34 @@
                                                             <ItemsControl ItemsSource="{Binding VisibleDrives}">
                                                                 <ItemsControl.ItemTemplate>
                                                                     <DataTemplate DataType="{x:Type vm:AiScanDriveOptionItem}">
-                                                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="7,5" Margin="0,0,0,4">
+                                                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="7,5" Margin="0,0,0,4"
+                                                                                ToolTip="{Binding RowToolTip}">
                                                                             <DockPanel>
                                                                                 <TextBlock DockPanel.Dock="Right" Text="{Binding CapacityText}" FontSize="10" Foreground="#64748B"
                                                                                            VerticalAlignment="Center" Margin="6,0,0,0"/>
-                                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                                    <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                                                              IsEnabled="{Binding DataContext.ShowIdleActions, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                                                              VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                                                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                                                          IsEnabled="{Binding DataContext.ShowIdleActions, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                                          VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                                                     <TextBlock Text="{Binding DisplayTitle}" FontSize="11" FontWeight="SemiBold" Foreground="#0F172A"
-                                                                                               VerticalAlignment="Center" Margin="0,0,5,0" TextTrimming="CharacterEllipsis"/>
+                                                                                               VerticalAlignment="Center" Margin="0,1,5,1" TextTrimming="CharacterEllipsis"/>
                                                                                     <Border Background="{Binding PrimaryBadgeBg}" BorderBrush="{Binding PrimaryBadgeBorder}" BorderThickness="1"
-                                                                                            CornerRadius="8" Padding="5,1" VerticalAlignment="Center" Margin="0,0,4,0">
+                                                                                            CornerRadius="8" Padding="5,1" VerticalAlignment="Center" Margin="0,1,4,1"
+                                                                                            Visibility="{Binding HasPrimaryBadge, Converter={StaticResource BoolToVisibilityConverter}}">
                                                                                         <TextBlock Text="{Binding PrimaryBadgeText}" FontSize="9.5" FontWeight="SemiBold" Foreground="{Binding PrimaryBadgeFg}"/>
                                                                                     </Border>
                                                                                     <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1"
-                                                                                            CornerRadius="8" Padding="5,1" VerticalAlignment="Center"
+                                                                                            CornerRadius="8" Padding="5,1" VerticalAlignment="Center" Margin="0,1,4,1"
                                                                                             Visibility="{Binding HasSecondaryUrgency, Converter={StaticResource BoolToVisibilityConverter}}">
                                                                                         <TextBlock Text="{Binding SecondaryUrgencyText}" FontSize="9.5" FontWeight="SemiBold" Foreground="#C42B1C"/>
                                                                                     </Border>
-                                                                                </StackPanel>
+                                                                                    <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1"
+                                                                                            CornerRadius="8" Padding="5,1" VerticalAlignment="Center" Margin="0,1,0,1"
+                                                                                            ToolTip="{Binding SlowScanToolTip}"
+                                                                                            Visibility="{Binding HasSlowScanBadge, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                                                        <TextBlock Text="{Binding SlowScanBadgeText}" FontSize="9.5" FontWeight="SemiBold" Foreground="#B45309"/>
+                                                                                    </Border>
+                                                                                </WrapPanel>
                                                                             </DockPanel>
                                                                         </Border>
                                                                     </DataTemplate>
@@ -440,6 +448,18 @@
                                                                 Visibility="{Binding HasOverflowDrives, Converter={StaticResource BoolToVisibilityConverter}}">
                                                             <TextBlock Text="{Binding OverflowToggleText}"/>
                                                         </Button>
+
+                                                        <!-- 勾选了非 MFT 慢盘时动态浮出的白话预期提示（未勾选时不占位） -->
+                                                        <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="6"
+                                                                Padding="8,5" Margin="0,2,0,6"
+                                                                Visibility="{Binding ShowSlowDriveNotice, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <DockPanel>
+                                                                <Path DockPanel.Dock="Left" Data="{StaticResource IconInfo}" Width="11" Height="11" Stretch="Uniform"
+                                                                      Stroke="#B45309" StrokeThickness="1.9" Margin="0,2,6,0" VerticalAlignment="Top"/>
+                                                                <TextBlock Text="{Binding SlowDriveNoticeText}" FontSize="10" Foreground="#92400E"
+                                                                           TextWrapping="Wrap" LineHeight="15"/>
+                                                            </DockPanel>
+                                                        </Border>
 
                                                         <!-- 垃圾清理规则扫描勾选项（与下方自动续聊复选框字体/字号/颜色完全统一） -->
                                                         <StackPanel Visibility="{Binding ShowCleanupOption, Converter={StaticResource BoolToVisibilityConverter}}"

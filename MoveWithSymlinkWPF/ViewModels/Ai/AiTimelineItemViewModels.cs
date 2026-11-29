@@ -853,33 +853,47 @@ public partial class AiScanDriveOptionItem : ObservableObject
     public string DriveRoot { get; init; } = string.Empty;
     public string DriveLetter { get; init; } = string.Empty;
     public string VolumeLabel { get; init; } = string.Empty;
+    public string FileSystem { get; init; } = string.Empty;
     public long TotalBytes { get; init; }
     public long FreeBytes { get; init; }
     public double UsedPercent { get; init; }
     public bool IsSystemDrive { get; init; }
     public bool SupportsRawMft { get; init; }
+    public bool SupportsSymlinkMigrationTarget { get; init; }
     public bool IsAiRecommended { get; init; }
+
+    public bool IsNtfs => FileSystem.Equals("NTFS", StringComparison.OrdinalIgnoreCase);
+    public bool IsNonNtfs => !string.IsNullOrWhiteSpace(FileSystem) && !IsNtfs;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeText))]
+    [NotifyPropertyChangedFor(nameof(HasPrimaryBadge))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeBg))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeBorder))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeFg))]
     [NotifyPropertyChangedFor(nameof(SecondaryUrgencyText))]
     [NotifyPropertyChangedFor(nameof(HasSecondaryUrgency))]
+    [NotifyPropertyChangedFor(nameof(HasSlowScanBadge))]
+    [NotifyPropertyChangedFor(nameof(SlowScanBadgeText))]
+    [NotifyPropertyChangedFor(nameof(SlowScanToolTip))]
     private bool _hasFreshSnapshot;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeText))]
+    [NotifyPropertyChangedFor(nameof(HasPrimaryBadge))]
     private string _freshSnapshotAgeText = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeText))]
+    [NotifyPropertyChangedFor(nameof(HasPrimaryBadge))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeBg))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeBorder))]
     [NotifyPropertyChangedFor(nameof(PrimaryBadgeFg))]
     [NotifyPropertyChangedFor(nameof(SecondaryUrgencyText))]
     [NotifyPropertyChangedFor(nameof(HasSecondaryUrgency))]
+    [NotifyPropertyChangedFor(nameof(HasSlowScanBadge))]
+    [NotifyPropertyChangedFor(nameof(SlowScanBadgeText))]
+    [NotifyPropertyChangedFor(nameof(SlowScanToolTip))]
     private bool _isCurrentlyScanning;
 
     [ObservableProperty]
@@ -893,6 +907,9 @@ public partial class AiScanDriveOptionItem : ObservableObject
 
     public string CapacityText => $"剩 {FileStatsService.FormatBytes(FreeBytes)} / {FileStatsService.FormatBytes(TotalBytes)}";
 
+    /// <summary>
+    /// 决策与进度状态主徽章：正常 NTFS+MFT 盘无特殊状态时不贴技术兜底标签，保持列表清爽。
+    /// </summary>
     public string PrimaryBadgeText => IsCurrentlyScanning
         ? "扫描中…"
         : HasFreshSnapshot
@@ -901,9 +918,9 @@ public partial class AiScanDriveOptionItem : ObservableObject
                 ? "AI 推荐"
                 : UsedPercent >= 85
                     ? $"已用 {UsedPercent:F0}%"
-                    : SupportsRawMft
-                        ? "NTFS·MFT"
-                        : "目录扫描";
+                    : string.Empty;
+
+    public bool HasPrimaryBadge => !string.IsNullOrEmpty(PrimaryBadgeText);
 
     public string PrimaryBadgeBg => IsCurrentlyScanning ? "#EBF5FF"
         : HasFreshSnapshot ? "#ECFDF5"
@@ -928,6 +945,47 @@ public partial class AiScanDriveOptionItem : ObservableObject
         : string.Empty;
 
     public bool HasSecondaryUrgency => !string.IsNullOrEmpty(SecondaryUrgencyText);
+
+    /// <summary>
+    /// 独立的非 MFT 慢速提醒徽章（不被 AI 推荐或空间紧张徽章覆盖；正在扫描或已有新鲜快照时自动隐藏）。
+    /// </summary>
+    public bool HasSlowScanBadge => !IsCurrentlyScanning && !HasFreshSnapshot && !SupportsRawMft;
+
+    public string SlowScanBadgeText => !HasSlowScanBadge
+        ? string.Empty
+        : IsNonNtfs
+            ? $"{FileSystem}·较慢"
+            : "慢速扫描";
+
+    public string SlowScanToolTip
+    {
+        get
+        {
+            if (SupportsRawMft)
+            {
+                return $"{DriveLetter} 支持 NTFS 极速扫描（通常数秒完成）。";
+            }
+
+            if (FileSystem.Equals("ReFS", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{DriveLetter} 为 ReFS 分区，无法极速扫描（将逐目录遍历，耗时较长）；当前版本暂不支持 ReFS 目录迁移，仅用于分析空间占用。";
+            }
+
+            if (IsNonNtfs)
+            {
+                return $"{DriveLetter} 为 {FileSystem} 分区，无法极速扫描（将逐目录遍历，耗时较长），且不支持目录迁移，仅用于分析空间占用。";
+            }
+
+            if (IsNtfs)
+            {
+                return $"{DriveLetter} 当前未获管理员权限，无法启用极速扫描，将逐目录遍历（耗时较长）。";
+            }
+
+            return $"{DriveLetter} 不支持极速扫描，将逐目录遍历，耗时可能较长。";
+        }
+    }
+
+    public string RowToolTip => SlowScanToolTip;
 
     public AiScanDriveOptionItem(Action selectionChangedCallback)
     {
@@ -982,6 +1040,7 @@ public partial class AiScanActionCardItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowExternalRunningActions))]
     [NotifyPropertyChangedFor(nameof(ShowCompletedActions))]
     [NotifyPropertyChangedFor(nameof(ShowIdleStatusNotice))]
+    [NotifyPropertyChangedFor(nameof(ShowSlowDriveNotice))]
     [NotifyPropertyChangedFor(nameof(CardBorder))]
     [NotifyPropertyChangedFor(nameof(CardBg))]
     private bool _isScanning;
@@ -993,6 +1052,7 @@ public partial class AiScanActionCardItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowExternalRunningActions))]
     [NotifyPropertyChangedFor(nameof(ShowCompletedActions))]
     [NotifyPropertyChangedFor(nameof(ShowIdleStatusNotice))]
+    [NotifyPropertyChangedFor(nameof(ShowSlowDriveNotice))]
     [NotifyPropertyChangedFor(nameof(CardBorder))]
     [NotifyPropertyChangedFor(nameof(CardBg))]
     private bool _isExternalScanRunning;
@@ -1012,6 +1072,7 @@ public partial class AiScanActionCardItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowExternalRunningActions))]
     [NotifyPropertyChangedFor(nameof(ShowCompletedActions))]
     [NotifyPropertyChangedFor(nameof(ShowIdleStatusNotice))]
+    [NotifyPropertyChangedFor(nameof(ShowSlowDriveNotice))]
     [NotifyPropertyChangedFor(nameof(CardBorder))]
     [NotifyPropertyChangedFor(nameof(CardBg))]
     private bool _isCompleted;
@@ -1045,6 +1106,41 @@ public partial class AiScanActionCardItem : ObservableObject
     public bool ShowExternalRunningActions => IsExternalScanRunning && !IsScanning && !IsCompleted;
     public bool ShowCompletedActions => IsCompleted && !IsScanning;
     public bool ShowIdleStatusNotice => ShowIdleActions && !string.IsNullOrWhiteSpace(StatusMessage);
+    public bool HasCheckedSlowDrive => AllDrives.Any(d => d.IsChecked && !d.SupportsRawMft);
+    public bool ShowSlowDriveNotice => ShowIdleActions && HasCheckedSlowDrive;
+
+    public string SlowDriveNoticeText
+    {
+        get
+        {
+            AiScanDriveOptionItem[] slowSelected = AllDrives.Where(d => d.IsChecked && !d.SupportsRawMft).ToArray();
+            if (slowSelected.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            bool hasNonNtfs = slowSelected.Any(d => d.IsNonNtfs);
+            bool hasOtherSlow = slowSelected.Any(d => !d.IsNonNtfs);
+
+            string FormatDrive(AiScanDriveOptionItem d) => d.IsNonNtfs
+                ? $"{d.DriveLetter}（{d.FileSystem}）"
+                : d.DriveLetter;
+
+            string driveList = string.Join("、", slowSelected.Select(FormatDrive));
+
+            if (hasNonNtfs && !hasOtherSlow)
+            {
+                return $"{driveList} 不支持极速扫描，逐目录遍历可能耗时较长，且仅用于分析空间占用（不支持目录迁移）。";
+            }
+
+            if (hasNonNtfs && hasOtherSlow)
+            {
+                return $"{driveList} 不支持极速扫描，逐目录遍历可能耗时较长；其中非 NTFS 分区仅用于分析空间占用（不支持目录迁移）。";
+            }
+
+            return $"{driveList} 当前无法启用极速扫描，将逐目录遍历，耗时可能较长。";
+        }
+    }
 
     public bool CanStartScan => !IsScanning && !IsExternalScanRunning && !IsCompleted
         && (CheckedDriveCount > 0
@@ -1222,6 +1318,9 @@ public partial class AiScanActionCardItem : ObservableObject
         OnPropertyChanged(nameof(CheckedDriveCount));
         OnPropertyChanged(nameof(CanStartScan));
         OnPropertyChanged(nameof(StartScanButtonText));
+        OnPropertyChanged(nameof(HasCheckedSlowDrive));
+        OnPropertyChanged(nameof(ShowSlowDriveNotice));
+        OnPropertyChanged(nameof(SlowDriveNoticeText));
     }
 
     [RelayCommand]

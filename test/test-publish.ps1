@@ -46,8 +46,8 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Get file sizes
-$selfContainedPath = Get-ChildItem "MoveWithSymlinkWPF\bin\publish\win-x64\目录迁移工具-v*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-$frameworkDependentPath = Get-ChildItem "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent\目录迁移工具-v*-lite.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$selfContainedPath = Get-ChildItem "MoveWithSymlinkWPF\bin\publish\win-x64\清移空间助手-v*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$frameworkDependentPath = Get-ChildItem "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent\清移空间助手-v*-lite.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 
 if ($selfContainedPath -and $frameworkDependentPath) {
     $size1 = [math]::Round($selfContainedPath.Length / 1MB, 2)

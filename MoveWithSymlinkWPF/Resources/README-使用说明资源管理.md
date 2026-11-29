@@ -39,4 +39,4 @@ MoveWithSymlinkWPF/
 
 1. **保持共用 Key 稳定**：`MainWindow.xaml` 引用的模式说明与提示 Key 只修改文本内容，不随意改名。
 2. **XML 转义规范**：字符串中如出现 `<`、`>`、`&` 须分别转义为 `&lt;`、`&gt;`、`&amp;`。
-3. **测试宿主资源 URI**：窗口图标或独立拆出的 `ResourceDictionary` 使用 `pack://application:,,,/目录迁移工具;component/Resources/...` 绝对 pack URI，确保在主程序与单元测试宿主中均可解析。
+3. **测试宿主资源 URI**：窗口图标或独立拆出的 `ResourceDictionary` 使用 `pack://application:,,,/清移空间助手;component/Resources/...` 绝对 pack URI，确保在主程序与单元测试宿主中均可解析。

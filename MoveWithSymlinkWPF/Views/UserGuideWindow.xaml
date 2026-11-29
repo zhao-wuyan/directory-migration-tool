@@ -6,7 +6,7 @@
         mc:Ignorable="d"
         Title="{StaticResource GuideWindowTitle}"
         AutomationProperties.AutomationId="UserGuideWindow"
-        Icon="pack://application:,,,/目录迁移工具;component/Resources/app-icon.ico"
+        Icon="pack://application:,,,/清移空间助手;component/Resources/app-icon.ico"
         Height="680" Width="980"
         MinHeight="540" MinWidth="780"
         WindowStartupLocation="CenterOwner"
@@ -1198,7 +1198,7 @@
                 </StackPanel>
 
                 <TextBlock x:Name="FooterVersionText"
-                           Text="© 2025–2026 诏无言 · 目录迁移工具"
+                           Text="© 2025–2026 诏无言 · 清移空间助手 · 智清移，知轻易"
                            Foreground="{StaticResource FluentMutedBrush}"
                            FontSize="11.5"
                            VerticalAlignment="Center"/>

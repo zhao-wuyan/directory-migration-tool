@@ -114,7 +114,7 @@ public sealed class McpSessionTokenStore
 
         if (!File.Exists(SessionFilePath))
         {
-            errorMessage = "未检测到正在运行的目录迁移工具 MCP 会话，请先打开主程序并在「AI 空间诊断中心 → 外部 MCP」中开启本地 MCP 服务。";
+            errorMessage = "未检测到正在运行的清移空间助手 MCP 会话，请先打开主程序并在「AI 空间诊断中心 → 外部 MCP」中开启本地 MCP 服务。";
             return false;
         }
 
@@ -133,7 +133,7 @@ public sealed class McpSessionTokenStore
             string currentSid = GetCurrentUserSid();
             if (!string.Equals(parsed.UserSid, currentSid, StringComparison.OrdinalIgnoreCase))
             {
-                errorMessage = "当前外部 Agent 的登录用户 SID 与目录迁移工具不一致（可能使用了替代管理员账户提权），已拒绝跨账户连接。";
+                errorMessage = "当前外部 Agent 的登录用户 SID 与清移空间助手不一致（可能使用了替代管理员账户提权），已拒绝跨账户连接。";
                 return false;
             }
 

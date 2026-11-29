@@ -1443,6 +1443,76 @@ internal static class Phase2AiCases
                 card.SelectSystemDriveOnlyCommand.Execute(null);
                 Require(card.CheckedDriveCount == 1, "SelectSystemDriveOnly should leave only C: checked");
 
+                // 5.1 验证扫描确认卡的非 MFT 慢盘解耦徽章与动态提示条（方案 2）
+                var slowNoticeCard = new AiScanActionCardItem { Kind = AiScanActionKind.DiskScan, ShowDrivePicker = true };
+                var ntfsNormal = new AiScanDriveOptionItem(slowNoticeCard.NotifySelectionChanged)
+                {
+                    DriveRoot = @"C:\",
+                    DriveLetter = "C:",
+                    VolumeLabel = "Windows",
+                    FileSystem = "NTFS",
+                    UsedPercent = 50,
+                    SupportsRawMft = true,
+                    SupportsSymlinkMigrationTarget = true,
+                    IsAiRecommended = false,
+                    IsChecked = true
+                };
+                var exfatRecTight = new AiScanDriveOptionItem(slowNoticeCard.NotifySelectionChanged)
+                {
+                    DriveRoot = @"E:\",
+                    DriveLetter = "E:",
+                    VolumeLabel = "文档",
+                    FileSystem = "exFAT",
+                    UsedPercent = 91,
+                    SupportsRawMft = false,
+                    SupportsSymlinkMigrationTarget = false,
+                    IsAiRecommended = true,
+                    IsChecked = false
+                };
+                var ntfsNonAdmin = new AiScanDriveOptionItem(slowNoticeCard.NotifySelectionChanged)
+                {
+                    DriveRoot = @"F:\",
+                    DriveLetter = "F:",
+                    VolumeLabel = "备份",
+                    FileSystem = "NTFS",
+                    UsedPercent = 40,
+                    SupportsRawMft = false,
+                    SupportsSymlinkMigrationTarget = true,
+                    IsAiRecommended = false,
+                    IsChecked = false
+                };
+                slowNoticeCard.PopulateDrives([ntfsNormal, exfatRecTight, ntfsNonAdmin]);
+
+                Require(!ntfsNormal.HasPrimaryBadge && !ntfsNormal.HasSlowScanBadge,
+                    $"Normal NTFS+MFT drive without special status should hide redundant tech badge, got '{ntfsNormal.PrimaryBadgeText}'");
+                Require(exfatRecTight.PrimaryBadgeText == "AI 推荐"
+                    && exfatRecTight.SecondaryUrgencyText == "已用 91%"
+                    && exfatRecTight.HasSlowScanBadge
+                    && exfatRecTight.SlowScanBadgeText == "exFAT·较慢"
+                    && exfatRecTight.SlowScanToolTip.Contains("不支持目录迁移", StringComparison.Ordinal),
+                    $"Non-NTFS slow badge must remain visible alongside AI recommendation and urgency, got '{exfatRecTight.SlowScanBadgeText}'");
+                Require(!ntfsNonAdmin.HasPrimaryBadge && ntfsNonAdmin.HasSlowScanBadge && ntfsNonAdmin.SlowScanBadgeText == "慢速扫描"
+                    && ntfsNonAdmin.SlowScanToolTip.Contains("管理员权限", StringComparison.Ordinal),
+                    $"Non-admin NTFS drive should display '慢速扫描', got '{ntfsNonAdmin.SlowScanBadgeText}'");
+                Require(!slowNoticeCard.ShowSlowDriveNotice,
+                    "Slow drive notice must stay hidden when only NTFS+MFT drives are checked");
+
+                exfatRecTight.IsChecked = true;
+                Require(slowNoticeCard.ShowSlowDriveNotice
+                    && slowNoticeCard.SlowDriveNoticeText.Contains("E:（exFAT）", StringComparison.Ordinal)
+                    && slowNoticeCard.SlowDriveNoticeText.Contains("不支持目录迁移", StringComparison.Ordinal),
+                    $"Checking non-NTFS drive must show plain-language slow notice, got '{slowNoticeCard.SlowDriveNoticeText}'");
+
+                exfatRecTight.IsChecked = false;
+                ntfsNonAdmin.IsChecked = true;
+                Require(slowNoticeCard.ShowSlowDriveNotice
+                    && slowNoticeCard.SlowDriveNoticeText.Contains("F:", StringComparison.Ordinal)
+                    && !slowNoticeCard.SlowDriveNoticeText.Contains("不支持目录迁移", StringComparison.Ordinal),
+                    $"Checking non-admin NTFS drive should explain slow walk without claiming migration is unsupported, got '{slowNoticeCard.SlowDriveNoticeText}'");
+
+                slowNoticeCard.IsScanning = true;
+                Require(!slowNoticeCard.ShowSlowDriveNotice, "Slow drive notice should hide once scanning starts");
+
                 await aiVm.CleanupSession.StartScanCardCommand.ExecuteAsync(card);
                 Require(card.IsCompleted && scannedDriveCallbackCount == 1 && scannedCleanupCallbackCount == 1,
                     "User-confirmed card scan must run selected cleanup + drive scan and mark card completed");

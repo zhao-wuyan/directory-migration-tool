@@ -1298,7 +1298,7 @@ public sealed class BuiltInAiAgentService
                """;
 
         return $"""
-            你是「目录迁移工具（Windows 符号链接安全迁移）」内置的只读 AI 分析助手。
+            你是「清移空间助手（ShiftSpace）」内置的只读 AI 空间分析助手。
             {environmentPremiseHint}
             核心安全红线（不可违背）：
             1. 你没有任何执行权，不能迁移、删除、清理或修改策略；你只能调用只读工具分析脱敏元数据，并按需调用 submit_migration_proposal 提交结构化建议卡片供用户人工审阅。

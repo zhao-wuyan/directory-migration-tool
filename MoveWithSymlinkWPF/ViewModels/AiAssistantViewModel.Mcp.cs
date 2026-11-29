@@ -65,6 +65,12 @@ public partial class AiAssistantViewModel
 
     public bool HasMcpFeedback => !string.IsNullOrWhiteSpace(McpFeedbackMessage);
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMcpCopyFeedback))]
+    private string _mcpCopyFeedbackMessage = string.Empty;
+
+    public bool HasMcpCopyFeedback => !string.IsNullOrWhiteSpace(McpCopyFeedbackMessage);
+
     public string McpStatusBadgeText => IsMcpEnabled && _mcpServer?.IsRunning == true ? "已开启 · 本机受限管道" : "已关闭";
     public string McpStatusBadgeBg => IsMcpEnabled && _mcpServer?.IsRunning == true ? "#ECFDF5" : "#F8FAFC";
     public string McpStatusBadgeBorder => IsMcpEnabled && _mcpServer?.IsRunning == true ? "#A7F3D0" : "#E2E8F0";
@@ -161,7 +167,7 @@ public partial class AiAssistantViewModel
             _mcpServer = new McpNamedPipeServer(dispatcher, _mcpSessionTokenStore);
             McpSessionDescriptor desc = _mcpServer.Start();
             McpStatusDetailText = $"已就绪（管道：{desc.PipeName} · 仅当前 Windows 用户 + Medium Integrity 可连 · 零执行权限）。";
-            McpFeedbackMessage = "本地 MCP 服务已启动；外部 Agent 配置 MoveFolder.McpBridge.exe 后即可自动握手连接。";
+            McpFeedbackMessage = "本地 MCP 服务已启动；外部 Agent 配置 ShiftSpace.McpBridge.exe 后即可自动握手连接。";
         }
         catch (Exception ex)
         {
@@ -243,11 +249,13 @@ public partial class AiAssistantViewModel
         try
         {
             Clipboard.SetText(McpConfigJsonPreview);
+            McpCopyFeedbackMessage = "✓ 已复制到剪贴板";
             McpFeedbackMessage = "已复制外部 Agent MCP 配置 JSON 到剪贴板（支持 Claude Desktop / Cursor / Codex / Antigravity）。";
         }
         catch (Exception ex)
         {
-            McpFeedbackMessage = $"复制失败：{ex.Message}";
+            McpCopyFeedbackMessage = $"复制失败：{ex.Message}";
+            McpFeedbackMessage = McpCopyFeedbackMessage;
         }
     }
 
@@ -434,9 +442,9 @@ public partial class AiAssistantViewModel
         string baseDir = AppContext.BaseDirectory;
         string[] candidates =
         [
-            Path.Combine(baseDir, "MoveFolder.McpBridge.exe"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "MoveFolder.McpBridge.exe")),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "MoveFolder.McpBridge.exe"))
+            Path.Combine(baseDir, "ShiftSpace.McpBridge.exe"),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"))
         ];
 
         foreach (string path in candidates)
@@ -456,7 +464,7 @@ public partial class AiAssistantViewModel
         {
             mcpServers = new Dictionary<string, object>
             {
-                ["directory-migration-tool"] = new
+                ["shiftspace"] = new
                 {
                     command = bridgeExePath,
                     args = Array.Empty<string>()

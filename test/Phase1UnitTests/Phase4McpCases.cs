@@ -186,7 +186,7 @@ internal static class Phase4McpCases
         {
             string? bridgeExe = LocateBuiltBridgeExe();
             Require(!string.IsNullOrWhiteSpace(bridgeExe) && File.Exists(bridgeExe),
-                $"未找到已编译的 MoveFolder.McpBridge.exe（请先构建 MoveFolder.McpBridge）");
+                $"未找到已编译的 ShiftSpace.McpBridge.exe（请先构建 MoveFolder.McpBridge）");
 
             var psi = new ProcessStartInfo
             {
@@ -200,7 +200,7 @@ internal static class Phase4McpCases
                 StandardOutputEncoding = new UTF8Encoding(false)
             };
 
-            using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 MoveFolder.McpBridge.exe");
+            using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 ShiftSpace.McpBridge.exe");
             try
             {
                 // 1. MCP initialize 握手
@@ -212,7 +212,7 @@ internal static class Phase4McpCases
                 Require(!string.IsNullOrWhiteSpace(initReply), "Bridge 未返回 initialize 响应");
                 using JsonDocument initDoc = JsonDocument.Parse(initReply!);
                 Require(initDoc.RootElement.TryGetProperty("result", out JsonElement initRes)
-                    && initRes.GetProperty("serverInfo").GetProperty("name").GetString() == "directory-migration-tool",
+                    && initRes.GetProperty("serverInfo").GetProperty("name").GetString() == "shiftspace",
                     $"initialize 响应异常：{initReply}");
 
                 // 2. notifications/initialized + tools/list
@@ -408,9 +408,9 @@ internal static class Phase4McpCases
         string? repoRoot = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", ".."));
         string[] candidates =
         [
-            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "MoveFolder.McpBridge.exe"),
-            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "MoveFolder.McpBridge.exe"),
-            Path.Combine(baseDir, "MoveFolder.McpBridge.exe")
+            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"),
+            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"),
+            Path.Combine(baseDir, "ShiftSpace.McpBridge.exe")
         ];
         return candidates.FirstOrDefault(File.Exists);
     }

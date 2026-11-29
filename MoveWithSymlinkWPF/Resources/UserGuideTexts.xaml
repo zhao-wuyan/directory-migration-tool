@@ -20,9 +20,9 @@
 
     <!-- ========== 弹窗头部与导航文案 ========== -->
 
-    <sys:String x:Key="GuideWindowTitle">使用说明 - 目录迁移工具</sys:String>
-    <sys:String x:Key="GuideHeaderTitle">目录迁移工具 · 使用说明</sys:String>
-    <sys:String x:Key="GuideHeaderSubtitle">透明符号链接迁移 · 磁盘扫描分析 · 安全垃圾清理 · 只读 AI 助手 · 全局备份管理</sys:String>
+    <sys:String x:Key="GuideWindowTitle">使用说明 - 清移空间助手</sys:String>
+    <sys:String x:Key="GuideHeaderTitle">清移空间助手 · 使用说明</sys:String>
+    <sys:String x:Key="GuideHeaderSubtitle">智清移 · 知轻易 — 透明符号链接迁移 · 磁盘扫描分析 · 安全垃圾清理 · 只读 AI 助手 · 全局备份管理</sys:String>
     <sys:String x:Key="GuideSafetyPillText">L0–L3 安全准入 · 备份绝不自动删除</sys:String>
 
     <!-- ========== 第 1 节：软件概述 ========== -->
@@ -30,8 +30,8 @@
     <sys:String x:Key="OverviewTitle">软件概述</sys:String>
     <sys:String x:Key="OverviewSubtitle">一站式 Windows 本地目录透明迁移、空间分析与安全清理工具，所有高风险操作均以数据安全与可恢复为第一原则。</sys:String>
 
-    <sys:String x:Key="WhatIsThisTool">什么是目录迁移工具？</sys:String>
-    <sys:String x:Key="ToolIntroduction">目录迁移工具基于 Windows 目录符号链接（Symbolic Link）与事务化备份机制，帮助您将大型软件数据、AI 模型、开发缓存与个人目录无缝迁移至其他本地 NTFS 磁盘，同时集成只读 MFT 磁盘扫描、三档安全垃圾清理、只读 AI 空间诊断与全局备份管理中心。</sys:String>
+    <sys:String x:Key="WhatIsThisTool">什么是清移空间助手？</sys:String>
+    <sys:String x:Key="ToolIntroduction">清移空间助手（ShiftSpace）基于 Windows 目录符号链接（Symbolic Link）与事务化备份机制，帮助您将大型软件数据、AI 模型、开发缓存与个人目录无缝迁移至其他本地 NTFS 磁盘，同时集成只读 MFT 磁盘扫描、三档安全垃圾清理、只读 AI 空间诊断与全局备份管理中心。</sys:String>
 
     <sys:String x:Key="CoreAdvantageTitle">核心设计原则</sys:String>
     <sys:String x:Key="CoreAdvantage1">• 对程序完全透明：文件系统层重定向，迁移后原有软件无需重新安装或修改配置路径</sys:String>
@@ -285,7 +285,7 @@
     <sys:String x:Key="NeedHelpTitle">关于与技术支持</sys:String>
     <sys:String x:Key="NeedHelpDescription">如在使用中遇到问题、规则建议或功能反馈，欢迎联系开发者或在仓库提交 Issue：</sys:String>
     <sys:String x:Key="AuthorInfo">• 作者：诏无言</sys:String>
-    <sys:String x:Key="ProjectInfo">• 项目：目录迁移工具 · Windows 符号链接目录迁移与空间管理工具</sys:String>
+    <sys:String x:Key="ProjectInfo">• 项目：清移空间助手 (ShiftSpace) · Windows 空间扫描、安全清理与无感迁移工具</sys:String>
     <sys:String x:Key="DisclaimerInfo">• 声明：由玲珑星核用户社区爱好者独立开发，非官方出品，与品牌方无隶属关系。</sys:String>
 
 </ResourceDictionary>

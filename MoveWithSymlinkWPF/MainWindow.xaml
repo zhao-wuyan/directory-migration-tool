@@ -9,7 +9,7 @@
   xmlns:behaviors="clr-namespace:MoveWithSymlinkWPF.Behaviors"
   xmlns:models="clr-namespace:MigrationCore.Models;assembly=MigrationCore"
   mc:Ignorable="d"
-  Title="目录迁移工具 - Directory Migration Tool"
+  Title="清移空间助手 - ShiftSpace"
   Icon="pack://application:,,,/Resources/app-icon.ico"
   AutomationProperties.AutomationId="MigrationMainWindow"
   Height="760" Width="1120"
@@ -96,7 +96,7 @@
               VerticalAlignment="Center"
               RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="目录迁移" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" />
+              <TextBlock Text="清移空间" FontSize="14.5" FontWeight="Bold" Foreground="#0F172A" />
               <TextBlock Text="{Binding VersionText}" FontSize="10.5" FontWeight="Medium"
                 Foreground="#64748B" Margin="0,1,0,0" />
             </StackPanel>
@@ -1411,12 +1411,12 @@
           VerticalAlignment="Center">
           <TextBlock Text="© 2025–2026 " Foreground="Gray" FontSize="11" />
           <TextBlock Text="诏无言" Foreground="#0078D4" FontWeight="SemiBold" FontSize="11" />
-          <TextBlock Text=" · 玲珑星核用户社区爱好者 | 目录迁移工具 " ToolTip="由玲珑星核用户社区爱好者独立开发，非玲珑星核官方出品。"
+          <TextBlock Text=" · 玲珑星核用户社区爱好者 | 清移空间助手 " ToolTip="由玲珑星核用户社区爱好者独立开发，非玲珑星核官方出品。"
             Foreground="Gray" FontSize="11" />
           <TextBlock Text="{Binding VersionText}" Foreground="Gray" FontSize="11"/>
         </StackPanel>
         <TextBlock Grid.Column="1"
-          Text="Windows 符号链接迁移与空间管理方案"
+          Text="智清移 · 知轻易 | Windows 空间清理与无感迁移"
           HorizontalAlignment="Right"
           VerticalAlignment="Center"
           Margin="16,0,0,0"

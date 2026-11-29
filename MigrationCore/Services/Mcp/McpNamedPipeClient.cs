@@ -9,7 +9,7 @@ using MigrationCore.Models.Mcp;
 namespace MigrationCore.Services.Mcp;
 
 /// <summary>
-/// 供外部普通权限进程 MoveFolder.McpBridge.exe 使用的本地受限 Named Pipe 客户端：
+/// 供外部普通权限进程 ShiftSpace.McpBridge.exe 使用的本地受限 Named Pipe 客户端：
 /// 1. 仅从当前用户受 DPAPI 保护的 mcp-session.dat 发现管道与短期令牌；
 /// 2. 绝不隐式拉起高完整性 WPF 主进程；
 /// 3. 主程序未运行或未开启 MCP 时返回结构化 AppUnavailable / McpDisabled。
@@ -37,7 +37,7 @@ public sealed class McpNamedPipeClient
                 requestId,
                 Ok: false,
                 ErrorCode: McpErrorCodes.AppUnavailable,
-                ErrorMessage: readError ?? "目录迁移工具未运行或未开启本地 MCP 服务。");
+                ErrorMessage: readError ?? "清移空间助手未运行或未开启本地 MCP 服务。");
         }
 
         if (!IsHostProcessAlive(descriptor.ProcessId))
@@ -46,7 +46,7 @@ public sealed class McpNamedPipeClient
                 requestId,
                 Ok: false,
                 ErrorCode: McpErrorCodes.AppUnavailable,
-                ErrorMessage: "检测到上次遗留的 MCP 会话文件，但目录迁移工具主进程已退出；请先重新打开目录迁移工具并开启本地 MCP 服务。");
+                ErrorMessage: "检测到上次遗留的 MCP 会话文件，但清移空间助手主进程已退出；请先重新打开清移空间助手并开启本地 MCP 服务。");
         }
 
         JsonElement? paramElement = parameters is null
@@ -81,7 +81,7 @@ public sealed class McpNamedPipeClient
                     requestId,
                     Ok: false,
                     ErrorCode: McpErrorCodes.AppUnavailable,
-                    ErrorMessage: "目录迁移工具已关闭或中断了本地 MCP 连接。");
+                    ErrorMessage: "清移空间助手已关闭或中断了本地 MCP 连接。");
             }
 
             McpIpcResponse? parsed = JsonSerializer.Deserialize<McpIpcResponse>(responseLine, McpControlPlaneDispatcher.JsonOptions);
@@ -97,7 +97,7 @@ public sealed class McpNamedPipeClient
                 requestId,
                 Ok: false,
                 ErrorCode: McpErrorCodes.AppUnavailable,
-                ErrorMessage: "连接目录迁移工具本地 MCP 管道超时，请确认主程序正在运行且已开启本地 MCP 服务。");
+                ErrorMessage: "连接清移空间助手本地 MCP 管道超时，请确认主程序正在运行且已开启本地 MCP 服务。");
         }
         catch (UnauthorizedAccessException)
         {
@@ -105,7 +105,7 @@ public sealed class McpNamedPipeClient
                 requestId,
                 Ok: false,
                 ErrorCode: McpErrorCodes.Unauthorized,
-                ErrorMessage: "无权限访问目录迁移工具本地 MCP 管道（请确认外部 Agent 与目录迁移工具运行在同一 Windows 登录用户下）。");
+                ErrorMessage: "无权限访问清移空间助手本地 MCP 管道（请确认外部 Agent 与清移空间助手运行在同一 Windows 登录用户下）。");
         }
         catch (IOException ex)
         {

@@ -19,6 +19,52 @@
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
         <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter"/>
         <converters:InverseBoolConverter x:Key="InverseBoolConverter"/>
+
+        <!-- 独立于 App.xaml 全局单行 TextBox 样式的多行只读 JSON 预览框，避免被 Height=40 与 Hidden 滚动条截断 -->
+        <Style x:Key="McpJsonPreviewTextBoxStyle" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Height" Value="Auto"/>
+            <Setter Property="MinHeight" Value="140"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Courier New"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="Background" Value="#F8FAFC"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="SelectionBrush" Value="#BFDBFE"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="border"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Stretch"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                          HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="#93C5FD"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <!-- 左侧：全局上下文驾驶舱 / 模型配置双标签；右侧：支持三会话切换的宽屏 AI 分析助手 -->
@@ -75,7 +121,7 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                    <TextBlock Text="联合各盘余量、双扫描快照与备份/隔离区做全局腾空间规划；右侧可随时切回扫描或清理会话宽屏续聊。"
+                    <TextBlock Text="智清移 · 知轻易 — 联合各盘余量、双扫描快照与备份/隔离区做全局腾空间规划；右侧可随时切回扫描或清理会话宽屏续聊。"
                                FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -657,11 +703,10 @@
                     <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <Button Command="{Binding OpenLatestMcpReviewCommand}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0">
-                                        <TextBlock Text="打开审阅窗"/>
-                                    </Button>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding McpCopyFeedbackMessage}" FontSize="11" FontWeight="SemiBold" Foreground="#0F7B4B"
+                                               VerticalAlignment="Center" Margin="0,0,8,0"
+                                               Visibility="{Binding HasMcpCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                     <Button Command="{Binding CopyMcpConfigJsonCommand}"
                                             AutomationProperties.AutomationId="McpCopyConfigButton"
                                             Style="{StaticResource FluentPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11">
@@ -673,15 +718,7 @@
                             <TextBlock Text="将以下配置粘贴到支持 MCP 的客户端配置中；Bridge 以普通权限启动并通过 DPAPI 令牌自动连接当前运行的主程序，不开放网络端口。"
                                        FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
                             <TextBox Text="{Binding McpConfigJsonPreview, Mode=OneWay}"
-                                     IsReadOnly="True"
-                                     FontFamily="Consolas, Cascadia Mono, Courier New"
-                                     FontSize="10.5"
-                                     Background="#F8FAFC"
-                                     BorderBrush="#E2E8F0"
-                                     Foreground="#0F172A"
-                                     Padding="8,6"
-                                     TextWrapping="Wrap"
-                                     AcceptsReturn="True"/>
+                                     Style="{StaticResource McpJsonPreviewTextBoxStyle}"/>
                         </StackPanel>
                     </Border>
 
@@ -689,11 +726,19 @@
                     <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <Button DockPanel.Dock="Right" Command="{Binding ClearMcpAuditLogsCommand}"
-                                        Style="{StaticResource FluentLinkButtonStyle}" FontSize="11"
-                                        Visibility="{Binding HasMcpAuditLogs, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <TextBlock Text="清空记录"/>
-                                </Button>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Command="{Binding OpenLatestMcpReviewCommand}"
+                                            Style="{StaticResource FluentLinkButtonStyle}" FontSize="11" FontWeight="SemiBold"
+                                            Foreground="#0078D4" Margin="0,0,10,0"
+                                            Visibility="{Binding HasAnyProposalSummary, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="查看建议审阅窗 ↗"/>
+                                    </Button>
+                                    <Button Command="{Binding ClearMcpAuditLogsCommand}"
+                                            Style="{StaticResource FluentLinkButtonStyle}" FontSize="11"
+                                            Visibility="{Binding HasMcpAuditLogs, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <TextBlock Text="清空记录"/>
+                                    </Button>
+                                </StackPanel>
                                 <TextBlock Text="最近 MCP 调用审计日志（最多保留 50 条）" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
                             </DockPanel>
                             <TextBlock Text="暂未收到外部 MCP 调用记录。" FontSize="11" Foreground="#64748B"

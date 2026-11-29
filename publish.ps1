@@ -41,7 +41,7 @@ if ($Help) {
 }
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  Publishing MoveWithSymlink WPF" -ForegroundColor Cyan
+Write-Host "  Publishing 清移空间助手 (ShiftSpace)" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -145,8 +145,8 @@ if ($publishSelfContained) {
         
         # Get file info and rename with version
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion.exe"
         
         # Rename exe with version
         if (Test-Path $originalExe) {
@@ -154,15 +154,15 @@ if ($publishSelfContained) {
             Write-Host "Renamed executable with version number" -ForegroundColor Green
         }
 
-        Write-Host "Publishing MoveFolder.McpBridge (Self-Contained single-file)..." -ForegroundColor Yellow
+        Write-Host "Publishing ShiftSpace.McpBridge (Self-Contained single-file)..." -ForegroundColor Yellow
         dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
             -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
             -o $publishDir --nologo
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "MoveFolder.McpBridge.exe bundled alongside main executable" -ForegroundColor Green
+            Write-Host "ShiftSpace.McpBridge.exe bundled alongside main executable" -ForegroundColor Green
         } else {
-            Write-Warning "Failed to publish MoveFolder.McpBridge for Self-Contained mode"
+            Write-Warning "Failed to publish ShiftSpace.McpBridge for Self-Contained mode"
         }
         
         $exeFile = Get-Item $versionedExe
@@ -170,7 +170,7 @@ if ($publishSelfContained) {
         
         $results += [PSCustomObject]@{
             Type = "Self-Contained"
-            Name = "目录迁移工具-v$newVersion.exe"
+            Name = "清移空间助手-v$newVersion.exe"
             Size = "$exeSize MB"
             Path = $publishDir
             Runtime = "包含完整 .NET 10.0 运行时"
@@ -206,8 +206,8 @@ if ($publishFrameworkDependent) {
         
         # Get file info and rename with version
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion-lite.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion-lite.exe"
         
         # Rename exe with version
         if (Test-Path $originalExe) {
@@ -215,15 +215,15 @@ if ($publishFrameworkDependent) {
             Write-Host "Renamed executable with version number" -ForegroundColor Green
         }
 
-        Write-Host "Publishing MoveFolder.McpBridge (Framework-Dependent single-file)..." -ForegroundColor Yellow
+        Write-Host "Publishing ShiftSpace.McpBridge (Framework-Dependent single-file)..." -ForegroundColor Yellow
         dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
             -c Release -r win-x64 --self-contained false `
             -p:PublishSingleFile=true `
             -o $publishDir --nologo
         if ($LASTEXITCODE -eq 0) {
-            Write-Host "MoveFolder.McpBridge.exe bundled alongside lite executable" -ForegroundColor Green
+            Write-Host "ShiftSpace.McpBridge.exe bundled alongside lite executable" -ForegroundColor Green
         } else {
-            Write-Warning "Failed to publish MoveFolder.McpBridge for Framework-Dependent mode"
+            Write-Warning "Failed to publish ShiftSpace.McpBridge for Framework-Dependent mode"
         }
         
         $exeFile = Get-Item $versionedExe
@@ -231,7 +231,7 @@ if ($publishFrameworkDependent) {
         
         $results += [PSCustomObject]@{
             Type = "Framework-Dependent"
-            Name = "目录迁移工具-v$newVersion-lite.exe"
+            Name = "清移空间助手-v$newVersion-lite.exe"
             Size = "$exeSize MB"
             Path = $publishDir
             Runtime = "需要系统安装 .NET 10.0 Desktop Runtime"
@@ -265,8 +265,8 @@ if ($publishDebug) {
         Write-Host ""
         
         $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64-debug"
-        $originalExe = "$publishDir\目录迁移工具.exe"
-        $versionedExe = "$publishDir\目录迁移工具-v$newVersion-debug.exe"
+        $originalExe = "$publishDir\清移空间助手.exe"
+        $versionedExe = "$publishDir\清移空间助手-v$newVersion-debug.exe"
         
         if (Test-Path $originalExe) {
             # 先删除目标文件（如果存在）
@@ -277,9 +277,9 @@ if ($publishDebug) {
             Write-Host "Renamed debug executable with version suffix" -ForegroundColor Green
         }
 
-        $originalPdb = "$publishDir\目录迁移工具.pdb"
+        $originalPdb = "$publishDir\清移空间助手.pdb"
         if (Test-Path $originalPdb) {
-            $versionedPdb = "$publishDir\目录迁移工具-v$newVersion-debug.pdb"
+            $versionedPdb = "$publishDir\清移空间助手-v$newVersion-debug.pdb"
             # 先删除目标文件（如果存在）
             if (Test-Path $versionedPdb) {
                 Remove-Item -Path $versionedPdb -Force
@@ -292,7 +292,7 @@ if ($publishDebug) {
         
         $results += [PSCustomObject]@{
             Type = "Debug (Console)"
-            Name = "目录迁移工具-v$newVersion-debug.exe"
+            Name = "清移空间助手-v$newVersion-debug.exe"
             Size = "$exeSize MB"
             Path = $publishDir
             Runtime = "需要系统安装 .NET 10.0 Desktop Runtime | 控制台输出可见"

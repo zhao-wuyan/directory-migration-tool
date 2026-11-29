@@ -23,7 +23,7 @@
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="pack://application:,,,/目录迁移工具;component/Resources/QuickMigrateStyles.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/清移空间助手;component/Resources/QuickMigrateStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>

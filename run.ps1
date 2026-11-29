@@ -2,13 +2,13 @@
 # 运行脚本 - 智能选择最佳可用版本
 
 Write-Host "========================================" -ForegroundColor Cyan
-Write-Host "  目录迁移工具 - 启动器" -ForegroundColor Cyan
+Write-Host "  清移空间助手 (ShiftSpace) - 启动器" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Check for published versions
-$selfContainedFiles = Get-ChildItem -Path "MoveWithSymlinkWPF\bin\publish\win-x64\目录迁移工具-v*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
-$liteFiles = Get-ChildItem -Path "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent\目录迁移工具-v*-lite.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+$selfContainedFiles = Get-ChildItem -Path "MoveWithSymlinkWPF\bin\publish\win-x64\清移空间助手-v*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+$liteFiles = Get-ChildItem -Path "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent\清移空间助手-v*-lite.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
 
 $exePath = $null
 $exeType = $null

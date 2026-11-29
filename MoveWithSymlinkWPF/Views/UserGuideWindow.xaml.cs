@@ -44,7 +44,7 @@ public partial class UserGuideWindow : Window
 
         string version = VersionService.GetVersion();
         VersionBadgeText.Text = version;
-        FooterVersionText.Text = $"© 2025–2026 诏无言 · 目录迁移工具 · {version}";
+        FooterVersionText.Text = $"© 2025–2026 诏无言 · 清移空间助手 · 智清移，知轻易 · {version}";
 
         SelectSection(0);
     }

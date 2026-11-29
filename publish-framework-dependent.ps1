@@ -53,8 +53,8 @@ Write-Host ""
 
 # Get file info and rename with version
 $publishDir = "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent"
-$originalExe = "$publishDir\目录迁移工具.exe"
-$versionedExe = "$publishDir\目录迁移工具-v$currentVersion-lite.exe"
+$originalExe = "$publishDir\清移空间助手.exe"
+$versionedExe = "$publishDir\清移空间助手-v$currentVersion-lite.exe"
 
 # Rename exe with version
 if (Test-Path $originalExe) {
@@ -73,7 +73,7 @@ Write-Host ""
 Write-Host "版本号: " -NoNewline
 Write-Host "v$currentVersion-lite" -ForegroundColor Magenta
 Write-Host "框架依赖可执行程序: " -NoNewline
-Write-Host "目录迁移工具-v$currentVersion-lite.exe" -ForegroundColor Yellow
+Write-Host "清移空间助手-v$currentVersion-lite.exe" -ForegroundColor Yellow
 Write-Host "文件大小: " -NoNewline
 Write-Host "$exeSize MB" -ForegroundColor Yellow
 Write-Host "位置: " -NoNewline
@@ -94,7 +94,7 @@ Write-Host "  下载地址: https://dotnet.microsoft.com/zh-cn/download/dotnet/1
 Write-Host "  选择: .NET Desktop Runtime 10.0.x (x64)" -ForegroundColor White
 Write-Host ""
 Write-Host "运行应用程序:" -ForegroundColor Cyan
-Write-Host "  双击 目录迁移工具-v$currentVersion-lite.exe" -ForegroundColor White
+Write-Host "  双击 清移空间助手-v$currentVersion-lite.exe" -ForegroundColor White
 Write-Host ""
 Write-Host "对比说明:" -ForegroundColor Cyan
 Write-Host "  📦 标准版 (SelfContained): ~70-100 MB, 无需安装运行时" -ForegroundColor White
