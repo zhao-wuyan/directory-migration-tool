@@ -1,0 +1,164 @@
+name: Sync AtomGit Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 源 GitHub release tag，例如 v2.0.0；留空时使用当前选择的 tag ref
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sync-atomgit:
+    runs-on: ubuntu-latest
+    env:
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+
+      - name: Resolve source release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          INPUT_TAG="${{ inputs.source_tag }}"
+          REF_TYPE="${{ github.ref_type }}"
+          REF_NAME="${{ github.ref_name }}"
+
+          if [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          elif [[ "$REF_TYPE" == "tag" && -n "$REF_NAME" ]]; then
+            TAG="$REF_NAME"
+          else
+            echo "Choose a tag ref or fill source_tag." >&2
+            exit 1
+          fi
+
+          if [[ -z "$TAG" || "$TAG" == "latest" ]]; then
+            echo "source_tag must be a real release tag, not latest." >&2
+            exit 1
+          fi
+
+          if ! gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
+            echo "No published GitHub release found for tag: $TAG" >&2
+            exit 1
+          fi
+
+          IS_PRERELEASE="$(gh release view "$TAG" -R "$GH_REPO" --json isPrerelease --jq '.isPrerelease')"
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            echo "Prerelease $TAG will not be synced to AtomGit." >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch all branches and tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+
+      - name: Configure AtomGit upload hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "159.138.147.37 api.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.gitcode.com" | sudo tee -a /etc/hosts
+          getent hosts api.atomgit.com
+          getent hosts file.atomgit.com
+          getent hosts file.gitcode.com
+
+      - name: Push branches and tags when supported
+        shell: bash
+        env:
+          ATOMGIT_GIT_HOST: ${{ vars.ATOMGIT_GIT_HOST || 'atomgit.com' }}
+          ATOMGIT_OWNER: ${{ secrets.ATOMGIT_REPO_OWNER || vars.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
+          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'directory-migration-tool' }}
+          ATOMGIT_GIT_USERNAME: ${{ secrets.ATOMGIT_GIT_USERNAME || vars.ATOMGIT_GIT_USERNAME || secrets.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          for name in ATOMGIT_OWNER ATOMGIT_REPO ATOMGIT_GIT_USERNAME ATOMGIT_TOKEN; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing AtomGit setting: $name" >&2
+              exit 1
+            fi
+          done
+
+          REMOTE_URL="https://${ATOMGIT_GIT_USERNAME}:${ATOMGIT_TOKEN}@${ATOMGIT_GIT_HOST}/${ATOMGIT_OWNER}/${ATOMGIT_REPO}.git"
+          git remote add atomgit "$REMOTE_URL"
+
+          mapfile -t BRANCH_REFS < <(
+            git for-each-ref --format='%(refname)' refs/remotes/origin |
+              grep -v 'refs/remotes/origin/HEAD$'
+          )
+          if [[ ${#BRANCH_REFS[@]} -eq 0 ]]; then
+            echo "No origin branches found." >&2
+            exit 1
+          fi
+
+          PROBE_REF="${BRANCH_REFS[0]}"
+          PROBE_BRANCH="${PROBE_REF#refs/remotes/origin/}"
+          set +e
+          PROBE_OUTPUT="$(git push atomgit "${PROBE_REF}:refs/heads/${PROBE_BRANCH}" 2>&1)"
+          PROBE_STATUS=$?
+          set -e
+          printf '%s\n' "$PROBE_OUTPUT"
+
+          if [[ $PROBE_STATUS -ne 0 ]]; then
+            if grep -Fqi "operation is not allowed because the repository is an image repository" <<< "$PROBE_OUTPUT"; then
+              echo "AtomGit target is a mirror repository; branch and tag pushes are managed by AtomGit and will be skipped."
+              exit 0
+            fi
+
+            echo "AtomGit push capability probe failed." >&2
+            exit "$PROBE_STATUS"
+          fi
+
+          for ref in "${BRANCH_REFS[@]:1}"; do
+            branch="${ref#refs/remotes/origin/}"
+            git push atomgit "${ref}:refs/heads/${branch}"
+          done
+
+          while read -r tag_ref; do
+            tag="${tag_ref#refs/tags/}"
+            if [[ "$tag" == "latest" ]]; then
+              echo "Skipping managed tag: latest"
+              continue
+            fi
+            git push atomgit "${tag_ref}:${tag_ref}"
+          done < <(git for-each-ref --format='%(refname)' refs/tags)
+
+      - name: Sync AtomGit release and assets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.event.repository.name }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          ATOMGIT_API_BASE: ${{ vars.ATOMGIT_API_BASE || 'https://api.atomgit.com' }}
+          ATOMGIT_OWNER: ${{ secrets.ATOMGIT_REPO_OWNER || vars.ATOMGIT_REPO_OWNER || 'zhao-wuyan' }}
+          ATOMGIT_REPO: ${{ secrets.ATOMGIT_REPO_NAME || vars.ATOMGIT_REPO_NAME || 'directory-migration-tool' }}
+        run: node .github/scripts/sync-atomgit-release.js

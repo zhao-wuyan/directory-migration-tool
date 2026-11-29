@@ -1,0 +1,158 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 目标 GitHub release tag，例如 v2.0.0；留空时使用当前选择的 tag ref
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  build-assets:
+    if: ${{ github.event_name != 'release' || (github.event.release.tag_name != 'latest' && !github.event.release.draft) }}
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.source_tag != '' && inputs.source_tag || github.ref }}
+
+      - name: Resolve version from tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $inputTag = "${{ inputs.source_tag }}"
+            $refType = "${{ github.ref_type }}"
+            $refName = "${{ github.ref_name }}"
+
+            if (-not [string]::IsNullOrWhiteSpace($inputTag)) {
+              $tag = $inputTag.Trim()
+            } elseif ($refType -eq "tag" -and -not [string]::IsNullOrWhiteSpace($refName)) {
+              $tag = $refName.Trim()
+            } else {
+              throw "For workflow_dispatch, choose a tag ref or fill source_tag."
+            }
+          } else {
+            $tag = "${{ github.event.release.tag_name }}"
+          }
+
+          if ([string]::IsNullOrWhiteSpace($tag) -or $tag -eq "latest") {
+            throw "Release tag must be a real version tag, got: '$tag'"
+          }
+
+          gh release view $tag -R $env:GH_REPO | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "No published GitHub release found for tag: $tag"
+          }
+
+          $isPrerelease = (gh release view $tag -R $env:GH_REPO --json isPrerelease --jq ".isPrerelease").Trim()
+          $version = $tag.TrimStart('v', 'V')
+          if ($version -notmatch '^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$') {
+            throw "Unsupported tag version format: '$tag' (expected vX.Y.Z or vX.Y.Z-suffix)"
+          }
+
+          $major = [int]$matches[1]
+          $minor = [int]$matches[2]
+          $patch = [int]$matches[3]
+          $numericVersion = "$major.$minor.$patch"
+
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NUMERIC_VERSION=$numericVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MAJOR=$major" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "MINOR=$minor" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PATCH=$patch" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "IS_PRERELEASE=$isPrerelease" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          Write-Host "TAG=$tag"
+          Write-Host "VERSION=$version"
+          Write-Host "NUMERIC_VERSION=$numericVersion"
+          Write-Host "IS_PRERELEASE=$isPrerelease"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Sync version.json from tag
+        shell: pwsh
+        run: |
+          $versionFile = "version.json"
+          $versionData = Get-Content $versionFile -Encoding UTF8 -Raw | ConvertFrom-Json
+          $versionData.major = [int]$env:MAJOR
+          $versionData.minor = [int]$env:MINOR
+          $versionData.patch = [int]$env:PATCH
+          $versionData | ConvertTo-Json | Set-Content $versionFile -Encoding UTF8
+          Write-Host "Updated version.json to $env:NUMERIC_VERSION"
+
+      - name: Build Self-Contained and Lite executables
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1 -Mode both -SkipVersionIncrement
+          if ($LASTEXITCODE -ne 0) {
+            throw "publish.ps1 failed with exit code $LASTEXITCODE"
+          }
+
+          $fullSrc = "MoveWithSymlinkWPF\bin\publish\win-x64\清移空间助手-v$env:NUMERIC_VERSION.exe"
+          $liteSrc = "MoveWithSymlinkWPF\bin\publish\win-x64-framework-dependent\清移空间助手-v$env:NUMERIC_VERSION-lite.exe"
+
+          foreach ($src in @($fullSrc, $liteSrc)) {
+            if (-not (Test-Path $src)) {
+              throw "Expected publish output not found: $src"
+            }
+          }
+
+          $releaseDir = "release"
+          Remove-Item -Path $releaseDir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+
+          Copy-Item $fullSrc (Join-Path $releaseDir "ShiftSpace-v$env:VERSION.exe") -Force
+          Copy-Item $liteSrc (Join-Path $releaseDir "ShiftSpace-v$env:VERSION-lite.exe") -Force
+
+      - name: List release files
+        shell: pwsh
+        run: |
+          Write-Host "Release files:"
+          Get-ChildItem -Path "release" -File | ForEach-Object {
+            $size = [math]::Round($_.Length / 1MB, 2)
+            Write-Host "  $($_.Name) ($size MB)"
+          }
+
+      - name: Upload assets to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @(
+            "release\ShiftSpace-v$env:VERSION.exe",
+            "release\ShiftSpace-v$env:VERSION-lite.exe"
+          )
+
+          foreach ($asset in $assets) {
+            if (-not (Test-Path $asset)) {
+              throw "Asset not found: $asset"
+            }
+            Write-Host "Uploading: $asset"
+          }
+
+          gh release upload $env:TAG @assets --clobber
+
+      - name: Trigger sync-atomgit-release workflow
+        if: ${{ env.IS_PRERELEASE != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Write-Host "Triggering sync-atomgit-release workflow for tag: $env:TAG"
+          gh workflow run sync-atomgit-release.yml -f source_tag="$env:TAG"
