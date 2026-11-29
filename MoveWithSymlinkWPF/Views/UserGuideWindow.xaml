@@ -232,7 +232,7 @@
                             BorderThickness="1" CornerRadius="11"
                             Padding="9,3.5" VerticalAlignment="Center">
                         <TextBlock x:Name="VersionBadgeText"
-                                   Text="v1.1.7"
+                                   Text="v2.0.0"
                                    FontSize="11" FontWeight="SemiBold"
                                    Foreground="{StaticResource FluentPrimaryBrush}"/>
                     </Border>

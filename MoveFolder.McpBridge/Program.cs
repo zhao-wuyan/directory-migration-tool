@@ -11,7 +11,7 @@ using MoveFolder.McpBridge;
 // - 通过受限 Named Pipe + DPAPI 会话令牌转发至高完整性宿主，物理零执行权。
 string serverVersion = typeof(DirectoryMigrationMcpTools).Assembly
     .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?
-    .Split('+')[0] ?? "1.1.7";
+    .Split('+')[0] ?? "2.0.0";
 
 var client = new McpNamedPipeClient();
 var tools = new DirectoryMigrationMcpTools(client);
