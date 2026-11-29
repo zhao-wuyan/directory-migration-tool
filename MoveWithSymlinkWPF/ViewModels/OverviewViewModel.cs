@@ -151,13 +151,13 @@ public partial class OverviewViewModel : ObservableObject
     private string _diskScanCardMeta = "按需扫描 · 不自动后台扫盘";
 
     [ObservableProperty]
-    private string _cleanupCardSubtitle = "按 3 档安全分级清理系统缓存、应用缓存与疑似残留，先入隔离区可撤回。";
+    private string _cleanupCardSubtitle = "按 3 档分级清理系统与应用缓存，默认先入隔离区可撤回。";
 
     [ObservableProperty]
     private string _cleanupCardMeta = "多盘规则就绪 · 隔离区安全兜底";
 
     [ObservableProperty]
-    private string _manualCardSubtitle = "自由指定任意源目录与目标目录，支持符号链接迁移、原路还原与异常修复。";
+    private string _manualCardSubtitle = "自由指定源与目标目录，支持符号链接迁移、还原与修复。";
 
     [ObservableProperty]
     private string _manualCardMeta = "源盘保留备份 · 失败自动回滚";

@@ -21,7 +21,7 @@
 
         <!-- 概览通用入口卡片按钮样式（整卡悬停描边反馈，无缩放动画） -->
         <Style x:Key="OverviewEntryCardBorderStyle" TargetType="Border" BasedOn="{StaticResource FluentCardBorderStyle}">
-            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Padding" Value="13,10"/>
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="BorderBrush" Value="#E2E8F0"/>
             <Style.Triggers>
@@ -36,11 +36,11 @@
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
                   Style="{StaticResource FluentScrollViewerStyle}">
-        <!-- 大屏/全屏居中限宽画布（1120px 默认窗铺满无滚动条；1920px+ 全屏自动居中限宽 1360px 避免卡片与按钮畸形拉伸） -->
+        <!-- 大屏/全屏居中限宽画布（1120px 默认窗满载无滚动条；1920px+ 全屏自动居中限宽 1360px 避免卡片与按钮畸形拉伸） -->
         <Grid x:Name="OverviewContentCanvas"
               MaxWidth="1360"
               HorizontalAlignment="Stretch"
-              Margin="20,12,20,12">
+              Margin="20,10,20,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -50,7 +50,7 @@
             </Grid.RowDefinitions>
 
             <!-- 0. 顶部标题与环境状态胶囊 -->
-            <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid Grid.Row="0" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -95,7 +95,7 @@
                     <Button Command="{Binding RefreshCommand}"
                             AutomationProperties.AutomationId="OverviewRefreshButton"
                             Style="{StaticResource FluentSecondaryButtonStyle}"
-                            Height="28" MinWidth="68" Padding="10,0" FontSize="11.5"
+                            Height="26" MinWidth="66" Padding="10,0" FontSize="11.5"
                             IsEnabled="{Binding IsRefreshing, Converter={StaticResource InverseBoolConverter}}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconRefreshCw}" Width="12" Height="12" Stretch="Uniform"
@@ -109,7 +109,7 @@
             </Grid>
 
             <!-- 1. 本机磁盘空间状态条 -->
-            <StackPanel Grid.Row="1" Margin="0,0,0,10">
+            <StackPanel Grid.Row="1" Margin="0,0,0,8">
                 <ItemsControl ItemsSource="{Binding VisibleDrives}"
                               Margin="0,0,-10,0"
                               AutomationProperties.AutomationId="OverviewDrivesList"
@@ -125,7 +125,7 @@
                                     BorderBrush="{Binding CardBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="10"
-                                    Padding="13,10"
+                                    Padding="12,8"
                                     Margin="0,0,10,0">
                                 <Grid>
                                     <Grid.RowDefinitions>
@@ -134,7 +134,7 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
-                                    <Grid Grid.Row="0" Margin="0,0,0,7">
+                                    <Grid Grid.Row="0" Margin="0,0,0,5">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -157,7 +157,7 @@
                                                  Minimum="0" Maximum="100"
                                                  Value="{Binding UsedPercent}"
                                                  Foreground="{Binding ProgressBrush}"
-                                                 Height="6" Margin="0,0,0,7"/>
+                                                 Height="5" Margin="0,0,0,5"/>
 
                                     <Grid Grid.Row="2">
                                         <Grid.ColumnDefinitions>
@@ -193,12 +193,12 @@
                 </Border>
 
                 <TextBlock Text="{Binding ExtraDrivesHintText}"
-                           FontSize="11" Foreground="#64748B" Margin="2,4,0,0"
+                           FontSize="10.5" Foreground="#64748B" Margin="2,3,0,0"
                            Visibility="{Binding HasExtraDrives, Converter={StaticResource BoolToVisibilityConverter}}"/>
             </StackPanel>
 
             <!-- 2. 通用三大核心入口（3 列等宽卡片；底部左右排布状态与精致定宽按钮，大屏绝不拉伸成超长棍） -->
-            <Grid Grid.Row="2" Margin="0,0,0,10">
+            <Grid Grid.Row="2" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="10"/>
@@ -216,20 +216,20 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                            <Border Width="32" Height="32" CornerRadius="8" Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" Margin="0,0,10,0">
-                                <Path Data="{StaticResource IconRadar}" Width="16" Height="16" Stretch="Uniform"
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                            <Border Width="30" Height="30" CornerRadius="8" Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" Margin="0,0,9,0">
+                                <Path Data="{StaticResource IconRadar}" Width="15" Height="15" Stretch="Uniform"
                                       Stroke="#0078D4" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="磁盘扫描" FontSize="14" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="磁盘扫描" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"/>
                                 <TextBlock Text="定位空间占用大户" FontSize="11" Foreground="#64748B"/>
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock Grid.Row="1" Text="{Binding DiskScanCardSubtitle}" FontSize="12" Foreground="#334155"
-                                   TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="1" Text="{Binding DiskScanCardSubtitle}" FontSize="11.5" Foreground="#334155"
+                                   TextWrapping="Wrap" LineHeight="17" Margin="0,0,0,8"/>
 
                         <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions>
@@ -243,7 +243,7 @@
                                     Command="{Binding OpenDiskScanCommand}"
                                     AutomationProperties.AutomationId="OverviewCardDiskScanButton"
                                     Style="{StaticResource FluentPrimaryButtonStyle}"
-                                    Height="30" MinWidth="108" Padding="13,0">
+                                    Height="28" MinWidth="104" Padding="12,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="进入扫描" VerticalAlignment="Center"/>
                                     <Path Data="{StaticResource IconArrowRight}" Width="12" Height="12" Stretch="Uniform"
@@ -264,20 +264,20 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                            <Border Width="32" Height="32" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" Margin="0,0,10,0">
-                                <Path Data="{StaticResource IconSparkles}" Width="16" Height="16" Stretch="Uniform"
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                            <Border Width="30" Height="30" CornerRadius="8" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" Margin="0,0,9,0">
+                                <Path Data="{StaticResource IconSparkles}" Width="15" Height="15" Stretch="Uniform"
                                       Stroke="#0F7B4B" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="垃圾清理" FontSize="14" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="垃圾清理" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"/>
                                 <TextBlock Text="安全释放系统与软件缓存" FontSize="11" Foreground="#64748B"/>
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock Grid.Row="1" Text="{Binding CleanupCardSubtitle}" FontSize="12" Foreground="#334155"
-                                   TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="1" Text="{Binding CleanupCardSubtitle}" FontSize="11.5" Foreground="#334155"
+                                   TextWrapping="Wrap" LineHeight="17" Margin="0,0,0,8"/>
 
                         <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions>
@@ -291,7 +291,7 @@
                                     Command="{Binding OpenCleanupCommand}"
                                     AutomationProperties.AutomationId="OverviewCardCleanupButton"
                                     Style="{StaticResource FluentSecondaryButtonStyle}"
-                                    Height="30" MinWidth="108" Padding="13,0">
+                                    Height="28" MinWidth="104" Padding="12,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="进入清理" VerticalAlignment="Center"/>
                                     <Path Data="{StaticResource IconArrowRight}" Width="12" Height="12" Stretch="Uniform"
@@ -312,20 +312,20 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                            <Border Width="32" Height="32" CornerRadius="8" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,10,0">
-                                <Path Data="{StaticResource IconFolderInput}" Width="16" Height="16" Stretch="Uniform"
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                            <Border Width="30" Height="30" CornerRadius="8" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,9,0">
+                                <Path Data="{StaticResource IconFolderInput}" Width="15" Height="15" Stretch="Uniform"
                                       Stroke="#334155" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="手动模式" FontSize="14" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="手动模式" FontSize="13.5" FontWeight="Bold" Foreground="#0F172A"/>
                                 <TextBlock Text="自定义目录迁移 / 还原" FontSize="11" Foreground="#64748B"/>
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock Grid.Row="1" Text="{Binding ManualCardSubtitle}" FontSize="12" Foreground="#334155"
-                                   TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="1" Text="{Binding ManualCardSubtitle}" FontSize="11.5" Foreground="#334155"
+                                   TextWrapping="Wrap" LineHeight="17" Margin="0,0,0,8"/>
 
                         <Grid Grid.Row="2">
                             <Grid.ColumnDefinitions>
@@ -339,7 +339,7 @@
                                     Command="{Binding OpenManualModeCommand}"
                                     AutomationProperties.AutomationId="OverviewCardManualButton"
                                     Style="{StaticResource FluentSecondaryButtonStyle}"
-                                    Height="30" MinWidth="108" Padding="13,0">
+                                    Height="28" MinWidth="104" Padding="12,0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="进入手动" VerticalAlignment="Center"/>
                                     <Path Data="{StaticResource IconArrowRight}" Width="12" Height="12" Stretch="Uniform"
@@ -353,7 +353,7 @@
             </Grid>
 
             <!-- 3. 中下部：玲珑星核专属一键迁移（自适应） + AI 空间助手 -->
-            <Grid Grid.Row="3" Margin="0,0,0,10">
+            <Grid Grid.Row="3" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.15*"/>
                     <ColumnDefinition Width="10"/>
@@ -364,7 +364,7 @@
                 <Border Grid.Column="0"
                         Background="{Binding LingLongCardBackground}"
                         BorderBrush="{Binding LingLongCardBorderBrush}"
-                        BorderThickness="1" CornerRadius="10" Padding="13,10"
+                        BorderThickness="1" CornerRadius="10" Padding="12,8"
                         AutomationProperties.AutomationId="OverviewLingLongCard">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -373,7 +373,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
                                 <Path Data="{StaticResource IconZap}" Width="14" Height="14" Stretch="Uniform"
                                       Stroke="{Binding LingLongBadgeForeground}" StrokeThickness="1.9"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -388,8 +388,8 @@
                                                Foreground="{Binding LingLongBadgeForeground}"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="{Binding LingLongDescription}" FontSize="11.5" Foreground="#475569"
-                                       TextWrapping="Wrap" LineHeight="17"/>
+                            <TextBlock Text="{Binding LingLongDescription}" FontSize="11" Foreground="#475569"
+                                       TextWrapping="Wrap" LineHeight="16"/>
                         </StackPanel>
 
                         <Button Grid.Column="1"
@@ -397,7 +397,7 @@
                                 Command="{Binding OpenQuickMigrateCommand}"
                                 AutomationProperties.AutomationId="OverviewQuickMigrateButton"
                                 Style="{StaticResource FluentSecondaryButtonStyle}"
-                                Height="30" MinWidth="82" Padding="12,0" FontSize="12"
+                                Height="28" MinWidth="82" Padding="12,0" FontSize="12"
                                 VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
@@ -405,7 +405,7 @@
                 <!-- 右：AI 空间助手 -->
                 <Border Grid.Column="2"
                         Background="#EBF5FF" BorderBrush="#BFDBFE"
-                        BorderThickness="1" CornerRadius="10" Padding="13,10"
+                        BorderThickness="1" CornerRadius="10" Padding="12,8"
                         AutomationProperties.AutomationId="OverviewAiCard">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -414,7 +414,7 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,2">
                                 <Path Data="{StaticResource IconBot}" Width="14" Height="14" Stretch="Uniform"
                                       Stroke="#0078D4" StrokeThickness="1.8"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -423,7 +423,7 @@
                                            Foreground="#0F172A" VerticalAlignment="Center"/>
                             </StackPanel>
                             <TextBlock Text="不确定先清哪、先迁哪？结合磁盘扫描与安全规则给出只读建议。"
-                                       FontSize="11.5" Foreground="#334155" TextWrapping="Wrap" LineHeight="17"/>
+                                       FontSize="11" Foreground="#334155" TextWrapping="Wrap" LineHeight="16"/>
                         </StackPanel>
 
                         <Button Grid.Column="1"
@@ -431,7 +431,7 @@
                                 Command="{Binding OpenAiAssistantCommand}"
                                 AutomationProperties.AutomationId="OverviewAiAssistantButton"
                                 Style="{StaticResource FluentSoftPrimaryButtonStyle}"
-                                Background="#FFFFFF" Height="30" MinWidth="92" Padding="12,0" FontSize="12"
+                                Background="#FFFFFF" Height="28" MinWidth="92" Padding="12,0" FontSize="12"
                                 VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
@@ -446,7 +446,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- 左栏：安全资产与待办 -->
-                <Border Grid.Column="0" Style="{StaticResource FluentCardBorderStyle}" Padding="14,12" VerticalAlignment="Stretch">
+                <Border Grid.Column="0" Style="{StaticResource FluentCardBorderStyle}" Padding="13,10" VerticalAlignment="Stretch">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -456,7 +456,7 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -468,7 +468,7 @@
                         </Grid>
 
                         <!-- 行 1：迁移备份（Grid 三列布局，杜绝窄屏文字被按钮截断） -->
-                        <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8">
+                        <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,6">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -507,20 +507,20 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                     <TextBlock Text="{Binding BackupSummaryDetail}" FontSize="11" Foreground="#64748B"
-                                               TextWrapping="Wrap" LineHeight="16" Margin="0,2,0,0"/>
+                                               TextWrapping="Wrap" LineHeight="15" Margin="0,1,0,0"/>
                                 </StackPanel>
 
                                 <Button Grid.Column="2" Content="备份管理"
                                         Command="{Binding OpenBackupCenterCommand}"
                                         AutomationProperties.AutomationId="OverviewBackupCenterButton"
                                         Style="{StaticResource FluentSecondaryButtonStyle}"
-                                        Height="27" MinWidth="76" Padding="10,0" FontSize="11.5"
+                                        Height="26" MinWidth="76" Padding="10,0" FontSize="11.5"
                                         VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
                         <!-- 行 2：清理隔离区 -->
-                        <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                        <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,7">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -539,20 +539,20 @@
                                     <TextBlock Text="{Binding QuarantineSummaryTitle}" FontSize="12" FontWeight="SemiBold"
                                                Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding QuarantineSummaryDetail}" FontSize="11" Foreground="#64748B"
-                                               TextWrapping="Wrap" LineHeight="16" Margin="0,2,0,0"/>
+                                               TextWrapping="Wrap" LineHeight="15" Margin="0,1,0,0"/>
                                 </StackPanel>
 
                                 <Button Grid.Column="2" Content="查看隔离区"
                                         Command="{Binding OpenQuarantineCommand}"
                                         AutomationProperties.AutomationId="OverviewQuarantineButton"
                                         Style="{StaticResource FluentSecondaryButtonStyle}"
-                                        Height="27" MinWidth="76" Padding="10,0" FontSize="11.5"
+                                        Height="26" MinWidth="76" Padding="10,0" FontSize="11.5"
                                         VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
                         <!-- 底部轻量安全说明脚条（与右栏齐平，全屏时保持视觉平衡） -->
-                        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="2,10,0,0" VerticalAlignment="Bottom">
+                        <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="2,8,0,0" VerticalAlignment="Bottom">
                             <Path Data="{StaticResource IconLock}" Width="11.5" Height="11.5" Stretch="Uniform"
                                   Stroke="#64748B" StrokeThickness="1.8"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -565,12 +565,12 @@
                 </Border>
 
                 <!-- 右栏：最近迁移记录 / 首次使用安全 3 步指引 -->
-                <Border Grid.Column="2" Style="{StaticResource FluentCardBorderStyle}" Padding="14,12" VerticalAlignment="Stretch">
+                <Border Grid.Column="2" Style="{StaticResource FluentCardBorderStyle}" Padding="13,10" VerticalAlignment="Stretch">
                     <Grid>
                         <!-- 模式 A：有历史记录时显示最近 4 条活动 -->
                         <StackPanel Visibility="{Binding HasRecentActivities, Converter={StaticResource BoolToVisibilityConverter}}"
                                     AutomationProperties.AutomationId="OverviewRecentActivitiesPanel">
-                            <Grid Margin="0,0,0,9">
+                            <Grid Margin="0,0,0,7">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -583,11 +583,11 @@
                                         FontSize="11.5" Padding="6,1" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <ItemsControl ItemsSource="{Binding RecentActivities}">
+                            <ItemsControl ItemsSource="{Binding RecentActivities}" Margin="0,0,0,-4">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                                                CornerRadius="7" Padding="9,6" Margin="0,0,0,6">
+                                                CornerRadius="7" Padding="8,4" Margin="0,0,0,4">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto"/>
@@ -597,26 +597,26 @@
 
                                                 <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
                                                         CornerRadius="5" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding ModeBadgeText}" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                                    <TextBlock Text="{Binding ModeBadgeText}" FontSize="10" FontWeight="SemiBold" Foreground="#334155"/>
                                                 </Border>
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-                                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="12" FontWeight="SemiBold"
+                                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="11.5" FontWeight="SemiBold"
                                                                Foreground="#0F172A" TextTrimming="CharacterEllipsis"
                                                                ToolTip="{Binding SourcePath}"/>
-                                                    <TextBlock Text="{Binding SourcePath}" FontSize="10.5" Foreground="#64748B"
+                                                    <TextBlock Text="{Binding SourcePath}" FontSize="10" Foreground="#64748B"
                                                                TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
 
                                                 <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <Border Background="{Binding StageBadgeBackground}"
                                                             BorderBrush="{Binding StageBadgeBorderBrush}"
-                                                            BorderThickness="1" CornerRadius="8" Padding="7,1" HorizontalAlignment="Right">
-                                                        <TextBlock Text="{Binding StageBadgeText}" FontSize="10.5" FontWeight="SemiBold"
+                                                            BorderThickness="1" CornerRadius="8" Padding="6,1" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding StageBadgeText}" FontSize="10" FontWeight="SemiBold"
                                                                    Foreground="{Binding StageBadgeForeground}"/>
                                                     </Border>
-                                                    <TextBlock Text="{Binding UpdatedAtText}" FontSize="10" Foreground="#94A3B8"
-                                                               HorizontalAlignment="Right" Margin="0,2,2,0"/>
+                                                    <TextBlock Text="{Binding UpdatedAtText}" FontSize="9.5" Foreground="#94A3B8"
+                                                               HorizontalAlignment="Right" Margin="0,1,1,0"/>
                                                 </StackPanel>
                                             </Grid>
                                         </Border>
@@ -628,7 +628,7 @@
                         <!-- 模式 B：首次使用（无历史记录）时展示安全工作流 3 步说明 -->
                         <StackPanel Visibility="{Binding ShowOnboardingGuide, Converter={StaticResource BoolToVisibilityConverter}}"
                                     AutomationProperties.AutomationId="OverviewOnboardingPanel">
-                            <Grid Margin="0,0,0,9">
+                            <Grid Margin="0,0,0,7">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -639,7 +639,7 @@
                                            Foreground="#0F7B4B" FontWeight="Medium" VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </Grid>
 
-                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,6">
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,6" Margin="0,0,0,5">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -655,7 +655,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,6">
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,6" Margin="0,0,0,5">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -671,7 +671,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,7">
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,6">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>

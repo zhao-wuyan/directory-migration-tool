@@ -134,7 +134,7 @@ internal static class OverviewHomeCases
                     Require(mainVm.OverviewPage is OverviewPage,
                         "MainViewModel.OverviewPage must instantiate OverviewPage");
 
-                    // 2. 验证 OverviewPage 在默认窗口视口(1100x636)下无垂直滚动条，且全屏宽屏(1920x980)下画布限宽居中(<=1360)
+                    // 2. 验证 OverviewPage 在默认窗口视口(1100x636)下无垂直滚动条（含空态与满载真实数据态），且全屏宽屏(1920x980)下画布限宽居中(<=1360)
                     var overviewPage = (OverviewPage)mainVm.OverviewPage!;
                     overviewPage.Measure(new Size(1100, 636));
                     overviewPage.Arrange(new Rect(0, 0, 1100, 636));
@@ -143,6 +143,85 @@ internal static class OverviewHomeCases
                     var contentCanvas = (System.Windows.FrameworkElement)overviewPage.FindName("OverviewContentCanvas")!;
                     Require(scrollViewer.ExtentHeight <= scrollViewer.ViewportHeight + 1.0,
                         $"OverviewPage should fit default window viewport without vertical scrollbar (Extent={scrollViewer.ExtentHeight:F1}, Viewport={scrollViewer.ViewportHeight:F1})");
+
+                    // 2b. 满载态：4 张磁盘卡 + 额外磁盘提示 + 待核验备份 + 隔离区暂存 + 4 条最近迁移记录，仍不得在默认窗(1100x636)出现垂直滚动条
+                    const long GiB = 1024L * 1024L * 1024L;
+                    var populatedDrives = new[]
+                    {
+                        new SharedDriveTelemetry(@"C:\", "C:", "Windows-SSD", "Fixed", "NTFS", 951 * GiB, 547 * GiB, 404 * GiB, 42.0, true, true, true, false),
+                        new SharedDriveTelemetry(@"D:\", "D:", "软件", "Fixed", "NTFS", 1495 * GiB, 148 * GiB, 1347 * GiB, 90.0, false, true, true, true),
+                        new SharedDriveTelemetry(@"E:\", "E:", "文档", "Fixed", "ReFS", 409 * GiB, 98 * GiB, 311 * GiB, 76.0, false, true, false, false),
+                        new SharedDriveTelemetry(@"F:\", "F:", "素材", "Fixed", "NTFS", 1000 * GiB, 600 * GiB, 400 * GiB, 40.0, false, true, true, true),
+                        new SharedDriveTelemetry(@"G:\", "G:", "冷备", "Fixed", "NTFS", 1000 * GiB, 800 * GiB, 200 * GiB, 20.0, false, true, true, true)
+                    };
+                    var populatedSnapshot = new WorkspaceStateSnapshot(
+                        RefreshedAtUtc: DateTimeOffset.UtcNow,
+                        SystemDrive: "C:",
+                        IsAdministrator: true,
+                        IsDeveloperModeEnabled: false,
+                        Drives: populatedDrives,
+                        Backups: new SharedBackupSummary(2, 0, 14L * GiB, true, new Dictionary<string, int> { ["C:"] = 2 }),
+                        Quarantine: new SharedQuarantineSummary(1, 242L * 1024 * 1024, new Dictionary<string, (int, long)>()));
+                    var populatedCache = new SharedWorkspaceStateCache(TimeSpan.FromMinutes(5), _ => populatedSnapshot);
+                    DateTimeOffset sampleNow = DateTimeOffset.UtcNow;
+                    IReadOnlyList<MigrationTransactionRecord> populatedRecords = Enumerable.Range(1, 4).Select(i => new MigrationTransactionRecord
+                    {
+                        TransactionId = Guid.NewGuid(),
+                        Mode = i == 3 ? MigrationMode.Restore : MigrationMode.Migrate,
+                        Stage = MigrationStage.AwaitingUserVerification,
+                        SourcePath = $@"C:\Users\Demo\Workspace\Folder{i}",
+                        TargetPath = $@"D:\Migrated\Folder{i}",
+                        BackupPath = $@"C:\Users\Demo\Workspace\Folder{i}.bak",
+                        VerificationMode = VerificationMode.Basic,
+                        BackupState = BackupState.Deleted,
+                        UserVerifiedAtUtc = sampleNow,
+                        UpdatedAtUtc = sampleNow.AddMinutes(-i)
+                    }).ToArray();
+
+                    static void WaitWithDispatcherPump(Task task)
+                    {
+                        if (!task.IsCompleted)
+                        {
+                            var frame = new System.Windows.Threading.DispatcherFrame();
+                            _ = task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+                            System.Windows.Threading.Dispatcher.PushFrame(frame);
+                        }
+                        task.GetAwaiter().GetResult();
+                    }
+
+                    // 先验证满载磁盘 + 新手 3 步指引态
+                    var onboardingVm = new OverviewViewModel(
+                        workspaceCache: populatedCache,
+                        readTransactionsAsync: () => Task.FromResult<IReadOnlyList<MigrationTransactionRecord>>([]),
+                        readQuickMigrateSummary: () => new OverviewQuickMigrateSummary(IsReady: true, PendingCount: 0, MigratedCount: 0, MatchedGroupNames: []),
+                        readScanSnapshots: () => []);
+                    WaitWithDispatcherPump(onboardingVm.OnEnteredOverviewPageAsync(force: true));
+                    var onboardingPage = new OverviewPage { DataContext = onboardingVm };
+                    onboardingPage.Measure(new Size(1100, 636));
+                    onboardingPage.Arrange(new Rect(0, 0, 1100, 636));
+                    onboardingPage.UpdateLayout();
+                    var onboardingScroll = (System.Windows.Controls.ScrollViewer)onboardingPage.FindName("OverviewScrollViewer")!;
+                    Require(onboardingVm.HasDrives && onboardingVm.HasExtraDrives && onboardingVm.ShowOnboardingGuide,
+                        "Populated onboarding test should have drives, extra hint, and onboarding guide visible");
+                    Require(onboardingScroll.ExtentHeight <= onboardingScroll.ViewportHeight + 1.0,
+                        $"OverviewPage (populated drives + onboarding) should fit default viewport without vertical scrollbar (Extent={onboardingScroll.ExtentHeight:F1}, Viewport={onboardingScroll.ViewportHeight:F1})");
+
+                    // 再验证满载磁盘 + 4 条最近迁移记录态（真实高频使用场景）
+                    var historyVm = new OverviewViewModel(
+                        workspaceCache: populatedCache,
+                        readTransactionsAsync: () => Task.FromResult(populatedRecords),
+                        readQuickMigrateSummary: () => new OverviewQuickMigrateSummary(IsReady: true, PendingCount: 0, MigratedCount: 0, MatchedGroupNames: []),
+                        readScanSnapshots: () => []);
+                    WaitWithDispatcherPump(historyVm.OnEnteredOverviewPageAsync(force: true));
+                    var historyPage = new OverviewPage { DataContext = historyVm };
+                    historyPage.Measure(new Size(1100, 636));
+                    historyPage.Arrange(new Rect(0, 0, 1100, 636));
+                    historyPage.UpdateLayout();
+                    var historyScroll = (System.Windows.Controls.ScrollViewer)historyPage.FindName("OverviewScrollViewer")!;
+                    Require(historyVm.HasDrives && historyVm.HasExtraDrives && historyVm.HasRecentActivities && historyVm.RecentActivities.Count == 4,
+                        $"Populated history test should have drives and 4 recent activities visible (HasDrives={historyVm.HasDrives}, HasRecent={historyVm.HasRecentActivities}, Count={historyVm.RecentActivities.Count})");
+                    Require(historyScroll.ExtentHeight <= historyScroll.ViewportHeight + 1.0,
+                        $"OverviewPage (populated drives + 4 recent activities) should fit default viewport without vertical scrollbar (Extent={historyScroll.ExtentHeight:F1}, Viewport={historyScroll.ViewportHeight:F1})");
 
                     overviewPage.Measure(new Size(1920, 980));
                     overviewPage.Arrange(new Rect(0, 0, 1920, 980));
