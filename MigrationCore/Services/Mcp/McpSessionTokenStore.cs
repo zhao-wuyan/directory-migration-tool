@@ -23,12 +23,16 @@ public sealed class McpSessionTokenStore
         PropertyNameCaseInsensitive = true
     };
 
-    public string SessionFilePath { get; }
+    private readonly string? _customSessionFilePath;
+
+    public string SessionFilePath => string.IsNullOrWhiteSpace(_customSessionFilePath)
+        ? GetDefaultSessionFilePath()
+        : _customSessionFilePath;
 
     public McpSessionTokenStore(string? sessionFilePath = null)
     {
-        SessionFilePath = string.IsNullOrWhiteSpace(sessionFilePath)
-            ? GetDefaultSessionFilePath()
+        _customSessionFilePath = string.IsNullOrWhiteSpace(sessionFilePath)
+            ? null
             : sessionFilePath;
     }
 
@@ -36,9 +40,7 @@ public sealed class McpSessionTokenStore
     {
         string baseDir = MigrationRuntime.IsTestLab
             ? (Path.GetDirectoryName(MigrationRuntime.TransactionDirectory) ?? MigrationRuntime.TransactionDirectory)
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MoveWithSymlinkWPF");
+            : AppStateDirectoryService.GetProductionStateRoot(allowMigration: false);
         return Path.Combine(baseDir, "mcp-session.dat");
     }
 

@@ -32,8 +32,7 @@ public static class ScanSnapshotDevCache
     private const int FormatVersion = 1;
 
     public static string DefaultCacheDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MoveWithSymlinkWPF",
+        AppStateDirectoryService.GetProductionStateRoot(),
         "DevCache");
 
     public static string GetCacheFilePath(string driveRoot, string? cacheDirectory = null)

@@ -13,8 +13,8 @@ public static class MigrationRuntime
     public static string? TestConfigPath { get; private set; }
     public static bool IsTestLab => _volumes is not null;
     public static string TransactionDirectory => _stateDirectory ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "MoveWithSymlinkWPF", "State", "Transactions");
+        AppStateDirectoryService.GetProductionStateRoot(),
+        "State", "Transactions");
 
     public static void ConfigureFromArguments(string[] args)
     {

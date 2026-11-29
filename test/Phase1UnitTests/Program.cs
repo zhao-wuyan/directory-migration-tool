@@ -41,7 +41,8 @@ internal static class Program
             await RunGroupAsync("Phase3CleanupCases", Phase3CleanupCases.RunAsync),
             await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),
             await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync),
-            await RunGroupAsync("Phase4McpCases", Phase4McpCases.RunAsync)
+            await RunGroupAsync("Phase4McpCases", Phase4McpCases.RunAsync),
+            RunGroup("AppStateDirectoryCases", AppStateDirectoryCases.Run)
         };
 
         int totalPassed = results.Sum(r => r.Passed);

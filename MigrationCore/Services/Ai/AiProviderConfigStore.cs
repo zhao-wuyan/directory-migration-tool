@@ -39,8 +39,8 @@ public sealed class AiProviderConfigStore
         else
         {
             _directoryPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MoveWithSymlinkWPF", "State", "Ai");
+                AppStateDirectoryService.GetProductionStateRoot(),
+                "State", "Ai");
         }
 
         _configPath = Path.Combine(_directoryPath, ConfigFileName);

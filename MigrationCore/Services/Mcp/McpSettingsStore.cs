@@ -28,9 +28,7 @@ public sealed class McpSettingsStore
     {
         string baseDir = MigrationRuntime.IsTestLab
             ? (Path.GetDirectoryName(MigrationRuntime.TransactionDirectory) ?? MigrationRuntime.TransactionDirectory)
-            : Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MoveWithSymlinkWPF");
+            : AppStateDirectoryService.GetProductionStateRoot();
         return Path.Combine(baseDir, "mcp-settings.json");
     }
 

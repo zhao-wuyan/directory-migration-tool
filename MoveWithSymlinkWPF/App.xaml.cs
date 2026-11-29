@@ -23,6 +23,12 @@ public partial class App : Application
             return;
         }
 
+        // 生产启动阶段执行一次幂等状态目录检查：新用户用 %LocalAppData%\ShiftSpace，老用户安全迁移旧目录
+        if (!MigrationCore.Services.MigrationRuntime.IsTestLab)
+        {
+            MigrationCore.Services.AppStateDirectoryService.EnsureProductionInitialized();
+        }
+
         base.OnStartup(e);
 
 #if DEBUG

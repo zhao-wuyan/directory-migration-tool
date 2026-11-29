@@ -42,7 +42,9 @@ public sealed record SafetyPolicyEnvironment(
 
         var toolDirs = CollectValid(
             AppContext.BaseDirectory,
-            MigrationRuntime.TransactionDirectory);
+            MigrationRuntime.TransactionDirectory,
+            AppStateDirectoryService.NewStateRoot,
+            AppStateDirectoryService.LegacyStateRoot);
 
         return new SafetyPolicyEnvironment(
             windowsDirs,
