@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -22,6 +23,7 @@ public sealed class McpNamedPipeServer : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _acceptLoopTask;
+    private Task? _sessionSelfHealTask;
     private string? _pipeName;
     private string? _sessionToken;
     private string? _currentUserSid;
@@ -92,12 +94,13 @@ public sealed class McpNamedPipeServer : IDisposable
                 _cts = new CancellationTokenSource();
                 CancellationToken ct = _cts.Token;
                 _acceptLoopTask = Task.Run(() => RunAcceptLoopAsync(firstPipe, pipeName, userSid, token, ct), CancellationToken.None);
+                _sessionSelfHealTask = Task.Run(() => RunSessionSelfHealLoopAsync(pipeName, token, ct), CancellationToken.None);
                 return descriptor;
             }
             catch
             {
                 firstPipe.Dispose();
-                _tokenStore.DeleteSessionFile();
+                _tokenStore.DeleteSessionFileIfOwnedByCurrentProcess(pipeName);
                 throw;
             }
         }
@@ -106,21 +109,110 @@ public sealed class McpNamedPipeServer : IDisposable
     public void Stop()
     {
         CancellationTokenSource? ctsToCancel;
+        string? ownedPipeName;
         lock (_lifecycleSync)
         {
             ctsToCancel = _cts;
+            ownedPipeName = _pipeName;
             _cts = null;
             _pipeName = null;
             _sessionToken = null;
             _acceptLoopTask = null;
+            _sessionSelfHealTask = null;
         }
 
-        _tokenStore.DeleteSessionFile();
+        _tokenStore.DeleteSessionFileIfOwnedByCurrentProcess(ownedPipeName);
 
         if (ctsToCancel is not null)
         {
             try { ctsToCancel.Cancel(); } catch { }
             ctsToCancel.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 校验当前运行中 MCP 服务对应的 mcp-session.dat 是否健康：
+    /// 若文件丢失、损坏，或被已退出的旧进程/异常进程覆盖，立即重写回当前存活主进程的会话描述。
+    /// 若被另一个仍在运行的活跃主进程接管，则尊重该活跃实例而不争抢覆盖。
+    /// </summary>
+    public bool EnsureSessionFileHealthy()
+    {
+        string? pipeName;
+        string? sessionToken;
+        lock (_lifecycleSync)
+        {
+            if (_disposed || _cts is null || _cts.IsCancellationRequested || _pipeName is null || _sessionToken is null)
+            {
+                return false;
+            }
+            pipeName = _pipeName;
+            sessionToken = _sessionToken;
+        }
+
+        return EnsureSessionFileHealthyCore(pipeName, sessionToken);
+    }
+
+    private async Task RunSessionSelfHealLoopAsync(string pipeName, string sessionToken, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(3000, ct).ConfigureAwait(false);
+                if (ct.IsCancellationRequested) break;
+                EnsureSessionFileHealthyCore(pipeName, sessionToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                // 自愈巡检为非致命守护逻辑，忽略瞬时 IO 竞争
+            }
+        }
+    }
+
+    private bool EnsureSessionFileHealthyCore(string pipeName, string sessionToken)
+    {
+        if (_tokenStore.TryReadDescriptorMetadata(out McpSessionDescriptor? existing) && existing is not null)
+        {
+            if (existing.ProcessId == Environment.ProcessId
+                && string.Equals(existing.PipeName, pipeName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (existing.ProcessId != Environment.ProcessId && IsProcessAlive(existing.ProcessId))
+            {
+                // 另一个真实存活的主程序实例正在接管会话，避免双实例互相抢写
+                return false;
+            }
+        }
+
+        lock (_lifecycleSync)
+        {
+            if (_disposed || _cts is null || _cts.IsCancellationRequested || !string.Equals(_pipeName, pipeName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            _tokenStore.WriteSession(pipeName, sessionToken, McpControlPlaneDispatcher.ProtocolVersion);
+            return true;
+        }
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using Process proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch
+        {
+            return false;
         }
     }
 

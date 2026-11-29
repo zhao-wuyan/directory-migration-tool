@@ -148,6 +148,7 @@
                     </Grid>
 
                     <CheckBox Grid.Column="1"
+                              Style="{StaticResource FluentToggleSwitchStyle}"
                               IsChecked="{Binding OnlyShowPendingActionable, Mode=TwoWay}"
                               VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="0,0,10,0">
                         <TextBlock Text="仅看可添加" FontSize="11" Foreground="#334155"/>

@@ -80,17 +80,18 @@ if ($shouldIncrementVersion) {
     }
 }
 
-# Always update .csproj file to sync with version.json
-Write-Host "Updating project file with version $newVersion..." -ForegroundColor Yellow
-$csprojFile = "MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj"
-$csprojContent = Get-Content $csprojFile -Encoding UTF8 -Raw
-
-$csprojContent = $csprojContent -replace '<Version>[\d.]+</Version>', "<Version>$newVersion</Version>"
-$csprojContent = $csprojContent -replace '<AssemblyVersion>[\d.]+</AssemblyVersion>', "<AssemblyVersion>$newVersion.0</AssemblyVersion>"
-$csprojContent = $csprojContent -replace '<FileVersion>[\d.]+</FileVersion>', "<FileVersion>$newVersion.0</FileVersion>"
-
-$csprojContent | Set-Content $csprojFile -Encoding UTF8 -NoNewline
-Write-Host "Project file updated with version $newVersion" -ForegroundColor Green
+# Always update .csproj files to sync with version.json
+Write-Host "Updating project files with version $newVersion..." -ForegroundColor Yellow
+foreach ($csprojFile in @("MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj", "MoveFolder.McpBridge\MoveFolder.McpBridge.csproj")) {
+    if (Test-Path $csprojFile) {
+        $csprojContent = Get-Content $csprojFile -Encoding UTF8 -Raw
+        $csprojContent = $csprojContent -replace '<Version>[\d.]+</Version>', "<Version>$newVersion</Version>"
+        $csprojContent = $csprojContent -replace '<AssemblyVersion>[\d.]+</AssemblyVersion>', "<AssemblyVersion>$newVersion.0</AssemblyVersion>"
+        $csprojContent = $csprojContent -replace '<FileVersion>[\d.]+</FileVersion>', "<FileVersion>$newVersion.0</FileVersion>"
+        $csprojContent | Set-Content $csprojFile -Encoding UTF8 -NoNewline
+    }
+}
+Write-Host "Project files updated with version $newVersion" -ForegroundColor Green
 Write-Host ""
 
 # Check .NET SDK
@@ -118,6 +119,65 @@ switch ($modeLower) {
 
 $results = @()
 
+# Build NativeAOT ShiftSpace.McpBridge once and stage compressed embedded payload for WPF single-file exe
+if ($publishSelfContained -or $publishFrameworkDependent) {
+    Write-Host "========================================" -ForegroundColor Magenta
+    Write-Host "  Building NativeAOT ShiftSpace.McpBridge" -ForegroundColor Magenta
+    Write-Host "  原生零依赖 MCP 桥接进程（将压缩内嵌至主程序）" -ForegroundColor Magenta
+    Write-Host "========================================" -ForegroundColor Magenta
+    Write-Host ""
+
+    $aotOutDir = "MoveFolder.McpBridge\bin\publish\win-x64-aot"
+    Remove-Item -Path $aotOutDir -Recurse -Force -ErrorAction SilentlyContinue
+
+    dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
+        -c Release -r win-x64 `
+        -o $aotOutDir --nologo
+
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Failed to publish NativeAOT ShiftSpace.McpBridge"
+        exit 1
+    }
+
+    $aotExePath = Join-Path $aotOutDir "ShiftSpace.McpBridge.exe"
+    if (-not (Test-Path $aotExePath)) {
+        Write-Error "NativeAOT ShiftSpace.McpBridge.exe not found at $aotExePath"
+        exit 1
+    }
+
+    $stageDir = "MoveWithSymlinkWPF\obj\EmbeddedMcpBridge"
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+    $gzPath = Join-Path $stageDir "ShiftSpace.McpBridge.exe.gz"
+    $shaPath = Join-Path $stageDir "ShiftSpace.McpBridge.exe.sha256"
+
+    $inStream = [System.IO.File]::OpenRead((Resolve-Path $aotExePath).Path)
+    $outStream = [System.IO.File]::Create((Join-Path (Resolve-Path $stageDir).Path "ShiftSpace.McpBridge.exe.gz"))
+    $gzStream = New-Object System.IO.Compression.GZipStream($outStream, [System.IO.Compression.CompressionLevel]::Optimal)
+    try {
+        $inStream.CopyTo($gzStream)
+    } finally {
+        $gzStream.Dispose()
+        $outStream.Dispose()
+        $inStream.Dispose()
+    }
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    $hashStream = [System.IO.File]::OpenRead((Resolve-Path $aotExePath).Path)
+    try {
+        $hashBytes = $sha256.ComputeHash($hashStream)
+        $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $hashStream.Dispose()
+        $sha256.Dispose()
+    }
+    [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $stageDir).Path "ShiftSpace.McpBridge.exe.sha256"), $hashHex, [System.Text.Encoding]::ASCII)
+
+    $rawSizeMB = [math]::Round((Get-Item $aotExePath).Length / 1MB, 2)
+    $gzSizeMB = [math]::Round((Get-Item $gzPath).Length / 1MB, 2)
+    Write-Host "NativeAOT ShiftSpace.McpBridge ready: $rawSizeMB MB raw -> $gzSizeMB MB GZip embedded (SHA256: $($hashHex.Substring(0, 12))...)" -ForegroundColor Green
+    Write-Host ""
+}
+
 # Publish Self-Contained version
 if ($publishSelfContained) {
     Write-Host "========================================" -ForegroundColor Magenta
@@ -132,7 +192,7 @@ if ($publishSelfContained) {
     Write-Host ""
     
     # Publish the WPF application
-    Write-Host "Publishing as single-file executable with embedded runtime..." -ForegroundColor Yellow
+    Write-Host "Publishing as single-file executable with embedded runtime and MCP Bridge..." -ForegroundColor Yellow
     dotnet publish MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj `
         -p:PublishProfile=win-x64 `
         -c Release
@@ -153,17 +213,6 @@ if ($publishSelfContained) {
             Move-Item -Path $originalExe -Destination $versionedExe -Force
             Write-Host "Renamed executable with version number" -ForegroundColor Green
         }
-
-        Write-Host "Publishing ShiftSpace.McpBridge (Self-Contained single-file)..." -ForegroundColor Yellow
-        dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
-            -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-            -o $publishDir --nologo
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "ShiftSpace.McpBridge.exe bundled alongside main executable" -ForegroundColor Green
-        } else {
-            Write-Warning "Failed to publish ShiftSpace.McpBridge for Self-Contained mode"
-        }
         
         $exeFile = Get-Item $versionedExe
         $exeSize = [math]::Round($exeFile.Length/1MB, 2)
@@ -173,7 +222,7 @@ if ($publishSelfContained) {
             Name = "清移空间助手-v$newVersion.exe"
             Size = "$exeSize MB"
             Path = $publishDir
-            Runtime = "包含完整 .NET 10.0 运行时"
+            Runtime = "包含完整 .NET 10.0 运行时 + 内嵌 NativeAOT MCP Bridge（运行按需自动释放）"
         }
     }
 }
@@ -214,17 +263,6 @@ if ($publishFrameworkDependent) {
             Move-Item -Path $originalExe -Destination $versionedExe -Force
             Write-Host "Renamed executable with version number" -ForegroundColor Green
         }
-
-        Write-Host "Publishing ShiftSpace.McpBridge (Framework-Dependent single-file)..." -ForegroundColor Yellow
-        dotnet publish MoveFolder.McpBridge\MoveFolder.McpBridge.csproj `
-            -c Release -r win-x64 --self-contained false `
-            -p:PublishSingleFile=true `
-            -o $publishDir --nologo
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "ShiftSpace.McpBridge.exe bundled alongside lite executable" -ForegroundColor Green
-        } else {
-            Write-Warning "Failed to publish ShiftSpace.McpBridge for Framework-Dependent mode"
-        }
         
         $exeFile = Get-Item $versionedExe
         $exeSize = [math]::Round($exeFile.Length/1MB, 2)
@@ -234,7 +272,7 @@ if ($publishFrameworkDependent) {
             Name = "清移空间助手-v$newVersion-lite.exe"
             Size = "$exeSize MB"
             Path = $publishDir
-            Runtime = "需要系统安装 .NET 10.0 Desktop Runtime"
+            Runtime = "需要系统安装 .NET 10.0 Desktop Runtime | 内嵌 NativeAOT MCP Bridge（运行按需自动释放）"
         }
     }
 }

@@ -1,8 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>x64;x86;AnyCPU</Platforms>
@@ -10,7 +10,21 @@
     <AssemblyName>ShiftSpace.McpBridge</AssemblyName>
     <RootNamespace>MoveFolder.McpBridge</RootNamespace>
     <Product>清移空间助手 MCP Bridge</Product>
-    <Description>普通权限本地 stdio MCP 桥接进程（受限 Named Pipe 通信，物理零执行权）</Description>
+    <Description>普通权限本地 stdio MCP 桥接进程（NativeAOT 零运行时依赖，受限 Named Pipe 通信，物理零执行权）</Description>
+    <Version>1.1.7</Version>
+    <AssemblyVersion>1.1.7.0</AssemblyVersion>
+    <FileVersion>1.1.7.0</FileVersion>
+    <DefineConstants>$(DefineConstants);MCP_BRIDGE_STANDALONE</DefineConstants>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+
+    <!-- NativeAOT 体积优化配置：零反射、零 .NET 运行时依赖，供 lite 与 selfcontained 共享 -->
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StripSymbols>true</StripSymbols>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
@@ -18,13 +32,15 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
+  <!-- 仅链接共享的轻量 MCP IPC 客户端与基础帧契约（零反射源生成 JSON，单真相源） -->
   <ItemGroup>
-    <ProjectReference Include="..\MigrationCore\MigrationCore.csproj" />
+    <Compile Include="..\MigrationCore\Models\Mcp\McpWireContracts.cs" Link="Contracts\McpWireContracts.cs" />
+    <Compile Include="..\MigrationCore\Services\Mcp\McpSessionTokenStore.cs" Link="Ipc\McpSessionTokenStore.cs" />
+    <Compile Include="..\MigrationCore\Services\Mcp\McpNamedPipeClient.cs" Link="Ipc\McpNamedPipeClient.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.5" />
-    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
 
 </Project>

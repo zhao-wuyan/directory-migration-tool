@@ -26,6 +26,9 @@ internal static class Program
 
     private static async Task<int> Main()
     {
+        // 严禁单元测试中构造 MainViewModel 时读写生产 mcp-settings.json 或覆盖运行中主程序的 mcp-session.dat
+        AiAssistantViewModel.SuppressAutoInitializeMcpHostForTests = true;
+
         var results = new List<GroupResult>
         {
             RunGroup("PolicyCases", RunPolicyCases),

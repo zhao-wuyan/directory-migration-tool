@@ -61,11 +61,7 @@ public sealed class McpControlPlaneDispatcher
         "auto_acknowledge_l3_or_disclaimer"
     ];
 
-    public static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
+    public static readonly JsonSerializerOptions JsonOptions = McpWireJson.Options;
 
     private readonly IAiAnalysisToolset _toolset;
     private readonly IMcpHostCoordinator _coordinator;

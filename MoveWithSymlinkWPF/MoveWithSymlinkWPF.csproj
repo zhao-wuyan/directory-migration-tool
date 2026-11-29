@@ -2,8 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
@@ -70,6 +69,16 @@
     <EmbeddedResource Include="..\quick-migrate.json">
       <Link>Resources\quick-migrate.json</Link>
       <LogicalName>quick-migrate.json</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!-- 嵌入 NativeAOT 压缩后的 ShiftSpace.McpBridge.exe（由 publish.ps1 预生成，缺失时不阻断日常开发构建） -->
+  <ItemGroup>
+    <EmbeddedResource Include="obj\EmbeddedMcpBridge\ShiftSpace.McpBridge.exe.gz" Condition="Exists('obj\EmbeddedMcpBridge\ShiftSpace.McpBridge.exe.gz')">
+      <LogicalName>ShiftSpace.McpBridge.exe.gz</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="obj\EmbeddedMcpBridge\ShiftSpace.McpBridge.exe.sha256" Condition="Exists('obj\EmbeddedMcpBridge\ShiftSpace.McpBridge.exe.sha256')">
+      <LogicalName>ShiftSpace.McpBridge.exe.sha256</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

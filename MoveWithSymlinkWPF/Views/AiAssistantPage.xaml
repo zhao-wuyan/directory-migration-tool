@@ -658,11 +658,17 @@
                             </DockPanel>
 
                             <CheckBox IsChecked="{Binding IsMcpEnabled, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpMasterEnableCheck"
-                                      FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,6"
-                                      Content="开启本地 MCP 服务（供 Claude Desktop / Cursor / Codex / Antigravity 接入）"/>
-                            <TextBlock Text="{Binding McpStatusDetailText}" FontSize="11" Foreground="#475569" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding McpFeedbackMessage}" FontSize="11" FontWeight="SemiBold" Foreground="#0078D4" TextWrapping="Wrap" Margin="0,6,0,0"
+                                      Padding="2,5" Margin="0,0,0,4">
+                                <StackPanel>
+                                    <TextBlock Text="开启本地 MCP 服务" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                    <TextBlock Text="供 Claude Desktop / Cursor / Codex / Antigravity 接入（首次开启时自动释放独立 Bridge）"
+                                               FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <TextBlock Text="{Binding McpStatusDetailText}" FontSize="11" Foreground="#475569" TextWrapping="Wrap" Margin="2,2,0,0"/>
+                            <TextBlock Text="{Binding McpFeedbackMessage}" FontSize="11" FontWeight="SemiBold" Foreground="#0078D4" TextWrapping="Wrap" Margin="2,5,0,0"
                                        Visibility="{Binding HasMcpFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
                         </StackPanel>
                     </Border>
@@ -670,24 +676,50 @@
                     <!-- 卡片 2：细粒度权限开关与永久锁定红线 -->
                     <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="外部 MCP 权限控制" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,8"/>
+                            <TextBlock Text="外部 MCP 权限控制" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,6"/>
 
                             <CheckBox IsChecked="{Binding McpAllowScanTrigger, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpAllowScanCheck"
-                                      FontSize="11.5" Foreground="#1E293B" Margin="0,0,0,6"
-                                      Content="允许触发只读扫描（磁盘扫描 / 垃圾清理扫描，复用缓存与异步进度）"/>
+                                      Padding="4,6">
+                                <StackPanel>
+                                    <TextBlock Text="允许触发只读扫描" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
+                                    <TextBlock Text="磁盘扫描 / 垃圾清理扫描，优先复用缓存并支持异步进度轮询" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Height="1" Background="#F1F5F9" Margin="4,1"/>
+
                             <CheckBox IsChecked="{Binding McpAllowQueueStaging, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpAllowStageCheck"
-                                      FontSize="11.5" Foreground="#1E293B" Margin="0,0,0,6"
-                                      Content="允许提交建议与暂存待迁移清单（L3 强锁不自动确认，绝不改动已有手工项）"/>
+                                      Padding="4,6">
+                                <StackPanel>
+                                    <TextBlock Text="允许提交建议与暂存待迁移清单" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
+                                    <TextBlock Text="L3 风险项强锁不自动确认，绝不改动已有手工勾选条目" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Height="1" Background="#F1F5F9" Margin="4,1"/>
+
                             <CheckBox IsChecked="{Binding McpAllowUiNavigation, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpAllowNavigateCheck"
-                                      FontSize="11.5" Foreground="#1E293B" Margin="0,0,0,6"
-                                      Content="允许弹出「AI 建议统一审阅」窗口并引导跳转至待确认页面"/>
+                                      Padding="4,6">
+                                <StackPanel>
+                                    <TextBlock Text="允许弹出「AI 建议统一审阅」窗口并引导跳转页面" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
+                                    <TextBlock Text="仅限白名单待确认页面；执行中或存在模态窗时自动拒绝" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Height="1" Background="#F1F5F9" Margin="4,1"/>
+
                             <CheckBox IsChecked="{Binding McpAllowBringToFront, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpAllowBringToFrontCheck"
-                                      FontSize="11.5" Foreground="#475569" Margin="0,0,0,10"
-                                      Content="引导跳转或弹窗时允许将主窗口置顶前台（关闭时仅温和闪烁任务栏提醒）"/>
+                                      Padding="4,6" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="引导跳转或弹窗时允许将主窗口置顶前台" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
+                                    <TextBlock Text="关闭时仅温和闪烁任务栏提醒，不抢占当前输入焦点" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
 
                             <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="10,8">
                                 <StackPanel>
@@ -709,16 +741,67 @@
                                                Visibility="{Binding HasMcpCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                     <Button Command="{Binding CopyMcpConfigJsonCommand}"
                                             AutomationProperties.AutomationId="McpCopyConfigButton"
-                                            Style="{StaticResource FluentPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11">
+                                            Style="{StaticResource FluentPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11"
+                                            Visibility="{Binding ShowMcpConfigPreview, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <TextBlock Text="复制 MCP 配置"/>
                                     </Button>
                                 </StackPanel>
                                 <TextBlock Text="外部 Agent 接入配置（stdio）" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock Text="将以下配置粘贴到支持 MCP 的客户端配置中；Bridge 以普通权限启动并通过 DPAPI 令牌自动连接当前运行的主程序，不开放网络端口。"
-                                       FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                            <TextBox Text="{Binding McpConfigJsonPreview, Mode=OneWay}"
-                                     Style="{StaticResource McpJsonPreviewTextBoxStyle}"/>
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10"
+                                    Visibility="{Binding ShowMcpConfigPlaceholder, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="{Binding McpConfigPlaceholderText}" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"/>
+                            </Border>
+                            <StackPanel Visibility="{Binding ShowMcpConfigPreview, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="将以下配置粘贴到支持 MCP 的客户端配置中；Bridge 以普通权限启动并通过 DPAPI 令牌自动连接当前运行的主程序，不开放网络端口。"
+                                           FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <TextBox Text="{Binding McpConfigJsonPreview, Mode=OneWay}"
+                                         Style="{StaticResource McpJsonPreviewTextBoxStyle}"/>
+
+                                <!-- 接入后快速触发提示词（一键复制发给外部 AI） -->
+                                <Border Height="1" Background="#F1F5F9" Margin="0,12,0,10"/>
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding McpPromptCopyFeedbackMessage}"
+                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#0F7B4B" VerticalAlignment="Center"
+                                               Visibility="{Binding HasMcpPromptCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                    <TextBlock Text="接入后怎么触发？一键复制提示词发给外部 AI" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Text="配置好客户端并重启连接后，点击下方任意场景即可复制对应提示词，粘贴到 Claude / Cursor / Codex / Antigravity 对话框即可自动调用 shiftspace MCP。"
+                                           FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <ItemsControl ItemsSource="{Binding McpStarterPrompts}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,6,6">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right"
+                                                            Command="{Binding DataContext.CopyMcpStarterPromptCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource FluentSecondaryButtonStyle}"
+                                                            Height="24" MinWidth="46" Padding="8,0" FontSize="10.5"
+                                                            VerticalAlignment="Center" Margin="8,0,0,0"
+                                                            ToolTip="{Binding PromptText}">
+                                                        <TextBlock Text="复制"/>
+                                                    </Button>
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Badge}" FontSize="9.5" FontWeight="SemiBold" Foreground="#0078D4"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Summary}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

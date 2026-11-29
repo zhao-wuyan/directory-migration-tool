@@ -118,6 +118,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <CheckBox Grid.Column="0"
+                                      Style="{StaticResource FluentToggleSwitchStyle}"
                                       Content="统一目标目录"
                                       IsChecked="{Binding UseUnifiedTarget}"
                                       FontSize="12.5"
@@ -144,13 +145,14 @@
                         </Grid>
 
                         <CheckBox Grid.Column="1"
+                                  Style="{StaticResource FluentToggleSwitchStyle}"
                                   Content="完整内容哈希（可选）"
                                   IsChecked="{Binding UseContentHash}"
                                   FontSize="12.5"
                                   Foreground="#4B5563"
                                   VerticalAlignment="Center"
                                   Margin="16,0,0,0"
-                                  ToolTip="默认执行快速核对（相对路径清单、文件大小与必要元数据）；勾选后会额外计算完整内容 SHA-256 哈希，耗时较长。"/>
+                                  ToolTip="默认执行快速核对（相对路径清单、文件大小与必要元数据）；开启后会额外计算完整内容 SHA-256 哈希，耗时较长。"/>
                     </Grid>
                 </Border>
             </Grid>

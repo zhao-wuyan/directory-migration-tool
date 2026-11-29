@@ -17,11 +17,6 @@ namespace MigrationCore.Services.Mcp;
 public sealed class McpSessionTokenStore
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("MoveFolder.Mcp.SessionToken.v1");
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
 
     private readonly string? _customSessionFilePath;
 
@@ -38,9 +33,16 @@ public sealed class McpSessionTokenStore
 
     public static string GetDefaultSessionFilePath()
     {
+#if MCP_BRIDGE_STANDALONE
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string newRoot = Path.Combine(localAppData, "ShiftSpace");
+        string legacyRoot = Path.Combine(localAppData, "MoveWithSymlinkWPF");
+        string baseDir = Directory.Exists(newRoot) || !Directory.Exists(legacyRoot) ? newRoot : legacyRoot;
+#else
         string baseDir = MigrationRuntime.IsTestLab
             ? (Path.GetDirectoryName(MigrationRuntime.TransactionDirectory) ?? MigrationRuntime.TransactionDirectory)
             : AppStateDirectoryService.GetProductionStateRoot(allowMigration: false);
+#endif
         return Path.Combine(baseDir, "mcp-session.dat");
     }
 
@@ -100,7 +102,7 @@ public sealed class McpSessionTokenStore
         }
 
         string tempPath = SessionFilePath + ".tmp";
-        string json = JsonSerializer.Serialize(descriptor, JsonOptions);
+        string json = JsonSerializer.Serialize(descriptor, McpSessionJsonContext.Default.McpSessionDescriptor);
         File.WriteAllText(tempPath, json, Encoding.UTF8);
         ApplyCurrentUserOnlyAcl(tempPath);
         File.Move(tempPath, SessionFilePath, overwrite: true);
@@ -123,7 +125,7 @@ public sealed class McpSessionTokenStore
         try
         {
             string json = File.ReadAllText(SessionFilePath, Encoding.UTF8);
-            McpSessionDescriptor? parsed = JsonSerializer.Deserialize<McpSessionDescriptor>(json, JsonOptions);
+            McpSessionDescriptor? parsed = JsonSerializer.Deserialize(json, McpSessionJsonContext.Default.McpSessionDescriptor);
             if (parsed is null
                 || string.IsNullOrWhiteSpace(parsed.PipeName)
                 || string.IsNullOrWhiteSpace(parsed.ProtectedTokenBase64))
@@ -157,6 +159,28 @@ public sealed class McpSessionTokenStore
         }
     }
 
+    public bool TryReadDescriptorMetadata(out McpSessionDescriptor? descriptor)
+    {
+        descriptor = null;
+        if (!File.Exists(SessionFilePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            string json = File.ReadAllText(SessionFilePath, Encoding.UTF8);
+            descriptor = JsonSerializer.Deserialize(json, McpSessionJsonContext.Default.McpSessionDescriptor);
+            return descriptor is not null
+                && !string.IsNullOrWhiteSpace(descriptor.PipeName)
+                && !string.IsNullOrWhiteSpace(descriptor.ProtectedTokenBase64);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public void DeleteSessionFile()
     {
         try
@@ -168,6 +192,45 @@ public sealed class McpSessionTokenStore
         }
         catch
         {
+        }
+    }
+
+    /// <summary>
+    /// 仅当 mcp-session.dat 归属当前进程（且匹配指定管道名，若传入）或文件已损坏时才删除，
+    /// 严禁误删另一个仍在运行的主程序实例的活跃会话文件。
+    /// </summary>
+    public bool DeleteSessionFileIfOwnedByCurrentProcess(string? expectedPipeName = null) =>
+        DeleteSessionFileIfOwnedBy(Environment.ProcessId, expectedPipeName);
+
+    public bool DeleteSessionFileIfOwnedBy(int ownerProcessId, string? expectedPipeName = null)
+    {
+        try
+        {
+            if (!File.Exists(SessionFilePath))
+            {
+                return false;
+            }
+
+            if (TryReadDescriptorMetadata(out McpSessionDescriptor? existing) && existing is not null)
+            {
+                if (existing.ProcessId != ownerProcessId)
+                {
+                    return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(expectedPipeName)
+                    && !string.Equals(existing.PipeName, expectedPipeName, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            File.Delete(SessionFilePath);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

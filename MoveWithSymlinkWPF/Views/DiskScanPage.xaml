@@ -164,7 +164,8 @@
             <DockPanel Grid.Row="2" Margin="0,0,0,9">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <CheckBox IsChecked="{Binding ShowFilesInTree}" Content="显示文件" FontSize="11.5" Foreground="#475569"
-                              VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="默认只显示可浏览/可迁移的文件夹；勾选后可查看单个大文件"/>
+                              Style="{StaticResource FluentToggleSwitchStyle}"
+                              VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="默认只显示可浏览/可迁移的文件夹；开启后可查看单个大文件"/>
                     <Border Background="#EEF2F6" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="2" Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="目录树" Command="{Binding SwitchToTreeViewCommand}"

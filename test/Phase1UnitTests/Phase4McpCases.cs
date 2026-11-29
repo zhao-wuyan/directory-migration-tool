@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.IO.Pipes;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MigrationCore.Models;
@@ -14,6 +16,7 @@ using MigrationCore.Services.Cleanup;
 using MigrationCore.Services.Mcp;
 using MigrationCore.Services.Safety;
 using MigrationCore.Services.Scanning;
+using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.ViewModels;
 
 internal static class Phase4McpCases
@@ -182,6 +185,64 @@ internal static class Phase4McpCases
             }
         });
 
+        await test("mcp-session-ownership-guard-stale-error-and-self-heal", async () =>
+        {
+            Require(AiAssistantViewModel.SuppressAutoInitializeMcpHostForTests,
+                "单元测试进程必须开启 SuppressAutoInitializeMcpHostForTests，防止污染生产 mcp-session.dat");
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "MoveFolderMcpSelfHeal_" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tempDir);
+            string sessionPath = Path.Combine(tempDir, "mcp-session.dat");
+            var tokenStore = new McpSessionTokenStore(sessionPath);
+            var toolset = new ReadOnlyAiAnalysisToolset();
+            var stub = new StubMcpCoordinator();
+            var dispatcher = new McpControlPlaneDispatcher(toolset, stub);
+
+            try
+            {
+                using var server = new McpNamedPipeServer(dispatcher, tokenStore);
+                McpSessionDescriptor liveDesc = server.Start();
+                var client = new McpNamedPipeClient(tokenStore, connectTimeoutMs: 3000);
+
+                // 1. 模拟会话文件被已退出进程（死 PID）覆盖 -> 客户端必须返回 StaleSession（与 AppUnavailable 区分）
+                McpSessionDescriptor staleDesc = liveDesc with
+                {
+                    ProcessId = 999999,
+                    PipeName = "MoveFolder.Mcp.deadbeef.00000000"
+                };
+                File.WriteAllText(sessionPath, JsonSerializer.Serialize(staleDesc, McpSessionJsonContext.Default.McpSessionDescriptor), Encoding.UTF8);
+
+                McpIpcResponse staleResp = await client.InvokeAsync("get_capabilities");
+                Require(!staleResp.Ok && staleResp.ErrorCode == McpErrorCodes.StaleSession,
+                    $"死 PID 会话文件必须返回 StaleSession，实际：{staleResp.ErrorCode} ({staleResp.ErrorMessage})");
+
+                // 2. 归属权保护：非当前拥有者不应删除别进程的会话文件
+                Require(!tokenStore.DeleteSessionFileIfOwnedByCurrentProcess(liveDesc.PipeName),
+                    "DeleteSessionFileIfOwnedByCurrentProcess 不应删除归属其他 PID 的会话文件");
+                Require(File.Exists(sessionPath), "受保护的会话文件应仍存在");
+
+                // 3. 服务端自愈巡检检测到死 PID 覆盖后，必须立即重写回自身有效会话并恢复 IPC 调用
+                bool healed = server.EnsureSessionFileHealthy();
+                Require(healed, "EnsureSessionFileHealthy 应检测到死 PID 并触发自愈重写");
+                McpIpcResponse healedResp = await client.InvokeAsync("get_capabilities");
+                Require(healedResp.Ok && healedResp.Result.HasValue,
+                    $"自愈后应恢复真实 Named Pipe 调用，实际：{healedResp.ErrorCode} {healedResp.ErrorMessage}");
+
+                // 4. 若会话文件被外力误删，自愈也应立即恢复
+                File.Delete(sessionPath);
+                Require(server.EnsureSessionFileHealthy(), "文件丢失时 EnsureSessionFileHealthy 应重新写入");
+                McpIpcResponse afterDeleteHeal = await client.InvokeAsync("get_capabilities");
+                Require(afterDeleteHeal.Ok, $"删文件自愈后调用应成功：{afterDeleteHeal.ErrorMessage}");
+
+                // 5. 健康状态下再次巡检应返回 false（零冗余写盘）
+                Require(!server.EnsureSessionFileHealthy(), "会话文件健康时不应重复写盘");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        });
+
         await test("mcp-real-stdio-bridge-protocol-smoke", async () =>
         {
             string? bridgeExe = LocateBuiltBridgeExe();
@@ -267,9 +328,92 @@ internal static class Phase4McpCases
             }
         });
 
+        await test("mcp-bridge-deployment-extract-skip-and-hotswap", () =>
+        {
+            // 0. 生产默认部署路径必须落在 ProgramData\ShiftSpace 下且不包含当前 Windows 用户名
+            string defaultPath = McpBridgeDeploymentService.GetDefaultBridgeExecutablePath();
+            string expectedPrefix = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "ShiftSpace");
+            Require(defaultPath.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase)
+                && defaultPath.EndsWith("ShiftSpace.McpBridge.exe", StringComparison.OrdinalIgnoreCase),
+                $"默认 Bridge 路径应位于 ProgramData\\ShiftSpace 下，实际：{defaultPath}");
+            if (!string.IsNullOrWhiteSpace(Environment.UserName))
+            {
+                Require(!defaultPath.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase),
+                    $"默认 Bridge 路径不应泄露当前用户名：{defaultPath}");
+            }
+
+            string tempDir = Path.Combine(Path.GetTempPath(), "ShiftSpaceBridgeDeployTest_" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                byte[] payloadV1 = Encoding.UTF8.GetBytes("FAKE-MCP-BRIDGE-BINARY-V1-" + new string('A', 2048));
+                byte[] payloadV2 = Encoding.UTF8.GetBytes("FAKE-MCP-BRIDGE-BINARY-V2-" + new string('B', 2048));
+                string shaV1 = Convert.ToHexString(SHA256.HashData(payloadV1)).ToLowerInvariant();
+                string shaV2 = Convert.ToHexString(SHA256.HashData(payloadV2)).ToLowerInvariant();
+
+                static MemoryStream GzipBytes(byte[] raw)
+                {
+                    var ms = new MemoryStream();
+                    using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+                    {
+                        gz.Write(raw, 0, raw.Length);
+                    }
+                    ms.Position = 0;
+                    return ms;
+                }
+
+                // 1. 首次 GZip 释放 + SHA-256 校验
+                McpBridgeDeployResult r1 = McpBridgeDeploymentService.DeployFromStream(
+                    tempDir, () => GzipBytes(payloadV1), isGzipCompressed: true, expectedSha256Hex: shaV1);
+                Require(r1.Outcome == McpBridgeDeployOutcome.Extracted && File.Exists(r1.ExecutablePath),
+                    $"首次释放应成功：{r1.Outcome} {r1.Message}");
+                Require(File.ReadAllBytes(r1.ExecutablePath).SequenceEqual(payloadV1), "释放内容应与原始载荷一致");
+
+                // 2. SHA-256 一致时跳过写入
+                McpBridgeDeployResult r2 = McpBridgeDeploymentService.DeployFromStream(
+                    tempDir, () => throw new InvalidOperationException("SHA256 一致时不应重新读取流"), isGzipCompressed: true, expectedSha256Hex: shaV1);
+                Require(r2.Outcome == McpBridgeDeployOutcome.AlreadyUpToDate,
+                    $"相同 SHA-256 应返回 AlreadyUpToDate，实际：{r2.Outcome}");
+
+                // 3. 模拟外部 Agent 占用旧版 exe（允许共享删除/重命名，符合 Windows 可执行文件映射行为）触发热替换
+                using (var locked = new FileStream(r1.ExecutablePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                {
+                    McpBridgeDeployResult r3 = McpBridgeDeploymentService.DeployFromStream(
+                        tempDir, () => GzipBytes(payloadV2), isGzipCompressed: true, expectedSha256Hex: shaV2);
+                    Require(r3.Outcome == McpBridgeDeployOutcome.HotSwappedWhileBusy,
+                        $"文件被占用时应触发热替换，实际：{r3.Outcome} {r3.Message}");
+                }
+                Require(File.ReadAllBytes(r1.ExecutablePath).SequenceEqual(payloadV2), "热替换后目标文件应为 V2 载荷");
+
+                // 4. 校验和不匹配必须中止且不破坏现有 V2 文件
+                McpBridgeDeployResult rBad = McpBridgeDeploymentService.DeployFromStream(
+                    tempDir, () => GzipBytes(payloadV1), isGzipCompressed: true, expectedSha256Hex: "0000000000000000000000000000000000000000000000000000000000000000");
+                Require(rBad.Outcome == McpBridgeDeployOutcome.Failed, "错误 SHA-256 必须失败");
+                Require(File.ReadAllBytes(r1.ExecutablePath).SequenceEqual(payloadV2), "校验失败不得破坏现有有效文件");
+
+                // 5. 下次部署调用应自动清理 .old 遗留文件
+                McpBridgeDeployResult rClean = McpBridgeDeploymentService.DeployFromStream(
+                    tempDir, () => GzipBytes(payloadV2), isGzipCompressed: true, expectedSha256Hex: shaV2);
+                Require(rClean.Outcome == McpBridgeDeployOutcome.AlreadyUpToDate, "V2 校验应保持 AlreadyUpToDate");
+                Require(!Directory.EnumerateFiles(tempDir, "*.old*").Any(), "应自动清理旧版 .old 备份文件");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+            return Task.CompletedTask;
+        });
+
         await test("mcp-wpf-cross-drive-staging-and-inbox-review-cards", () => RunOnStaThread(() =>
         {
             var aiVm = new AiAssistantViewModel();
+            Require(!aiVm.ShowMcpConfigPreview && aiVm.ShowMcpConfigPlaceholder,
+                "未开启本地 MCP 服务时应隐藏配置 JSON 并显示先开启服务的提示");
+            Require(aiVm.McpStarterPrompts.Count == 4
+                && aiVm.McpStarterPrompts.All(p => p.PromptText.Contains("shiftspace MCP", StringComparison.Ordinal)),
+                "外部 MCP 应内置 4 条包含 shiftspace MCP 触发引导的开箱提示词");
             var diskVm = new DiskScanViewModel();
             diskVm.AiAssistant = aiVm;
 
@@ -408,8 +552,9 @@ internal static class Phase4McpCases
         string? repoRoot = Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", ".."));
         string[] candidates =
         [
-            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"),
-            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"),
+            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "publish", "win-x64-aot", "ShiftSpace.McpBridge.exe"),
+            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows", "ShiftSpace.McpBridge.exe"),
+            Path.Combine(repoRoot, "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows", "ShiftSpace.McpBridge.exe"),
             Path.Combine(baseDir, "ShiftSpace.McpBridge.exe")
         ];
         return candidates.FirstOrDefault(File.Exists);

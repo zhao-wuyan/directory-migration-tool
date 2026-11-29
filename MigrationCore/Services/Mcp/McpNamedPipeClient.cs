@@ -25,7 +25,20 @@ public sealed class McpNamedPipeClient
         _connectTimeoutMs = Math.Clamp(connectTimeoutMs, 500, 15000);
     }
 
-    public async Task<McpIpcResponse> InvokeAsync(string method, object? parameters = null, CancellationToken ct = default)
+#if !MCP_BRIDGE_STANDALONE
+    public Task<McpIpcResponse> InvokeAsync(string method, object? parameters = null, CancellationToken ct = default)
+    {
+        JsonElement? paramElement = parameters is null
+            ? null
+            : parameters is JsonElement existingElement
+                ? existingElement
+                : JsonSerializer.SerializeToElement(parameters, McpWireJson.Options);
+
+        return InvokeRawAsync(method, paramElement, ct);
+    }
+#endif
+
+    public async Task<McpIpcResponse> InvokeRawAsync(string method, JsonElement? parameters = null, CancellationToken ct = default)
     {
         string requestId = Guid.NewGuid().ToString("N")[..12];
 
@@ -45,17 +58,11 @@ public sealed class McpNamedPipeClient
             return new McpIpcResponse(
                 requestId,
                 Ok: false,
-                ErrorCode: McpErrorCodes.AppUnavailable,
-                ErrorMessage: "检测到上次遗留的 MCP 会话文件，但清移空间助手主进程已退出；请先重新打开清移空间助手并开启本地 MCP 服务。");
+                ErrorCode: McpErrorCodes.StaleSession,
+                ErrorMessage: $"检测到过期的 MCP 会话文件（记录宿主 PID={descriptor.ProcessId} 已退出）；若清移空间助手正在运行，请稍候自动修复或在「外部 MCP」中重开开关以刷新会话。");
         }
 
-        JsonElement? paramElement = parameters is null
-            ? null
-            : parameters is JsonElement existingElement
-                ? existingElement
-                : JsonSerializer.SerializeToElement(parameters, McpControlPlaneDispatcher.JsonOptions);
-
-        var ipcRequest = new McpIpcRequest(requestId, plainToken, method, paramElement);
+        var ipcRequest = new McpIpcRequest(requestId, plainToken, method, parameters);
 
         try
         {
@@ -71,7 +78,7 @@ public sealed class McpNamedPipeClient
             using var reader = new StreamReader(pipe, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, bufferSize: 8192, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), bufferSize: 8192, leaveOpen: true) { AutoFlush = true };
 
-            string payload = JsonSerializer.Serialize(ipcRequest, McpControlPlaneDispatcher.JsonOptions);
+            string payload = JsonSerializer.Serialize(ipcRequest, McpWireJsonContext.Default.McpIpcRequest);
             await writer.WriteLineAsync(payload.AsMemory(), ct).ConfigureAwait(false);
 
             string? responseLine = await reader.ReadLineAsync(ct).ConfigureAwait(false);
@@ -84,7 +91,7 @@ public sealed class McpNamedPipeClient
                     ErrorMessage: "清移空间助手已关闭或中断了本地 MCP 连接。");
             }
 
-            McpIpcResponse? parsed = JsonSerializer.Deserialize<McpIpcResponse>(responseLine, McpControlPlaneDispatcher.JsonOptions);
+            McpIpcResponse? parsed = JsonSerializer.Deserialize(responseLine, McpWireJsonContext.Default.McpIpcResponse);
             return parsed ?? new McpIpcResponse(
                 requestId,
                 Ok: false,

@@ -10,12 +10,25 @@ using MigrationCore.Models.Mcp;
 using MigrationCore.Models.Safety;
 using MigrationCore.Services;
 using MigrationCore.Services.Mcp;
+using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.Views;
 
 namespace MoveWithSymlinkWPF.ViewModels;
 
+public sealed record McpStarterPromptItem(
+    string Key,
+    string Title,
+    string Badge,
+    string Summary,
+    string PromptText);
+
 public partial class AiAssistantViewModel
 {
+    /// <summary>
+    /// 供单元测试入口启用：禁止测试进程构造 MainViewModel 时读写生产 mcp-settings.json 或自动拉起生产 MCP 管道覆盖真实会话文件。
+    /// </summary>
+    public static bool SuppressAutoInitializeMcpHostForTests { get; set; }
+
     private readonly McpSettingsStore _mcpSettingsStore = new();
     private readonly McpSessionTokenStore _mcpSessionTokenStore = new();
     private McpNamedPipeServer? _mcpServer;
@@ -36,7 +49,20 @@ public partial class AiAssistantViewModel
     [NotifyPropertyChangedFor(nameof(McpStatusBadgeBg))]
     [NotifyPropertyChangedFor(nameof(McpStatusBadgeBorder))]
     [NotifyPropertyChangedFor(nameof(McpStatusBadgeFg))]
+    [NotifyPropertyChangedFor(nameof(ShowMcpConfigPreview))]
+    [NotifyPropertyChangedFor(nameof(ShowMcpConfigPlaceholder))]
     private bool _isMcpEnabled;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowMcpConfigPreview))]
+    [NotifyPropertyChangedFor(nameof(ShowMcpConfigPlaceholder))]
+    private bool _isMcpBridgeReady;
+
+    [ObservableProperty]
+    private string _mcpConfigPlaceholderText = "请先开启上方的「本地 MCP 服务」开关；开启后将自动释放 ShiftSpace.McpBridge.exe 并生成可直接复制的客户端接入配置。";
+
+    public bool ShowMcpConfigPreview => IsMcpEnabled && IsMcpBridgeReady;
+    public bool ShowMcpConfigPlaceholder => !ShowMcpConfigPreview;
 
     [ObservableProperty]
     private bool _mcpAllowScanTrigger = true;
@@ -71,6 +97,58 @@ public partial class AiAssistantViewModel
 
     public bool HasMcpCopyFeedback => !string.IsNullOrWhiteSpace(McpCopyFeedbackMessage);
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMcpPromptCopyFeedback))]
+    private string _mcpPromptCopyFeedbackMessage = string.Empty;
+
+    public bool HasMcpPromptCopyFeedback => !string.IsNullOrWhiteSpace(McpPromptCopyFeedbackMessage);
+
+    public IReadOnlyList<McpStarterPromptItem> McpStarterPrompts { get; } =
+    [
+        new(
+            Key: "holistic",
+            Title: "综合腾空间（推荐）",
+            Badge: "清理 + 迁移",
+            Summary: "先盘点磁盘与备份，再扫 C 盘和垃圾清理，汇总方案并弹出审阅窗",
+            PromptText:
+                "请调用 shiftspace MCP 帮我做一次完整的空间诊断与腾空间规划：\n" +
+                "1. 先检查能力边界与本机磁盘环境（包含已有备份与隔离区可回收空间）；\n" +
+                "2. 对 C 盘执行只读磁盘扫描，并同步触发全盘垃圾清理扫描；\n" +
+                "3. 结合结果区分「适合直接清理的 1/2/3 档及疑似残留」与「适合无感迁移到数据盘的 L1/L2/L3 大目录」；\n" +
+                "4. 将稳妥的清理与迁移建议提交到审阅收件箱，然后调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口由我逐项勾选确认（严禁直接执行迁移或删除）。"),
+        new(
+            Key: "migration",
+            Title: "C 盘大目录无感迁移",
+            Badge: "迁移规划",
+            Summary: "找出 C 盘安全可迁移大目录，暂存到待迁移清单并跑安全预检",
+            PromptText:
+                "请调用 shiftspace MCP 帮我规划 C 盘大目录无感迁移：\n" +
+                "1. 查看本机磁盘环境，推荐空间充足的 NTFS 数据盘作为目标卷；\n" +
+                "2. 对 C 盘执行只读扫描，钻取占用最大的热点目录与 L1/L2/L3 安全迁移候选；\n" +
+                "3. 给出按优先级排序的迁移方案和需提前关闭的进程提醒；\n" +
+                "4. 将稳妥的候选目录通过 stage_migration_items 暂存到待迁移清单并自动运行只读安全预检，最后调用 navigate_to_confirmation(target='migration_queue') 引导我到待迁移清单核对确认。"),
+        new(
+            Key: "cleanup",
+            Title: "全盘垃圾清理诊断",
+            Badge: "安全清理",
+            Summary: "按 1/2/3 档和疑似残留分类梳理可释放空间，弹出统一审阅窗",
+            PromptText:
+                "请调用 shiftspace MCP 触发全盘只读垃圾清理扫描：\n" +
+                "1. 按 1 档建议 / 2 档按需 / 3 档谨慎汇总可释放空间、进程占用与清理代价说明；\n" +
+                "2. 如发现可疑的大体积缓存或残留目录，一并结合元数据画像核实（不读取文件内容）；\n" +
+                "3. 通过 submit_cleanup_proposal 提交清理建议，并调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口让我勾选确认。"),
+        new(
+            Key: "readonly-audit",
+            Title: "纯只读空间盘点报告",
+            Badge: "只看不改",
+            Summary: "仅输出磁盘占用结构与优化建议，不修改清单也不弹窗",
+            PromptText:
+                "请调用 shiftspace MCP 仅执行只读空间盘点（不要修改待迁移清单，也不要弹窗或跳转页面）：\n" +
+                "1. 汇总各磁盘容量余量、常用系统文件夹所在盘符以及已有备份/隔离区占用；\n" +
+                "2. 对 C 盘执行只读扫描并逐层钻取前几大热点目录；\n" +
+                "3. 输出一份清晰的空间占用结构报告，以及按风险等级（L1/L2/L3）分类的清理与迁移建议清单供我参考。")
+    ];
+
     public string McpStatusBadgeText => IsMcpEnabled && _mcpServer?.IsRunning == true ? "已开启 · 本机受限管道" : "已关闭";
     public string McpStatusBadgeBg => IsMcpEnabled && _mcpServer?.IsRunning == true ? "#ECFDF5" : "#F8FAFC";
     public string McpStatusBadgeBorder => IsMcpEnabled && _mcpServer?.IsRunning == true ? "#A7F3D0" : "#E2E8F0";
@@ -80,8 +158,11 @@ public partial class AiAssistantViewModel
     {
         _mcpCoordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
 
-        McpBridgeExePath = ResolveMcpBridgeExecutablePath();
-        McpConfigJsonPreview = BuildMcpClientConfigJson(McpBridgeExePath);
+        if (SuppressAutoInitializeMcpHostForTests)
+        {
+            ResetMcpConfigPlaceholder();
+            return;
+        }
 
         McpSettings saved = _mcpSettingsStore.Load();
         _suppressMcpSettingsSave = true;
@@ -104,7 +185,8 @@ public partial class AiAssistantViewModel
         }
         else
         {
-            _mcpSessionTokenStore.DeleteSessionFile();
+            _mcpSessionTokenStore.DeleteSessionFileIfOwnedByCurrentProcess();
+            ResetMcpConfigPlaceholder();
         }
     }
 
@@ -167,7 +249,12 @@ public partial class AiAssistantViewModel
             _mcpServer = new McpNamedPipeServer(dispatcher, _mcpSessionTokenStore);
             McpSessionDescriptor desc = _mcpServer.Start();
             McpStatusDetailText = $"已就绪（管道：{desc.PipeName} · 仅当前 Windows 用户 + Medium Integrity 可连 · 零执行权限）。";
-            McpFeedbackMessage = "本地 MCP 服务已启动；外部 Agent 配置 ShiftSpace.McpBridge.exe 后即可自动握手连接。";
+            McpFeedbackMessage = "本地 MCP 服务已启动；正在自动释放并校验 ShiftSpace.McpBridge.exe...";
+            IsMcpBridgeReady = false;
+            McpConfigJsonPreview = string.Empty;
+            McpCopyFeedbackMessage = string.Empty;
+            McpConfigPlaceholderText = "正在自动释放并校验 ShiftSpace.McpBridge.exe，就绪后将在此显示客户端接入配置...";
+            _ = EnsureMcpBridgeDeployedInBackgroundAsync(forceExtract: true);
         }
         catch (Exception ex)
         {
@@ -175,6 +262,7 @@ public partial class AiAssistantViewModel
             IsMcpEnabled = false;
             _suppressMcpSettingsSave = false;
             PersistMcpSettings();
+            ResetMcpConfigPlaceholder();
             McpStatusDetailText = $"启动本地 MCP 管道失败：{ex.Message}";
             McpFeedbackMessage = McpStatusDetailText;
         }
@@ -192,10 +280,21 @@ public partial class AiAssistantViewModel
         catch
         {
         }
-        _mcpSessionTokenStore.DeleteSessionFile();
+        _mcpSessionTokenStore.DeleteSessionFileIfOwnedByCurrentProcess();
+        ResetMcpConfigPlaceholder();
         McpStatusDetailText = statusMessage;
-        McpFeedbackMessage = statusMessage;
+        McpFeedbackMessage = string.Empty;
         NotifyMcpStatusBadge();
+    }
+
+    private void ResetMcpConfigPlaceholder()
+    {
+        IsMcpBridgeReady = false;
+        McpBridgeExePath = string.Empty;
+        McpConfigJsonPreview = string.Empty;
+        McpCopyFeedbackMessage = string.Empty;
+        McpPromptCopyFeedbackMessage = string.Empty;
+        McpConfigPlaceholderText = "请先开启上方的「本地 MCP 服务」开关；开启后将自动释放 ShiftSpace.McpBridge.exe 并生成可直接复制的客户端接入配置。";
     }
 
     public void ShutdownMcpServer()
@@ -208,7 +307,7 @@ public partial class AiAssistantViewModel
         catch
         {
         }
-        _mcpSessionTokenStore.DeleteSessionFile();
+        _mcpSessionTokenStore.DeleteSessionFileIfOwnedByCurrentProcess();
 
         try
         {
@@ -241,11 +340,54 @@ public partial class AiAssistantViewModel
         });
     }
 
+    private async Task EnsureMcpBridgeDeployedInBackgroundAsync(bool forceExtract)
+    {
+        McpBridgeDeployResult result = await Task.Run(() => McpBridgeDeploymentService.EnsureDeployed(forceExtract))
+            .ConfigureAwait(false);
+
+        DispatchToUi(() =>
+        {
+            if (!IsMcpEnabled)
+            {
+                return;
+            }
+
+            if (result.Outcome == McpBridgeDeployOutcome.Failed || string.IsNullOrWhiteSpace(result.ExecutablePath))
+            {
+                IsMcpBridgeReady = false;
+                McpConfigJsonPreview = string.Empty;
+                McpConfigPlaceholderText = result.Message ?? "释放 ShiftSpace.McpBridge.exe 失败，暂无法生成接入配置。";
+                McpFeedbackMessage = McpConfigPlaceholderText;
+                return;
+            }
+
+            McpBridgeExePath = result.ExecutablePath;
+            McpConfigJsonPreview = BuildMcpClientConfigJson(McpBridgeExePath);
+            IsMcpBridgeReady = true;
+
+            if (forceExtract && !string.IsNullOrWhiteSpace(result.Message))
+            {
+                McpFeedbackMessage = result.Outcome switch
+                {
+                    McpBridgeDeployOutcome.Extracted => $"本地 MCP 已就绪：{result.Message}",
+                    McpBridgeDeployOutcome.HotSwappedWhileBusy => result.Message,
+                    McpBridgeDeployOutcome.BusyKeepingExisting => result.Message,
+                    _ => "本地 MCP 服务已启动；请复制下方接入配置到 Claude Desktop / Cursor / Codex / Antigravity。"
+                };
+            }
+        });
+    }
+
     [RelayCommand]
     private void CopyMcpConfigJson()
     {
-        McpBridgeExePath = ResolveMcpBridgeExecutablePath();
-        McpConfigJsonPreview = BuildMcpClientConfigJson(McpBridgeExePath);
+        if (!IsMcpEnabled || !IsMcpBridgeReady || string.IsNullOrWhiteSpace(McpConfigJsonPreview))
+        {
+            McpCopyFeedbackMessage = string.Empty;
+            McpFeedbackMessage = "请先开启上方的「本地 MCP 服务」开关并等待 ShiftSpace.McpBridge.exe 释放就绪后再复制配置。";
+            return;
+        }
+
         try
         {
             Clipboard.SetText(McpConfigJsonPreview);
@@ -256,6 +398,27 @@ public partial class AiAssistantViewModel
         {
             McpCopyFeedbackMessage = $"复制失败：{ex.Message}";
             McpFeedbackMessage = McpCopyFeedbackMessage;
+        }
+    }
+
+    [RelayCommand]
+    private void CopyMcpStarterPrompt(McpStarterPromptItem? item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.PromptText))
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(item.PromptText);
+            McpPromptCopyFeedbackMessage = $"✓ 已复制「{item.Title}」提示词，直接粘贴给外部 AI 即可触发";
+            McpFeedbackMessage = McpPromptCopyFeedbackMessage;
+        }
+        catch (Exception ex)
+        {
+            McpPromptCopyFeedbackMessage = $"复制提示词失败：{ex.Message}";
+            McpFeedbackMessage = McpPromptCopyFeedbackMessage;
         }
     }
 
@@ -437,26 +600,8 @@ public partial class AiAssistantViewModel
         }
     }
 
-    public static string ResolveMcpBridgeExecutablePath()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates =
-        [
-            Path.Combine(baseDir, "ShiftSpace.McpBridge.exe"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Release", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe")),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "MoveFolder.McpBridge", "bin", "Debug", "net10.0-windows10.0.19041.0", "ShiftSpace.McpBridge.exe"))
-        ];
-
-        foreach (string path in candidates)
-        {
-            if (File.Exists(path))
-            {
-                return path;
-            }
-        }
-
-        return candidates[0];
-    }
+    public static string ResolveMcpBridgeExecutablePath() =>
+        McpBridgeDeploymentService.ResolvePreferredExecutablePath();
 
     public static string BuildMcpClientConfigJson(string bridgeExePath)
     {
