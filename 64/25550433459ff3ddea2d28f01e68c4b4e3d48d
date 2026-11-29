@@ -1,0 +1,64 @@
+MigrationCore/MigrationCore.csproj
+  h_867dc18f6ff205 4
+MigrationCore/Models/Ai/AiProposalInputModels.cs
+  h_867dc18f6ff205 1-60
+MigrationCore/Models/Mcp/McpContracts.cs
+  h_867dc18f6ff205 41,60,113
+MigrationCore/Models/Mcp/McpWireContracts.cs
+  h_867dc18f6ff205 1-122
+MigrationCore/Services/Mcp/McpControlPlaneDispatcher.cs
+  h_867dc18f6ff205 64
+MigrationCore/Services/Mcp/McpNamedPipeClient.cs
+  h_867dc18f6ff205 28-41,61-62,65,81,94
+MigrationCore/Services/Mcp/McpNamedPipeServer.cs
+  h_867dc18f6ff205 1,26,97,103,112,116,121,124,133-218
+MigrationCore/Services/Mcp/McpSessionTokenStore.cs
+  h_867dc18f6ff205 36-41,45,105,128,162-183,198-236
+MoveFolder.McpBridge/DirectoryMigrationMcpTools.cs
+  h_867dc18f6ff205 1-2,10-13,17-465,474-476,478-482,484-502,504-506,509,511-562,564-566,568-571,574,576-583,586,588-597,600,602-614,617,619-620,622-630,633-684,687-695,697-789
+MoveFolder.McpBridge/MoveFolder.McpBridge.csproj
+  h_867dc18f6ff205 1,5,13-27,35,37-39,43
+MoveFolder.McpBridge/Program.cs
+  h_867dc18f6ff205 1-4,8-24,26-30,32-59,61-62,64-101,103-270
+MoveWithSymlinkWPF/MainWindow.xaml
+  h_867dc18f6ff205 518-519
+MoveWithSymlinkWPF/MoveWithSymlinkWPF.csproj
+  h_867dc18f6ff205 5,75-84
+MoveWithSymlinkWPF/Resources/FluentTheme.xaml
+  h_867dc18f6ff205 606-752
+MoveWithSymlinkWPF/Services/McpBridgeDeploymentService.cs
+  h_867dc18f6ff205 1-578
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.Mcp.cs
+  h_867dc18f6ff205 13,18-24,27-31,52-53,56-66,100-151,161-165,188-189,252-257,265,283-284,286,290-299,310,343-380,384-390,404-424,603-604
+MoveWithSymlinkWPF/Views/AiAssistantPage.xaml
+  h_867dc18f6ff205 661,663-671,679,682,684-691,693,695-702,704,706-713,715,717-722,744-745,751-804
+MoveWithSymlinkWPF/Views/AiProposalReviewWindow.xaml
+  h_867dc18f6ff205 151
+MoveWithSymlinkWPF/Views/DiskScanPage.xaml
+  h_867dc18f6ff205 167-168
+MoveWithSymlinkWPF/Views/QuickMigratePage.xaml
+  h_867dc18f6ff205 121,148,155
+clean-build.ps1
+  h_867dc18f6ff205 27,32
+publish.ps1
+  h_867dc18f6ff205 83-94,122-180,195,225,275
+test/MigrationSafetyHarness/MigrationSafetyHarness.csproj
+  h_867dc18f6ff205 4
+test/Phase1UnitTests/Phase1UnitTests.csproj
+  h_867dc18f6ff205 5
+test/Phase1UnitTests/Phase4McpCases.cs
+  h_867dc18f6ff205 3,5,19,188-245,331-408,412-416,555-557
+test/Phase1UnitTests/Program.cs
+  h_867dc18f6ff205 29-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6425550433459ff3ddea2d28f01e68c4b4e3d48d",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
