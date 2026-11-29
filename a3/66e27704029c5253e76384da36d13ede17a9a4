@@ -1,0 +1,66 @@
+MigrationCore/Services/Ai/BuiltInAiAgentService.cs
+  h_867dc18f6ff205 1301
+MigrationCore/Services/Mcp/McpNamedPipeClient.cs
+  h_867dc18f6ff205 12,40,49,84,100,108
+MigrationCore/Services/Mcp/McpSessionTokenStore.cs
+  h_867dc18f6ff205 117,136
+MoveFolder.McpBridge/MoveFolder.McpBridge.csproj
+  h_867dc18f6ff205 10,12
+MoveFolder.McpBridge/Program.cs
+  h_867dc18f6ff205 26,30
+MoveWithSymlinkWPF/MainWindow.xaml
+  h_867dc18f6ff205 12,99,1414,1419
+MoveWithSymlinkWPF/MoveWithSymlinkWPF.csproj
+  h_867dc18f6ff205 11,15-17
+MoveWithSymlinkWPF/Resources/README-使用说明资源管理.md
+  h_867dc18f6ff205 42
+MoveWithSymlinkWPF/Resources/UserGuideTexts.xaml
+  h_867dc18f6ff205 23-25,33-34,288
+MoveWithSymlinkWPF/ViewModels/Ai/AiTimelineItemViewModels.cs
+  h_867dc18f6ff205 856,862,865-867,870,876-878,883,888,894-896,910-912,921-923,949-989,1043,1055,1075,1109-1143,1321-1323
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.Mcp.cs
+  h_867dc18f6ff205 68-73,170,252,257-258,445-447,467
+MoveWithSymlinkWPF/ViewModels/AiAssistantViewModel.cs
+  h_867dc18f6ff205 1138,1144
+MoveWithSymlinkWPF/Views/AiAssistantDrawerControl.xaml
+  h_867dc18f6ff205 409-410,414-417,419,421-422,426,430-436,452-463
+MoveWithSymlinkWPF/Views/AiAssistantPage.xaml
+  h_867dc18f6ff205 22-67,124,706-709,721,729-741
+MoveWithSymlinkWPF/Views/BackupConfirmationWindow.xaml
+  h_867dc18f6ff205 6
+MoveWithSymlinkWPF/Views/MigrationVerificationWindow.xaml
+  h_867dc18f6ff205 6
+MoveWithSymlinkWPF/Views/QuickMigratePage.xaml
+  h_867dc18f6ff205 26
+MoveWithSymlinkWPF/Views/UserGuideWindow.xaml
+  h_867dc18f6ff205 9,1201
+MoveWithSymlinkWPF/Views/UserGuideWindow.xaml.cs
+  h_867dc18f6ff205 47
+README.md
+  h_867dc18f6ff205 1,3-4,6,9,67
+publish-framework-dependent.ps1
+  h_867dc18f6ff205 56-57,76,97
+publish.ps1
+  h_867dc18f6ff205 44,148-149,157,163,165,173,209-210,218,224,226,234,268-269,280,282,295
+run.ps1
+  h_867dc18f6ff205 5,10-11
+test/Phase1UnitTests/Phase2AiCases.cs
+  h_867dc18f6ff205 1446-1515
+test/Phase1UnitTests/Phase3CleanupCases.cs
+  h_867dc18f6ff205 409,413,417,832,836,840,1050,1054,1058,1244,1248,1252
+test/Phase1UnitTests/Phase4McpCases.cs
+  h_867dc18f6ff205 189,203,215,411-413
+test/test-publish.ps1
+  h_867dc18f6ff205 49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a366e27704029c5253e76384da36d13ede17a9a4",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
