@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_867dc18f6ff205 1-71
+MoveFolder.McpBridge/MoveFolder.McpBridge.csproj
+  h_867dc18f6ff205 14-16
+MoveFolder.McpBridge/Program.cs
+  h_867dc18f6ff205 14
+MoveWithSymlinkWPF/MoveWithSymlinkWPF.csproj
+  h_867dc18f6ff205 20-22
+MoveWithSymlinkWPF/Views/UserGuideWindow.xaml
+  h_867dc18f6ff205 235
+README.md
+  h_867dc18f6ff205 7,9,11,13,15-17,19-21,23-25,27,29-35,39,41,43,45-50,52-54,56,58,60-65,67,69-76,78-80,84,88-92,94,99,102,104,106-109,111,113,117,119
+version.json
+  h_867dc18f6ff205 2-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d16dfb91ac134699490eedde7cbd60f25fdf4cde",
+  "prompts": {},
+  "humans": {
+    "h_867dc18f6ff205": {
+      "author": "zhao-wuyan <zhao-wuyan@users.noreply.github.com>"
+    }
+  }
+}
