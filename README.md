@@ -4,7 +4,7 @@
 [![zread](https://img.shields.io/badge/Ask_Zread-_.svg?style=flat&color=00b0aa&labelColor=000000&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQuOTYxNTYgMS42MDAxSDIuMjQxNTZDMS44ODgxIDEuNjAwMSAxLjYwMTU2IDEuODg2NjQgMS42MDE1NiAyLjI0MDFWNC45NjAxQzEuNjAxNTYgNS4zMTM1NiAxLjg4ODEgNS42MDAxIDIuMjQxNTYgNS42MDAxSDQuOTYxNTZDNS4zMTUwMiA1LjYwMDEgNS42MDE1NiA1LjMxMzU2IDUuNjAxNTYgNC45NjAxVjIuMjQwMUM1LjYwMTU2IDEuODg2NjQgNS4zMTUwMiAxLjYwMDEgNC45NjE1NiAxLjYwMDFaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00Ljk2MTU2IDEwLjM5OTlIMi4yNDE1NkMxLjg4ODEgMTAuMzk5OSAxLjYwMTU2IDEwLjY4NjQgMS42MDE1NiAxMS4wMzk5VjEzLjc1OTlDMS42MDE1NiAxNC4xMTM0IDEuODg4MSAxNC4zOTk5IDIuMjQxNTYgMTQuMzk5OUg0Ljk2MTU2QzUuMzE1MDIgMTQuMzk5OSA1LjYwMTU2IDE0LjExMzQgNS42MDE1NiAxMy43NTk5VjExLjAzOTlDNS42MDE1NiAxMC42ODY0IDUuMzE1MDIgMTAuMzk5OSA0Ljk2MTU2IDEwLjM5OTlaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik0xMy43NTg0IDEuNjAwMUgxMS4wMzg0QzEwLjY4NSAxLjYwMDEgMTAuMzk4NCAxLjg4NjY0IDEwLjM5ODQgMi4yNDAxVjQuOTYwMUMxMC4zOTg0IDUuMzEzNTYgMTAuNjg1IDUuNjAwMSAxMS4wMzg0IDUuNjAwMUgxMy43NTg0QzE0LjExMTkgNS42MDAxIDE0LjM5ODQgNS4zMTM1NiAxNC4zOTg0IDQuOTYwMVYyLjI0MDFDMTQuMzk4NCAxLjg4NjY0IDE0LjExMTkgMS42MDAxIDEzLjc1ODQgMS42MDAxWiIgZmlsbD0iI2ZmZiIvPgo8cGF0aCBkPSJNNCAxMkwxMiA0TDQgMTJaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00IDEyTDEyIDQiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K&logoColor=ffffff)](https://zread.ai/zhao-wuyan/ShiftSpaceTool)
 
 > **智清移 · 知轻易** —— 看清空间占用，安全清理与无感搬家，全程备份可还原。  
-> 当前版本：`v2.0.0` ｜ [更新日志 (CHANGELOG.md)](CHANGELOG.md)
+> 当前版本：`v2.0.0` ｜ [更新日志 (CHANGELOG.md)](CHANGELOG.md) ｜ 国内加速：[AtomGit 镜像](https://atomgit.com/zhao-wuyan/ShiftSpaceTool)（代码与 Release 加速访问）
 > 
 > **安全提示**：尽管工具具备事务身份绑定、权限保留、隔离区与自动回滚等多重保护，涉及大量文件迁移与清理前仍建议对不可再生的重要个人数据做好异地备份。
 
@@ -68,7 +68,7 @@
 
 ### 下载与使用
 
-1. 前往 [GitHub Releases](https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest) 下载最新版本（推荐完整版 `清移空间助手-v2.0.0.exe`）。
+1. 前往 [GitHub Releases](https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest) 或 [AtomGit Releases（国内加速）](https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases) 下载最新版本（推荐完整版 `ShiftSpace-v2.0.0.exe`）。
 2. 直接双击运行（无需安装），应用内右上角 **[📖 使用说明]** 内置完整图文指引与常见问题解答。
 3. 典型使用流程：
    - **看空间**：在「概览」确认紧张磁盘与可用 NTFS 目标盘；
