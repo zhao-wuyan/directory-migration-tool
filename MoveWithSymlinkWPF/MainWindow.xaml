@@ -445,7 +445,18 @@
                   </Style>
                 </TextBlock.Style>
               </TextBlock>
-              <TextBlock Text="3. 执行迁移" VerticalAlignment="Center" />
+              <TextBlock VerticalAlignment="Center">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Text" Value="3. 执行迁移" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsRestoreMode}" Value="True">
+                        <Setter Property="Text" Value="3. 执行还原" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -1063,7 +1074,7 @@
                     <Button Content="上一步" Command="{Binding BackToStep1Command}"
                       IsEnabled="{Binding IsMigrating, Converter={StaticResource InverseBoolConverter}}" />
                     <Button Command="{Binding StartMigrationFromStep2Command}"
-                      IsEnabled="{Binding IsOperationBusy, Converter={StaticResource InverseBoolConverter}}"
+                      IsEnabled="{Binding CanStartFromStep2}"
                       Background="#0078D4" Foreground="White" FontWeight="SemiBold"
                       Margin="12,0,0,0">
                       <Button.Style>

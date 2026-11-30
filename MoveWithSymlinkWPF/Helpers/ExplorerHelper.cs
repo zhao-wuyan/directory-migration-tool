@@ -75,30 +75,60 @@ public static class ExplorerHelper
         return new ExplorerLaunchPlan(false, ExplorerLaunchKind.None, trimmed, string.Empty, $"文件或目录已不存在：{trimmed}");
     }
 
-    public static bool OpenInExplorer(string? path, bool fallbackToExistingAncestor = false, bool showWarningOnFailure = true)
+    public static bool TryOpenInExplorer(
+        string? path,
+        out string? errorMessage,
+        bool fallbackToExistingAncestor = false)
     {
         ExplorerLaunchPlan plan = ResolveLaunchPlan(path, fallbackToExistingAncestor);
         if (!plan.CanLaunch)
         {
-            if (showWarningOnFailure && !string.IsNullOrWhiteSpace(plan.ErrorMessage))
-            {
-                CustomMessageBox.ShowWarning(plan.ErrorMessage, "无法打开");
-            }
+            errorMessage = plan.ErrorMessage;
             return false;
         }
 
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", plan.Arguments) { UseShellExecute = true });
+            StartExplorerProcess(plan.Arguments);
+            errorMessage = null;
             return true;
         }
         catch (Exception ex)
         {
-            if (showWarningOnFailure)
-            {
-                CustomMessageBox.ShowWarning($"无法打开资源管理器：{ex.Message}", "提示");
-            }
+            errorMessage = ex.Message;
             return false;
+        }
+    }
+
+    public static bool OpenInExplorer(string? path, bool fallbackToExistingAncestor = false, bool showWarningOnFailure = true)
+    {
+        if (TryOpenInExplorer(path, out string? errorMessage, fallbackToExistingAncestor))
+        {
+            return true;
+        }
+
+        if (showWarningOnFailure && !string.IsNullOrWhiteSpace(errorMessage))
+        {
+            CustomMessageBox.ShowWarning($"无法打开资源管理器：{errorMessage}", "提示");
+        }
+        return false;
+    }
+
+    private static void StartExplorerProcess(string arguments)
+    {
+        try
+        {
+            // 显式启动 explorer.exe 而非对目录路径直接 ShellExecute，避免第三方资源管理器注册的
+            // 目录 Shell Verb / MSIX DelegateExecute 在管理员提权进程中报「没有注册类」。
+            Process.Start(new ProcessStartInfo("explorer.exe", arguments) { UseShellExecute = true });
+        }
+        catch
+        {
+            // 若 ShellExecute 仍失败，回退直接 CreateProcess 启动系统目录中的 explorer.exe
+            string explorerExe = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                "explorer.exe");
+            Process.Start(new ProcessStartInfo(explorerExe, arguments) { UseShellExecute = false });
         }
     }
 

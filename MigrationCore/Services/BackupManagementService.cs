@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 using MigrationCore.Models;
 using MigrationCore.Services.Scanning;
@@ -10,6 +12,11 @@ namespace MigrationCore.Services;
 /// <summary>用户验证、冻结请求与两次确认都在后台核验；界面不能直接授予删除权限。</summary>
 public sealed class BackupManagementService
 {
+    internal const int MaxPersistedDeletionItems = 2000;
+    internal const string FoldedRetainedMarker = "[已折叠剩余清单]";
+    private const int MaxPersistedHistoryEntries = 16;
+    private const int MaxPersistedHistoryItems = 64;
+
     private readonly MigrationTransactionStore _store = new();
     private readonly PathIdentityService _identity = new();
     private readonly CopyVerificationService _verification = new();
@@ -160,21 +167,32 @@ public sealed class BackupManagementService
         CancellationToken ct,
         Action<string>? progress)
     {
-        progress?.Invoke("正在核验冻结备份与目录身份…");
+        progress?.Invoke("正在锁定备份目录并核验冻结快照…");
         var record = await FindRequestAsync(requestId, ct).ConfigureAwait(false);
         var request = record.DeletionRequest!;
-        Snapshot snapshot = await ValidateOrInvalidateAsync(record, ct).ConfigureAwait(false);
         if (request.Mode == BackupDeletionMode.Permanent && confirmationText != ExpectedConfirmationName(record))
-            throw new IOException("永久删除确认必须准确核对原目录名称（不含备份随机后缀）。");
-        ct.ThrowIfCancellationRequested();
-        DateTimeOffset now = DateTimeOffset.UtcNow;
-        request = request with
         {
-            FirstConfirmedAtUtc = request.FirstConfirmedAtUtc ?? now,
-            SecondConfirmedAtUtc = request.SecondConfirmedAtUtc ?? now,
-            SecondConfirmationText = confirmationText
-        };
-        return await ExecuteDeletionWithSnapshotAsync(record, request, snapshot, ct, progress).ConfigureAwait(false);
+            await ValidateOrInvalidateAsync(record, ct).ConfigureAwait(false);
+            throw new IOException("永久删除确认必须准确核对原目录名称（不含备份随机后缀）。");
+        }
+        var (snapshot, lockedDirectories) = await ValidateAndLockIfPermanentAsync(record, ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            request = request with
+            {
+                FirstConfirmedAtUtc = request.FirstConfirmedAtUtc ?? now,
+                SecondConfirmedAtUtc = request.SecondConfirmedAtUtc ?? now,
+                SecondConfirmationText = confirmationText
+            };
+            return await ExecuteDeletionWithSnapshotAsync(record, request, snapshot, lockedDirectories, ct, progress).ConfigureAwait(false);
+        }
+        catch
+        {
+            DisposeHandles(lockedDirectories);
+            throw;
+        }
     }
 
     private async Task<BackupDeletionResult> DeleteCoreAsync(Guid requestId, CancellationToken ct)
@@ -184,26 +202,38 @@ public sealed class BackupManagementService
         if (request.FirstConfirmedAtUtc is null || request.SecondConfirmedAtUtc is null
             || (request.Mode == BackupDeletionMode.Permanent && request.SecondConfirmationText != ExpectedConfirmationName(record)))
             throw new IOException("缺少两次有效确认，不能处理备份。");
-        Snapshot snapshot = await ValidateOrInvalidateAsync(record, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        return await ExecuteDeletionWithSnapshotAsync(record, request, snapshot, ct, progress: null).ConfigureAwait(false);
+        var (snapshot, lockedDirectories) = await ValidateAndLockIfPermanentAsync(record, ct).ConfigureAwait(false);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return await ExecuteDeletionWithSnapshotAsync(record, request, snapshot, lockedDirectories, ct, progress: null).ConfigureAwait(false);
+        }
+        catch
+        {
+            DisposeHandles(lockedDirectories);
+            throw;
+        }
     }
 
     private async Task<BackupDeletionResult> ExecuteDeletionWithSnapshotAsync(
         MigrationTransactionRecord record,
         BackupDeletionRequest request,
         Snapshot snapshot,
+        Dictionary<string, SafeFileHandle>? preLockedDirectories,
         CancellationToken ct,
         Action<string>? progress)
     {
         bool wasPartiallyDeleted = record.BackupState == BackupState.PartiallyDeleted;
         Guid requestId = request.RequestId;
-        BackupDeletionResult[] history = record.LastDeletionResult is null ? record.DeletionResultHistory : [.. record.DeletionResultHistory, record.LastDeletionResult];
+        BackupDeletionResult[] rawHistory = record.LastDeletionResult is null
+            ? record.DeletionResultHistory
+            : [.. record.DeletionResultHistory, record.LastDeletionResult];
+        BackupDeletionResult[] compactedHistory = CompactHistoryForPersistence(rawHistory, record.BackupPath!);
         request = request with { Consumed = true, ConsumedAtUtc = DateTimeOffset.UtcNow, TransactionRevision = checked(record.Revision + 1) };
         record = await _store.SaveAsync(record with
         {
             DeletionRequest = request, BackupDeletionInProgress = true, BackupState = BackupState.PartiallyDeleted,
-            DeletionResultHistory = history,
+            DeletionResultHistory = compactedHistory,
             LastDeletionResult = new BackupDeletionResult
             {
                 RequestId = requestId, TransactionId = record.TransactionId, Status = BackupDeletionStatus.Partial,
@@ -213,7 +243,7 @@ public sealed class BackupManagementService
         var results = new List<BackupDeletionItem>(snapshot.Backup!.Entries.Count);
         var removed = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         var failedItems = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var directories = new Dictionary<string, SafeFileHandle>(StringComparer.OrdinalIgnoreCase);
+        var directories = preLockedDirectories ?? new Dictionary<string, SafeFileHandle>(StringComparer.OrdinalIgnoreCase);
         string? error = null;
         string? current = null;
         BackupDeletionStatus status = BackupDeletionStatus.Failed;
@@ -224,220 +254,25 @@ public sealed class BackupManagementService
             {
                 progress?.Invoke("正在移入系统回收站…");
                 var recycled = RecycleBinHelper.MoveDirectoryToRecycleBin(requestId, record.TransactionId, record.BackupPath!, snapshot.Backup!);
-                results.AddRange(recycled.Items); error = recycled.Error; status = recycled.Status;
+                results.AddRange(recycled.Items);
+                error = recycled.Error;
+                status = recycled.Status;
             }
             else
             {
-                DirectoryIdentity rootIdentity = snapshot.Backup.RootIdentity;
-                string backupRoot = record.BackupPath!;
-                // 先核验备份根完整祖先链并锁住全部已冻结普通目录（禁止改名/替换；未知新增内容会让非递归目录删除失败）。
-                progress?.Invoke("正在锁定备份目录结构并复核完整性…");
-                _identity.RequireSame(backupRoot, rootIdentity);
-                foreach (var item in snapshot.Backup.Entries.Values.Where(e => e.IsDirectory).OrderBy(e => Depth(e.RelativePath)))
+                var ctx = new PermanentDeletionContext(
+                    record, snapshot.Backup, directories, preLockedDirectories is not null,
+                    results, removed, failedItems, progress, ct);
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    current = FullPath(record, item.RelativePath);
-                    directories.Add(item.RelativePath, OpenGuardDirect(current, item.Identity, rootIdentity, delete: false));
+                    await ExecutePermanentDeletionTreeAsync(ctx).ConfigureAwait(false);
+                    status = BackupDeletionStatus.Deleted;
                 }
-
-                // 目录均已锁住后并行复核备份、目标/现网源目录摘要（跨卷只读采集，耗时减半）
-                Task<FileManifest> lockedBackupTask = _verification.CaptureAsync(backupRoot, record.VerificationMode, ct);
-                Task<FileManifest>? targetTask = request.TargetManifestDigest is not null
-                    ? _verification.CaptureAsync(record.TargetPath, record.VerificationMode, ct)
-                    : null;
-                Task<FileManifest>? liveSourceTask = request.LiveSourceManifestDigest is not null
-                    ? _verification.CaptureAsync(record.SourcePath, record.VerificationMode, ct)
-                    : null;
-
-                var verifyTasks = new List<Task>(3) { lockedBackupTask };
-                if (targetTask is not null) verifyTasks.Add(targetTask);
-                if (liveSourceTask is not null) verifyTasks.Add(liveSourceTask);
-                await Task.WhenAll(verifyTasks).ConfigureAwait(false);
-
-                RequireDigest(await lockedBackupTask.ConfigureAwait(false), request.ManifestDigest);
-                if (targetTask is not null)
-                    RequireDigest(await targetTask.ConfigureAwait(false), request.TargetManifestDigest);
-                _identity.RequireSame(record.SourcePath, request.SourceIdentity);
-                if (liveSourceTask is not null)
-                    RequireDigest(await liveSourceTask.ConfigureAwait(false), request.LiveSourceManifestDigest);
-                else _identity.RequireSame(record.SourcePath, record.TargetIdentity, true);
-
-                var aclCache = new CopyVerificationService.DeletionAclCache();
-                int totalItems = snapshot.Backup.Entries.Count;
-                int deletedCount = 0;
-                long lastProgressTicks = 0;
-
-                void ReportDeleteProgress(int done)
+                catch
                 {
-                    if (progress is null) return;
-                    long nowTicks = Environment.TickCount64;
-                    long prevTicks = Volatile.Read(ref lastProgressTicks);
-                    if (done == totalItems || done % 64 == 0 || nowTicks - prevTicks >= 120)
-                    {
-                        Volatile.Write(ref lastProgressTicks, nowTicks);
-                        int pct = totalItems > 0 ? Math.Min(100, (int)(done * 100L / totalItems)) : 100;
-                        progress($"正在永久删除备份：{done:N0} / {totalItems:N0} 项（{pct}%）…");
-                    }
+                    current = ctx.CurrentPath;
+                    throw;
                 }
-
-                int maxWorkers = SafeFileOperations.ResolveIoWorkerCount(
-                    backupRoot,
-                    snapshot.Backup.Entries.Count,
-                    minBatchForParallel: 32,
-                    maxNtfsSsdWorkers: 8,
-                    maxOtherSsdWorkers: 6,
-                    hddWorkers: 2);
-
-                FileManifestEntry[] fileItems = snapshot.Backup.Entries.Values
-                    .Where(e => !e.IsDirectory)
-                    .OrderBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-
-                // 小目录保持确定性顺序，大目录（≥32 文件）按存储介质并发删除，兼顾吞吐与首错即时熔断
-                if (fileItems.Length < 32 || maxWorkers <= 1)
-                {
-                    foreach (FileManifestEntry item in fileItems)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        current = FullPath(record, item.RelativePath);
-                        await DeleteEntryAsync(current, backupRoot, rootIdentity, item, record.VerificationMode, aclCache, ct).ConfigureAwait(false);
-                        removed.TryAdd(item.RelativePath, 0);
-                        results.Add(new BackupDeletionItem(current, BackupItemOutcome.Deleted));
-                        ReportDeleteProgress(Interlocked.Increment(ref deletedCount));
-                    }
-                }
-                else
-                {
-                    var deletedPaths = new ConcurrentBag<string>();
-                    using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    Exception? firstError = null;
-                    string? firstErrorPath = null;
-
-                    try
-                    {
-                        await Parallel.ForEachAsync(
-                            fileItems,
-                            new ParallelOptions { MaxDegreeOfParallelism = maxWorkers, CancellationToken = failCts.Token },
-                            async (item, token) =>
-                            {
-                                string path = FullPath(record, item.RelativePath);
-                                try
-                                {
-                                    await DeleteEntryAsync(path, backupRoot, rootIdentity, item, record.VerificationMode, aclCache, token).ConfigureAwait(false);
-                                    removed.TryAdd(item.RelativePath, 0);
-                                    deletedPaths.Add(path);
-                                    ReportDeleteProgress(Interlocked.Increment(ref deletedCount));
-                                }
-                                catch (OperationCanceledException) when (!ct.IsCancellationRequested && Volatile.Read(ref firstError) is not null)
-                                {
-                                    // 已被兄弟任务首个错误触发熔断，不记作额外失败项
-                                }
-                                catch (Exception ex)
-                                {
-                                    failedItems.TryAdd(item.RelativePath, ex.Message);
-                                    if (Interlocked.CompareExchange(ref firstError, ex, null) is null)
-                                    {
-                                        Volatile.Write(ref firstErrorPath, path);
-                                        try { failCts.Cancel(); } catch { }
-                                    }
-                                }
-                            }).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (!ct.IsCancellationRequested && firstError is not null)
-                    {
-                        // 由首个文件删除错误主动取消剩余批次
-                    }
-
-                    foreach (string p in deletedPaths)
-                        results.Add(new BackupDeletionItem(p, BackupItemOutcome.Deleted));
-
-                    if (firstError is not null)
-                    {
-                        current = firstErrorPath;
-                        throw firstError;
-                    }
-                }
-
-                // 自底向上按深度逐层删除空目录；同层兄弟目录互不包含，大层自动并发删除
-                var dirGroups = snapshot.Backup.Entries.Values
-                    .Where(e => e.IsDirectory)
-                    .GroupBy(e => Depth(e.RelativePath))
-                    .OrderByDescending(g => g.Key);
-
-                foreach (var group in dirGroups)
-                {
-                    FileManifestEntry[] levelDirs = group.OrderBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray();
-                    if (levelDirs.Length < 16 || maxWorkers <= 1)
-                    {
-                        foreach (FileManifestEntry item in levelDirs)
-                        {
-                            ct.ThrowIfCancellationRequested();
-                            current = FullPath(record, item.RelativePath);
-                            directories.Remove(item.RelativePath, out SafeFileHandle? guard);
-                            guard?.Dispose();
-                            await DeleteEntryAsync(current, backupRoot, rootIdentity, item, record.VerificationMode, aclCache, ct).ConfigureAwait(false);
-                            removed.TryAdd(item.RelativePath, 0);
-                            results.Add(new BackupDeletionItem(current, BackupItemOutcome.Deleted));
-                            ReportDeleteProgress(Interlocked.Increment(ref deletedCount));
-                        }
-                    }
-                    else
-                    {
-                        foreach (FileManifestEntry item in levelDirs)
-                        {
-                            directories.Remove(item.RelativePath, out SafeFileHandle? guard);
-                            guard?.Dispose();
-                        }
-
-                        var deletedDirs = new ConcurrentBag<string>();
-                        using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        Exception? firstError = null;
-                        string? firstErrorPath = null;
-
-                        try
-                        {
-                            await Parallel.ForEachAsync(
-                                levelDirs,
-                                new ParallelOptions { MaxDegreeOfParallelism = maxWorkers, CancellationToken = failCts.Token },
-                                async (item, token) =>
-                                {
-                                    string path = FullPath(record, item.RelativePath);
-                                    try
-                                    {
-                                        await DeleteEntryAsync(path, backupRoot, rootIdentity, item, record.VerificationMode, aclCache, token).ConfigureAwait(false);
-                                        removed.TryAdd(item.RelativePath, 0);
-                                        deletedDirs.Add(path);
-                                        ReportDeleteProgress(Interlocked.Increment(ref deletedCount));
-                                    }
-                                    catch (OperationCanceledException) when (!ct.IsCancellationRequested && Volatile.Read(ref firstError) is not null)
-                                    {
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        failedItems.TryAdd(item.RelativePath, ex.Message);
-                                        if (Interlocked.CompareExchange(ref firstError, ex, null) is null)
-                                        {
-                                            Volatile.Write(ref firstErrorPath, path);
-                                            try { failCts.Cancel(); } catch { }
-                                        }
-                                    }
-                                }).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (!ct.IsCancellationRequested && firstError is not null)
-                        {
-                        }
-
-                        foreach (string p in deletedDirs)
-                            results.Add(new BackupDeletionItem(p, BackupItemOutcome.Deleted));
-
-                        if (firstError is not null)
-                        {
-                            current = firstErrorPath;
-                            throw firstError;
-                        }
-                    }
-                }
-                status = BackupDeletionStatus.Deleted;
             }
         }
         catch (Exception ex)
@@ -471,14 +306,15 @@ public sealed class BackupManagementService
         }
         finally
         {
-            foreach (var handle in directories.Values) handle.Dispose();
+            DisposeHandles(directories);
         }
         progress?.Invoke("正在保存处理结果…");
-        var result = new BackupDeletionResult
+        var rawResult = new BackupDeletionResult
         {
             RequestId = requestId, TransactionId = record.TransactionId, Status = status,
             Items = results.ToArray(), Error = error, CompletedAtUtc = DateTimeOffset.UtcNow
         };
+        BackupDeletionResult persistedResult = CompactResultForPersistence(rawResult, record.BackupPath!);
         BackupState state = status switch
         {
             BackupDeletionStatus.Deleted => BackupState.Deleted,
@@ -490,14 +326,462 @@ public sealed class BackupManagementService
         {
             await _store.SaveAsync(record with
             {
-                BackupDeletionInProgress = false, BackupState = state, LastDeletionResult = result, LastError = error
+                BackupDeletionInProgress = false, BackupState = state, LastDeletionResult = persistedResult, LastError = error
             }, record.Revision, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // 极端超长路径导致默认上限仍超过 4 MB 快照阈值时，自动降级为极简根摘要重试落盘，杜绝 BackupDeletionInProgress 永久卡死
+            try
+            {
+                BackupDeletionResult ultraCompact = CompactResultForPersistence(rawResult, record.BackupPath!, maxPersistedItems: 16);
+                await _store.SaveAsync(record with
+                {
+                    BackupDeletionInProgress = false,
+                    BackupState = state,
+                    DeletionResultHistory = CompactHistoryForPersistence(record.DeletionResultHistory, record.BackupPath!),
+                    LastDeletionResult = ultraCompact,
+                    LastError = error
+                }, record.Revision, CancellationToken.None).ConfigureAwait(false);
+                persistedResult = ultraCompact;
+            }
+            catch (Exception writeError)
+            {
+                persistedResult = persistedResult with { Status = BackupDeletionStatus.Partial, Error = $"{error}；结果未能持久化：{writeError.Message}；授权已消费，按处理中/不完整处理，禁止重试。" };
+            }
         }
         catch (Exception writeError)
         {
-            result = result with { Status = BackupDeletionStatus.Partial, Error = $"{error}；结果未能持久化：{writeError.Message}；授权已消费，按处理中/不完整处理，禁止重试。" };
+            persistedResult = persistedResult with { Status = BackupDeletionStatus.Partial, Error = $"{error}；结果未能持久化：{writeError.Message}；授权已消费，按处理中/不完整处理，禁止重试。" };
         }
-        return result;
+        return persistedResult;
+    }
+
+    internal static BackupDeletionResult CompactResultForPersistence(
+        BackupDeletionResult result,
+        string backupRoot,
+        int maxPersistedItems = MaxPersistedDeletionItems)
+    {
+        if (result.Items.Length <= maxPersistedItems) return result;
+
+        if (result.Status is BackupDeletionStatus.Deleted or BackupDeletionStatus.Recycled)
+        {
+            BackupItemOutcome outcome = result.Status == BackupDeletionStatus.Deleted
+                ? BackupItemOutcome.Deleted
+                : BackupItemOutcome.Recycled;
+            string action = result.Status == BackupDeletionStatus.Deleted ? "永久删除" : "移入回收站";
+            return result with
+            {
+                Items =
+                [
+                    new BackupDeletionItem(
+                        backupRoot,
+                        outcome,
+                        $"已完成全部 {result.Items.Length:N0} 项{action}（为满足事务快照 4 MB 容量上限已自动折叠逐项清单）。")
+                ]
+            };
+        }
+
+        int succeededCount = 0;
+        int failedCount = 0;
+        int retainedCount = 0;
+        var nonSucceeded = new List<BackupDeletionItem>(Math.Min(result.Items.Length, maxPersistedItems + 1));
+        var failedOnly = new List<BackupDeletionItem>(Math.Min(512, maxPersistedItems));
+        int maxFailedKeep = Math.Min(512, Math.Max(1, maxPersistedItems - 1));
+
+        foreach (BackupDeletionItem item in result.Items)
+        {
+            if (item.Outcome is BackupItemOutcome.Deleted or BackupItemOutcome.Recycled)
+            {
+                succeededCount++;
+                continue;
+            }
+
+            if (item.Outcome is BackupItemOutcome.Failed or BackupItemOutcome.Unsupported)
+            {
+                failedCount++;
+                if (failedOnly.Count < maxFailedKeep) failedOnly.Add(item);
+            }
+            else
+            {
+                retainedCount++;
+            }
+
+            if (nonSucceeded.Count <= maxPersistedItems)
+            {
+                nonSucceeded.Add(item);
+            }
+        }
+
+        if (nonSucceeded.Count <= maxPersistedItems)
+        {
+            return result with { Items = nonSucceeded.ToArray() };
+        }
+
+        failedOnly.Add(new BackupDeletionItem(
+            backupRoot,
+            BackupItemOutcome.Retained,
+            $"{FoldedRetainedMarker}其余 {retainedCount:N0} 项已保留（已处理 {succeededCount:N0} 项，失败 {failedCount:N0} 项；因超出事务快照容量上限已折叠逐项清单）。"));
+        return result with { Items = failedOnly.ToArray() };
+    }
+
+    internal static BackupDeletionResult[] CompactHistoryForPersistence(BackupDeletionResult[] history, string backupRoot)
+    {
+        if (history.Length == 0) return history;
+        int start = Math.Max(0, history.Length - MaxPersistedHistoryEntries);
+        var compacted = new BackupDeletionResult[history.Length - start];
+        for (int i = start; i < history.Length; i++)
+        {
+            compacted[i - start] = CompactResultForPersistence(history[i], backupRoot, MaxPersistedHistoryItems);
+        }
+        return compacted;
+    }
+
+    private sealed class PermanentDeletionContext(
+        MigrationTransactionRecord record,
+        FileManifest backupManifest,
+        Dictionary<string, SafeFileHandle> directories,
+        bool hasPreLockedDirectories,
+        List<BackupDeletionItem> results,
+        ConcurrentDictionary<string, byte> removed,
+        ConcurrentDictionary<string, string> failedItems,
+        Action<string>? progress,
+        CancellationToken ct)
+    {
+        public MigrationTransactionRecord Record { get; } = record;
+        public FileManifest BackupManifest { get; } = backupManifest;
+        public DirectoryIdentity RootIdentity { get; } = backupManifest.RootIdentity;
+        public string BackupRoot { get; } = record.BackupPath!;
+        public Dictionary<string, SafeFileHandle> Directories { get; } = directories;
+        public bool HasPreLockedDirectories { get; } = hasPreLockedDirectories;
+        public bool UseLightweightHandleCheck { get; } = record.VerificationMode == VerificationMode.Basic;
+        public CopyVerificationService.DeletionAclCache? AclCache { get; } =
+            record.VerificationMode == VerificationMode.Basic ? null : new CopyVerificationService.DeletionAclCache();
+        public List<BackupDeletionItem> Results { get; } = results;
+        public ConcurrentDictionary<string, byte> Removed { get; } = removed;
+        public ConcurrentDictionary<string, string> FailedItems { get; } = failedItems;
+        public Action<string>? Progress { get; } = progress;
+        public CancellationToken Ct { get; } = ct;
+        public int TotalItems { get; } = backupManifest.Entries.Count;
+        public string? CurrentPath;
+        private int _deletedCount;
+        private long _lastProgressTicks;
+
+        public void ReportItemDeleted()
+        {
+            int done = Interlocked.Increment(ref _deletedCount);
+            if (Progress is null) return;
+            long nowTicks = Environment.TickCount64;
+            long prevTicks = Volatile.Read(ref _lastProgressTicks);
+            if (done != TotalItems && done % 64 != 0 && nowTicks - prevTicks < 120) return;
+
+            Volatile.Write(ref _lastProgressTicks, nowTicks);
+            int pct = TotalItems > 0 ? Math.Min(100, (int)(done * 100L / TotalItems)) : 100;
+            Progress($"正在永久删除备份：{done:N0} / {TotalItems:N0} 项（{pct}%）…");
+        }
+    }
+
+    private async Task ExecutePermanentDeletionTreeAsync(PermanentDeletionContext ctx)
+    {
+        EnsureAllDirectoriesLocked(ctx);
+
+        int maxWorkers = SafeFileOperations.ResolveIoWorkerCount(
+            ctx.BackupRoot, ctx.TotalItems, minBatchForParallel: 32,
+            maxNtfsSsdWorkers: Math.Clamp(Environment.ProcessorCount, 4, 12),
+            maxOtherSsdWorkers: 6, hddWorkers: 2);
+
+        await DeleteBackupFilesAsync(ctx, maxWorkers).ConfigureAwait(false);
+        await DeleteBackupDirectoriesBottomUpAsync(ctx, maxWorkers).ConfigureAwait(false);
+    }
+
+    private void EnsureAllDirectoriesLocked(PermanentDeletionContext ctx)
+    {
+        if (!ctx.HasPreLockedDirectories)
+        {
+            ctx.Progress?.Invoke("正在锁定备份目录结构并复核完整性…");
+            _identity.RequireSame(ctx.BackupRoot, ctx.RootIdentity);
+        }
+
+        var dirs = ctx.BackupManifest.Entries.Values
+            .Where(e => e.IsDirectory)
+            .OrderBy(e => Depth(e.RelativePath));
+
+        foreach (FileManifestEntry item in dirs)
+        {
+            if (ctx.Directories.ContainsKey(item.RelativePath)) continue;
+            ctx.Ct.ThrowIfCancellationRequested();
+            string path = FullPath(ctx.Record, item.RelativePath);
+            ctx.CurrentPath = path;
+            bool isReadOnly = (item.Attributes & FileAttributes.ReadOnly) != 0;
+            ctx.Directories.Add(item.RelativePath, OpenGuardDirect(path, item.Identity, ctx.RootIdentity, delete: true, writeAttributes: isReadOnly));
+        }
+    }
+
+    private async Task DeleteBackupFilesAsync(PermanentDeletionContext ctx, int maxWorkers)
+    {
+        FileManifestEntry[] fileItems = ctx.BackupManifest.Entries.Values
+            .Where(e => !e.IsDirectory)
+            .OrderBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (fileItems.Length < 32 || maxWorkers <= 1)
+        {
+            await DeleteFilesSequentialAsync(ctx, fileItems).ConfigureAwait(false);
+            return;
+        }
+
+        if (ctx.UseLightweightHandleCheck)
+        {
+            RunParallelDeleteBatchSync(ctx, fileItems, maxWorkers, item => item.RelativePath,
+                (item, _) => DeleteFileBasicSync(FullPath(ctx.Record, item.RelativePath), ctx.RootIdentity, item));
+            return;
+        }
+
+        await RunParallelDeleteBatchAsync(ctx, fileItems, maxWorkers, item => item.RelativePath,
+            (item, token) => DeleteEntryAsync(FullPath(ctx.Record, item.RelativePath), ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, token))
+            .ConfigureAwait(false);
+    }
+
+    private async Task DeleteFilesSequentialAsync(PermanentDeletionContext ctx, FileManifestEntry[] fileItems)
+    {
+        foreach (FileManifestEntry item in fileItems)
+        {
+            ctx.Ct.ThrowIfCancellationRequested();
+            string path = FullPath(ctx.Record, item.RelativePath);
+            ctx.CurrentPath = path;
+            if (ctx.UseLightweightHandleCheck)
+                DeleteFileBasicSync(path, ctx.RootIdentity, item);
+            else
+                await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, ctx.Ct).ConfigureAwait(false);
+
+            ctx.Removed.TryAdd(item.RelativePath, 0);
+            ctx.Results.Add(new BackupDeletionItem(path, BackupItemOutcome.Deleted));
+            ctx.ReportItemDeleted();
+        }
+    }
+
+    private async Task DeleteBackupDirectoriesBottomUpAsync(PermanentDeletionContext ctx, int maxWorkers)
+    {
+        var dirGroups = ctx.BackupManifest.Entries.Values
+            .Where(e => e.IsDirectory)
+            .GroupBy(e => Depth(e.RelativePath))
+            .OrderByDescending(g => g.Key);
+
+        foreach (var group in dirGroups)
+        {
+            FileManifestEntry[] levelDirs = group.OrderBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray();
+            if (levelDirs.Length < 16 || maxWorkers <= 1)
+            {
+                await DeleteDirectoryLevelSequentialAsync(ctx, levelDirs).ConfigureAwait(false);
+                continue;
+            }
+
+            if (ctx.UseLightweightHandleCheck)
+            {
+                DeleteDirectoryLevelBasicParallel(ctx, levelDirs, maxWorkers);
+                continue;
+            }
+
+            ReleaseLevelDirectoryGuards(ctx, levelDirs);
+            await RunParallelDeleteBatchAsync(ctx, levelDirs, maxWorkers, item => item.RelativePath,
+                (item, token) => DeleteEntryAsync(FullPath(ctx.Record, item.RelativePath), ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, token))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeleteDirectoryLevelSequentialAsync(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs)
+    {
+        foreach (FileManifestEntry item in levelDirs)
+        {
+            ctx.Ct.ThrowIfCancellationRequested();
+            string path = FullPath(ctx.Record, item.RelativePath);
+            ctx.CurrentPath = path;
+            ctx.Directories.Remove(item.RelativePath, out SafeFileHandle? guard);
+            await DeleteSingleDirectoryEntryAsync(ctx, item, path, guard).ConfigureAwait(false);
+
+            ctx.Removed.TryAdd(item.RelativePath, 0);
+            ctx.Results.Add(new BackupDeletionItem(path, BackupItemOutcome.Deleted));
+            ctx.ReportItemDeleted();
+        }
+    }
+
+    private async Task DeleteSingleDirectoryEntryAsync(
+        PermanentDeletionContext ctx,
+        FileManifestEntry item,
+        string path,
+        SafeFileHandle? guard)
+    {
+        if (ctx.UseLightweightHandleCheck)
+        {
+            bool isRoot = item.RelativePath.Length == 0;
+            if (guard is not null)
+                DeleteLockedDirectoryBasicSync(guard, path, ctx.RootIdentity, item, isRoot);
+            else
+                DeleteDirectoryBasicSync(path, ctx.RootIdentity, item, isRoot);
+            return;
+        }
+
+        guard?.Dispose();
+        await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, ctx.Ct).ConfigureAwait(false);
+    }
+
+    private void DeleteDirectoryLevelBasicParallel(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs, int maxWorkers)
+    {
+        var pairs = new (FileManifestEntry Entry, SafeFileHandle? Guard)[levelDirs.Length];
+        for (int i = 0; i < levelDirs.Length; i++)
+        {
+            ctx.Directories.Remove(levelDirs[i].RelativePath, out SafeFileHandle? guard);
+            pairs[i] = (levelDirs[i], guard);
+        }
+
+        try
+        {
+            RunParallelDeleteBatchSync(ctx, pairs, maxWorkers, pair => pair.Entry.RelativePath, (pair, _) =>
+            {
+                string path = FullPath(ctx.Record, pair.Entry.RelativePath);
+                bool isRoot = pair.Entry.RelativePath.Length == 0;
+                if (pair.Guard is not null)
+                    DeleteLockedDirectoryBasicSync(pair.Guard, path, ctx.RootIdentity, pair.Entry, isRoot);
+                else
+                    DeleteDirectoryBasicSync(path, ctx.RootIdentity, pair.Entry, isRoot);
+            });
+        }
+        finally
+        {
+            // 若中途熔断取消，确保未消费的目录锁句柄被彻底释放
+            for (int i = 0; i < pairs.Length; i++)
+                pairs[i].Guard?.Dispose();
+        }
+    }
+
+    private static void ReleaseLevelDirectoryGuards(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs)
+    {
+        for (int i = 0; i < levelDirs.Length; i++)
+        {
+            ctx.Directories.Remove(levelDirs[i].RelativePath, out SafeFileHandle? guard);
+            guard?.Dispose();
+        }
+    }
+
+    private static void RunParallelDeleteBatchSync<T>(
+        PermanentDeletionContext ctx,
+        T[] items,
+        int maxWorkers,
+        Func<T, string> getRelativePath,
+        Action<T, CancellationToken> deleteItem)
+    {
+        var deletedPaths = new ConcurrentBag<string>();
+        using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Ct);
+        Exception? firstError = null;
+        string? firstErrorPath = null;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = maxWorkers, CancellationToken = failCts.Token };
+
+        try
+        {
+            Parallel.ForEach(items, options, item =>
+            {
+                string rel = getRelativePath(item);
+                string path = FullPath(ctx.Record, rel);
+                try
+                {
+                    failCts.Token.ThrowIfCancellationRequested();
+                    deleteItem(item, failCts.Token);
+                    ctx.Removed.TryAdd(rel, 0);
+                    deletedPaths.Add(path);
+                    ctx.ReportItemDeleted();
+                }
+                catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && Volatile.Read(ref firstError) is not null)
+                {
+                }
+                catch (Exception ex)
+                {
+                    RecordParallelFailure(ctx, rel, path, ex, ref firstError, ref firstErrorPath, failCts);
+                }
+            });
+        }
+        catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && firstError is not null)
+        {
+        }
+
+        FlushParallelBatchResults(ctx, deletedPaths, firstError, firstErrorPath);
+    }
+
+    private static async Task RunParallelDeleteBatchAsync<T>(
+        PermanentDeletionContext ctx,
+        T[] items,
+        int maxWorkers,
+        Func<T, string> getRelativePath,
+        Func<T, CancellationToken, Task> deleteItemAsync)
+    {
+        var deletedPaths = new ConcurrentBag<string>();
+        using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Ct);
+        Exception? firstError = null;
+        string? firstErrorPath = null;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = maxWorkers, CancellationToken = failCts.Token };
+
+        try
+        {
+            await Parallel.ForEachAsync(items, options, async (item, token) =>
+            {
+                string rel = getRelativePath(item);
+                string path = FullPath(ctx.Record, rel);
+                try
+                {
+                    await deleteItemAsync(item, token).ConfigureAwait(false);
+                    ctx.Removed.TryAdd(rel, 0);
+                    deletedPaths.Add(path);
+                    ctx.ReportItemDeleted();
+                }
+                catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && Volatile.Read(ref firstError) is not null)
+                {
+                }
+                catch (Exception ex)
+                {
+                    RecordParallelFailure(ctx, rel, path, ex, ref firstError, ref firstErrorPath, failCts);
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && firstError is not null)
+        {
+        }
+
+        FlushParallelBatchResults(ctx, deletedPaths, firstError, firstErrorPath);
+    }
+
+    private static void RecordParallelFailure(
+        PermanentDeletionContext ctx,
+        string relativePath,
+        string fullPath,
+        Exception ex,
+        ref Exception? firstError,
+        ref string? firstErrorPath,
+        CancellationTokenSource failCts)
+    {
+        ctx.FailedItems.TryAdd(relativePath, ex.Message);
+        if (Interlocked.CompareExchange(ref firstError, ex, null) is not null) return;
+        Volatile.Write(ref firstErrorPath, fullPath);
+        try { failCts.Cancel(); } catch { }
+    }
+
+    private static void FlushParallelBatchResults(
+        PermanentDeletionContext ctx,
+        ConcurrentBag<string> deletedPaths,
+        Exception? firstError,
+        string? firstErrorPath)
+    {
+        foreach (string p in deletedPaths)
+            ctx.Results.Add(new BackupDeletionItem(p, BackupItemOutcome.Deleted));
+
+        if (firstError is null) return;
+        ctx.CurrentPath = firstErrorPath;
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstError).Throw();
+    }
+
+    private static void DisposeHandles(Dictionary<string, SafeFileHandle>? handles)
+    {
+        if (handles is null) return;
+        foreach (var handle in handles.Values) handle.Dispose();
+        handles.Clear();
     }
 
     private async Task DeleteEntryAsync(
@@ -510,6 +794,7 @@ public sealed class BackupManagementService
         CancellationToken ct)
     {
         bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
+        bool usedPosix;
         using (SafeFileHandle handle = OpenGuardDirect(path, expected.Identity, rootIdentity, delete: true, writeAttributes: isReadOnly))
         {
             FileManifestEntry actual = await _verification.CaptureDeletionEntryFromHandleAsync(
@@ -517,18 +802,117 @@ public sealed class BackupManagementService
             if (!CopyVerificationService.SameEntry(expected, actual, identity: true, writeTime: !expected.IsDirectory))
                 throw new IOException($"对象元数据或内容已变化，停止删除：{path}");
             ct.ThrowIfCancellationRequested();
-            MarkHandleForDeletion(handle, path, actual.Attributes);
+            MarkHandleForDeletionCore(handle, path, actual.Attributes, out usedPosix);
         }
-        if (_identity.ReadDirectIfExists(path) is not null) throw new IOException($"删除尚未完成，停止后续操作：{path}");
+        if (!usedPosix && _identity.ReadDirectIfExists(path) is not null)
+            throw new IOException($"删除尚未完成，停止后续操作：{path}");
     }
 
-    internal static void MarkHandleForDeletion(SafeFileHandle handle, string path, FileAttributes currentAttributes)
+    /// <summary>
+    /// Basic 模式单句柄轻量核验删除热路径：
+    /// 全树目录已持锁且刚完成锁后完整 ACL/ADS/身份基线核验，此处 1 次 CreateFileW + 1 次 GetFileInformationByHandle
+    /// 严格核对 FileId/卷/属性/大小/修改时间，再调用 POSIX 语义原子移除目录项，零二次路径重开。
+    /// </summary>
+    private void DeleteFileBasicSync(string path, DirectoryIdentity rootIdentity, FileManifestEntry expected)
     {
+        MigrationRuntime.AssertDataPath(path);
+        bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
+        bool usedPosix;
+        using (SafeFileHandle handle = OpenDeleteHandleRaw(path, writeAttributes: isReadOnly))
+        {
+            var (actualId, _, actualAttrs, actualLength, actualWriteUtc) = _identity.ReadMetadataFromHandle(
+                handle, path, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+            if (actualId != expected.Identity
+                || actualId.IsReparsePoint
+                || actualId.IsDirectory
+                || (actualAttrs & ~CopyVerificationService.SupportedAttributes) != 0
+                || actualAttrs != expected.Attributes
+                || actualLength != expected.Length
+                || actualWriteUtc != expected.LastWriteTimeUtc)
+            {
+                throw new IOException($"对象元数据或身份已变化，停止删除：{path}");
+            }
+            MarkHandleForDeletionCore(handle, path, actualAttrs, out usedPosix);
+        }
+        if (!usedPosix && _identity.ReadDirectIfExists(path) is not null)
+            throw new IOException($"删除尚未完成，停止后续操作：{path}");
+    }
+
+    private void DeleteLockedDirectoryBasicSync(
+        SafeFileHandle guard,
+        string path,
+        DirectoryIdentity rootIdentity,
+        FileManifestEntry expected,
+        bool isRoot)
+    {
+        bool usedPosix;
+        using (guard)
+        {
+            var (actualId, _, actualAttrs, _, _) = _identity.ReadMetadataFromHandle(
+                guard, path, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+            if (actualId != expected.Identity
+                || actualId.IsReparsePoint
+                || !actualId.IsDirectory
+                || (actualAttrs & ~CopyVerificationService.SupportedAttributes) != 0
+                || actualAttrs != expected.Attributes)
+            {
+                throw new IOException($"目录元数据或身份已变化，停止删除：{path}");
+            }
+            MarkHandleForDeletionCore(guard, path, actualAttrs, out usedPosix);
+        }
+        if ((isRoot || !usedPosix) && _identity.ReadDirectIfExists(path) is not null)
+            throw new IOException($"删除尚未完成，停止后续操作：{path}");
+    }
+
+    private void DeleteDirectoryBasicSync(string path, DirectoryIdentity rootIdentity, FileManifestEntry expected, bool isRoot)
+    {
+        bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
+        SafeFileHandle handle = OpenGuardDirect(path, expected.Identity, rootIdentity, delete: true, writeAttributes: isReadOnly);
+        DeleteLockedDirectoryBasicSync(handle, path, rootIdentity, expected, isRoot);
+    }
+
+    private static SafeFileHandle OpenDeleteHandleRaw(string path, bool writeAttributes)
+    {
+        uint access = 0x80U | 0x10000U | (writeAttributes ? 0x100U : 0U);
+        SafeFileHandle handle = CreateFileW(@"\\?\" + path, access, 1,
+            IntPtr.Zero, 3, 0x02200000U, IntPtr.Zero);
+        if (handle.IsInvalid && writeAttributes && Marshal.GetLastWin32Error() == 5)
+        {
+            handle.Dispose();
+            handle = CreateFileW(@"\\?\" + path, 0x80U | 0x10000U, 1,
+                IntPtr.Zero, 3, 0x02200000U, IntPtr.Zero);
+        }
+        if (handle.IsInvalid)
+        {
+            int code = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw new Win32Exception(code, $"不能锁定已登记对象：{path}");
+        }
+        return handle;
+    }
+
+    internal static void MarkHandleForDeletion(SafeFileHandle handle, string path, FileAttributes currentAttributes) =>
+        MarkHandleForDeletionCore(handle, path, currentAttributes, out _);
+
+    internal static void MarkHandleForDeletionCore(
+        SafeFileHandle handle,
+        string path,
+        FileAttributes currentAttributes,
+        out bool usedPosixSemantics)
+    {
+        // 优先使用 Win10 1903+ NTFS 原生 FileDispositionInfoEx + POSIX_SEMANTICS + IGNORE_READONLY_ATTRIBUTE：
+        // 句柄一关闭即从父目录命名空间原子移除，既直接兼容只读文件又避免被杀毒/索引器短暂占用拖成非空僵尸目录。
+        var posixEx = new DispositionEx { Flags = FileDispositionDelete | FileDispositionPosixSemantics | FileDispositionIgnoreReadOnlyAttribute };
+        if (SetFileInformationByHandle(handle, FileDispositionInfoExClass, ref posixEx, (uint)Marshal.SizeOf<DispositionEx>()))
+        {
+            usedPosixSemantics = true;
+            return;
+        }
+
+        usedPosixSemantics = false;
         bool isReadOnly = (currentAttributes & FileAttributes.ReadOnly) != 0;
         if (isReadOnly)
         {
-            // 优先使用 Win10+ NTFS 原生 FileDispositionInfoEx 忽略只读属性（如 .git/objects 只读包文件），
-            // 失败时在同一已核对句柄上清除 ReadOnly 属性后回退 FileDispositionInfo，全程保持防篡改句柄锁。
             var dispositionEx = new DispositionEx { Flags = FileDispositionDelete | FileDispositionIgnoreReadOnlyAttribute };
             if (SetFileInformationByHandle(handle, FileDispositionInfoExClass, ref dispositionEx, (uint)Marshal.SizeOf<DispositionEx>()))
                 return;
@@ -596,6 +980,294 @@ public sealed class BackupManagementService
         }
         try { _identity.RequireSame(path, expected); return handle; }
         catch { handle.Dispose(); throw; }
+    }
+
+    private async Task<(Snapshot Snapshot, Dictionary<string, SafeFileHandle>? LockedDirectories)> ValidateAndLockIfPermanentAsync(
+        MigrationTransactionRecord record,
+        CancellationToken ct)
+    {
+        var request = record.DeletionRequest ?? throw new IOException("删除请求缺失。");
+        bool resumePartial = record.BackupState == BackupState.PartiallyDeleted;
+        Dictionary<string, SafeFileHandle>? lockedDirectories = null;
+        try
+        {
+            if (request.Consumed || request.TransactionId != record.TransactionId || request.TransactionRevision != record.Revision
+                || record.UserVerifiedAtUtc is null || !Enum.IsDefined(request.Mode))
+                throw new IOException("删除请求已消费、状态已变化或尚未用户验证。");
+
+            if (request.Mode == BackupDeletionMode.Permanent)
+            {
+                if (record.BackupPath is null || record.BackupIdentity is null)
+                    throw new IOException("没有可授权处理的完整原始备份。");
+                MigrationRuntime.AssertDataPath(record.BackupPath);
+                _identity.RequireSame(record.BackupPath, record.BackupIdentity);
+                // 先锁定全部备份目录（含根目录）防改名/替换，再在持锁状态下执行唯一一次全量快照核验，彻底省去确认后重复扫盘。
+                lockedDirectories = LockBackupDirectoryTree(record.BackupPath, record.BackupIdentity, ct);
+            }
+
+            Snapshot snapshot = await SnapshotAsync(record, true, ct, allowResumePartial: resumePartial).ConfigureAwait(false);
+            if (request.BackupIdentity != record.BackupIdentity || request.TargetIdentity != record.TargetIdentity
+                || request.SourceIdentity != snapshot.SourceIdentity)
+                throw new IOException("请求冻结的实体身份已经变化。");
+            RequireDigest(snapshot.Backup!, request.ManifestDigest);
+            if (snapshot.Target is not null) RequireDigest(snapshot.Target, request.TargetManifestDigest);
+            else if (request.TargetManifestDigest is not null) throw new IOException("目标实体状态已经变化。");
+            if (snapshot.Source is not null) RequireDigest(snapshot.Source, request.LiveSourceManifestDigest);
+            else if (request.LiveSourceManifestDigest is not null) throw new IOException("源实体类型已经变化。");
+            return (snapshot, lockedDirectories);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !request.Consumed)
+        {
+            DisposeHandles(lockedDirectories);
+            var current = await LoadAsync(record.TransactionId, CancellationToken.None).ConfigureAwait(false);
+            if (current.DeletionRequest?.RequestId == request.RequestId && !current.BackupDeletionInProgress)
+                await _store.SaveAsync(current with
+                {
+                    DeletionRequest = current.DeletionRequest with { Consumed = true, ConsumedAtUtc = DateTimeOffset.UtcNow },
+                    UserVerifiedAtUtc = current.BackupState == BackupState.PartiallyDeleted ? current.UserVerifiedAtUtc : null,
+                    BackupState = current.BackupState == BackupState.PartiallyDeleted ? BackupState.PartiallyDeleted : BackupState.DeleteFailed,
+                    LastError = $"删除请求已失效：{ex.Message}"
+                }, current.Revision, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+        catch
+        {
+            DisposeHandles(lockedDirectories);
+            throw;
+        }
+    }
+
+    private sealed class LockDirectoryTreeState(
+        string backupRoot,
+        DirectoryIdentity rootIdentity,
+        ConcurrentDictionary<string, SafeFileHandle> locked,
+        CancellationToken ct) : IDisposable
+    {
+        public DirectoryIdentity RootIdentity { get; } = rootIdentity;
+        public ConcurrentDictionary<string, SafeFileHandle> Locked { get; } = locked;
+        public ConcurrentQueue<(string FullPath, string RelativePath)> Queue { get; } = new([(backupRoot, "")]);
+        public SemaphoreSlim WorkAvailable { get; } = new(1, int.MaxValue);
+        public CancellationTokenSource DoneCts { get; } = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        public int PendingDirs = 1;
+        public Exception? FirstError;
+
+        public void Fail(Exception ex)
+        {
+            if (Interlocked.CompareExchange(ref FirstError, ex, null) is null)
+            {
+                try { DoneCts.Cancel(); } catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            WorkAvailable.Dispose();
+            DoneCts.Dispose();
+        }
+    }
+
+    private Dictionary<string, SafeFileHandle> LockBackupDirectoryTree(
+        string backupRoot,
+        DirectoryIdentity rootIdentity,
+        CancellationToken ct)
+    {
+        var locked = new ConcurrentDictionary<string, SafeFileHandle>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            locked[""] = OpenVerifiedRootLockHandle(backupRoot, rootIdentity);
+
+            int maxWorkers = SafeFileOperations.ResolveIoWorkerCount(
+                backupRoot, itemCount: 64, minBatchForParallel: 1,
+                maxNtfsSsdWorkers: 8, maxOtherSsdWorkers: 4, hddWorkers: 1);
+
+            using var state = new LockDirectoryTreeState(backupRoot, rootIdentity, locked, ct);
+            if (maxWorkers <= 1)
+                RunLockDirectorySerial(state, ct);
+            else
+                RunLockDirectoryParallel(state, maxWorkers, ct);
+
+            return new Dictionary<string, SafeFileHandle>(locked, StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            foreach (var h in locked.Values) h.Dispose();
+            throw;
+        }
+    }
+
+    private SafeFileHandle OpenVerifiedRootLockHandle(string backupRoot, DirectoryIdentity rootIdentity)
+    {
+        SafeFileHandle rootHandle = OpenDeleteHandleRaw(backupRoot, writeAttributes: true);
+        try
+        {
+            var (actualRootId, _, _, _, _) = _identity.ReadMetadataFromHandle(
+                rootHandle, backupRoot, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
+            if (actualRootId != rootIdentity || actualRootId.IsReparsePoint || !actualRootId.IsDirectory)
+                throw new IOException($"备份根目录身份不符：{backupRoot}");
+            return rootHandle;
+        }
+        catch
+        {
+            rootHandle.Dispose();
+            throw;
+        }
+    }
+
+    private void RunLockDirectorySerial(LockDirectoryTreeState state, CancellationToken ct)
+    {
+        byte[] enumBuf = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batchBuf = new List<ParsedDirEntrySlice>(256);
+        try
+        {
+            while (state.Queue.TryDequeue(out var current))
+            {
+                ct.ThrowIfCancellationRequested();
+                EnumerateAndLockChildDirectories(state, current.FullPath, current.RelativePath, ref enumBuf, batchBuf);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(enumBuf);
+        }
+    }
+
+    private void RunLockDirectoryParallel(LockDirectoryTreeState state, int maxWorkers, CancellationToken ct)
+    {
+        var workers = new Task[maxWorkers];
+        for (int w = 0; w < maxWorkers; w++)
+            workers[w] = Task.Run(() => RunLockDirectoryWorker(state), CancellationToken.None);
+
+        Task.WaitAll(workers);
+        if (state.FirstError is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(state.FirstError).Throw();
+        ct.ThrowIfCancellationRequested();
+    }
+
+    private void RunLockDirectoryWorker(LockDirectoryTreeState state)
+    {
+        byte[] enumBuf = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batchBuf = new List<ParsedDirEntrySlice>(256);
+        try
+        {
+            while (TryDequeueLockDir(state, out var current))
+            {
+                try
+                {
+                    EnumerateAndLockChildDirectories(state, current.FullPath, current.RelativePath, ref enumBuf, batchBuf);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    state.Fail(ex);
+                    break;
+                }
+                finally
+                {
+                    if (Interlocked.Decrement(ref state.PendingDirs) == 0)
+                    {
+                        try { state.DoneCts.Cancel(); } catch { }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(enumBuf);
+        }
+    }
+
+    private static bool TryDequeueLockDir(LockDirectoryTreeState state, out (string FullPath, string RelativePath) item)
+    {
+        item = default;
+        if (state.DoneCts.IsCancellationRequested) return false;
+        try { state.WorkAvailable.Wait(state.DoneCts.Token); }
+        catch (OperationCanceledException) { return false; }
+        return state.Queue.TryDequeue(out item);
+    }
+
+    private void EnumerateAndLockChildDirectories(
+        LockDirectoryTreeState state,
+        string dirPath,
+        string dirRel,
+        ref byte[] enumBuf,
+        List<ParsedDirEntrySlice> batchBuf)
+    {
+        var childDirs = new List<(string FullPath, string RelativePath, bool IsReadOnly, ulong FileId)>(16);
+        string? reparseError = null;
+        DirectoryEnumStatus enumStatus = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
+            dirPath,
+            isRootDirectory: dirRel.Length == 0,
+            ref enumBuf,
+            batchBuf,
+            (buf, batch) => CollectChildDirectoriesForLock(dirPath, dirRel, buf, batch, childDirs, ref reparseError),
+            state.DoneCts.Token);
+
+        if (reparseError is not null) throw new IOException(reparseError);
+        if (enumStatus == DirectoryEnumStatus.Cancelled) return;
+        if (enumStatus != DirectoryEnumStatus.Ok)
+            throw new IOException($"无法锁定并枚举备份目录（{enumStatus}）：{dirPath}");
+
+        for (int i = 0; i < childDirs.Count; i++)
+        {
+            state.DoneCts.Token.ThrowIfCancellationRequested();
+            LockSingleChildDirectory(state, childDirs[i]);
+        }
+    }
+
+    private static void CollectChildDirectoriesForLock(
+        string dirPath,
+        string dirRel,
+        byte[] buf,
+        List<ParsedDirEntrySlice> batch,
+        List<(string FullPath, string RelativePath, bool IsReadOnly, ulong FileId)> childDirs,
+        ref string? reparseError)
+    {
+        for (int i = 0; i < batch.Count; i++)
+        {
+            ParsedDirEntrySlice slice = batch[i];
+            if (slice.IsReparsePoint)
+            {
+                string name = Encoding.Unicode.GetString(buf, slice.NameOffset, slice.NameByteLength);
+                reparseError ??= $"存在无法安全保存或核对的重解析点：{Path.Combine(dirPath, name)}";
+                return;
+            }
+            if (!slice.IsDirectory) continue;
+
+            string dirName = Encoding.Unicode.GetString(buf, slice.NameOffset, slice.NameByteLength);
+            string childFull = Path.Combine(dirPath, dirName);
+            string childRel = dirRel.Length == 0 ? dirName : dirRel + "\\" + dirName;
+            bool isRo = ((FileAttributes)slice.RawAttributes & FileAttributes.ReadOnly) != 0;
+            childDirs.Add((childFull, childRel, isRo, slice.FileId));
+        }
+    }
+
+    private void LockSingleChildDirectory(
+        LockDirectoryTreeState state,
+        (string FullPath, string RelativePath, bool IsReadOnly, ulong FileId) child)
+    {
+        SafeFileHandle handle = OpenDeleteHandleRaw(child.FullPath, writeAttributes: child.IsReadOnly);
+        try
+        {
+            var (actualId, _, _, _, _) = _identity.ReadMetadataFromHandle(
+                handle, child.FullPath, state.RootIdentity.VolumeGuid, state.RootIdentity.VolumeSerial, followLink: false);
+            if (actualId.IsReparsePoint || !actualId.IsDirectory || (child.FileId != 0 && actualId.FileId != child.FileId))
+                throw new IOException($"备份子目录身份异常或已变化：{child.FullPath}");
+            if (!state.Locked.TryAdd(child.RelativePath, handle))
+                throw new IOException($"备份目录存在重复相对路径：{child.RelativePath}");
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+
+        state.Queue.Enqueue((child.FullPath, child.RelativePath));
+        Interlocked.Increment(ref state.PendingDirs);
+        state.WorkAvailable.Release();
     }
 
     private async Task<Snapshot> ValidateOrInvalidateAsync(MigrationTransactionRecord record, CancellationToken ct)
@@ -731,11 +1403,22 @@ public sealed class BackupManagementService
             throw new IOException("缺少部分删除的逐项记录，无法核验剩余备份范围。");
 
         string normalizedRoot = PathIdentityService.Normalize(record.BackupPath!);
-        // 兼容执行中途异常中断、仅落盘根占位记录的极端场景（根身份已由 BackupIdentity 核验且无重解析点）。
+        // 兼容执行中途异常中断、仅落盘根占位记录的极端场景，以及超大容量部分删除自动折叠剩余清单的安全标记（根身份已由 BackupIdentity 核验且无重解析点）。
         if (last.Items.Length == 1
             && last.Items[0].Outcome == BackupItemOutcome.Retained
             && PathIdentityService.Normalize(last.Items[0].Path).Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
             return;
+
+        foreach (BackupDeletionItem item in last.Items)
+        {
+            if (item.Outcome == BackupItemOutcome.Retained
+                && item.Error is not null
+                && item.Error.StartsWith(FoldedRetainedMarker, StringComparison.Ordinal)
+                && PathIdentityService.Normalize(item.Path).Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
 
         var allowedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { normalizedRoot };
         foreach (BackupDeletionItem item in last.Items)
@@ -779,6 +1462,7 @@ public sealed class BackupManagementService
     private const int FileDispositionInfoClass = 4;
     private const int FileDispositionInfoExClass = 21;
     private const uint FileDispositionDelete = 0x00000001U;
+    private const uint FileDispositionPosixSemantics = 0x00000002U;
     private const uint FileDispositionIgnoreReadOnlyAttribute = 0x00000010U;
     private const uint FileAttributeNormal = 0x00000080U;
 

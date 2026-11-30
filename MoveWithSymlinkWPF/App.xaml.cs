@@ -1,6 +1,6 @@
-﻿using System.Configuration;
-using System.Data;
-using System.Windows;
+﻿using System.Windows;
+using MigrationCore.Services;
+using MigrationCore.Services.Update;
 using MoveWithSymlinkWPF.Services;
 
 namespace MoveWithSymlinkWPF;
@@ -10,11 +10,13 @@ namespace MoveWithSymlinkWPF;
 /// </summary>
 public partial class App : Application
 {
+    private SingleInstanceCoordinator? _singleInstanceCoordinator;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         try
         {
-            MigrationCore.Services.MigrationRuntime.ConfigureFromArguments(e.Args);
+            MigrationRuntime.ConfigureFromArguments(e.Args);
         }
         catch (Exception ex)
         {
@@ -24,17 +26,36 @@ public partial class App : Application
         }
 
         // 生产启动阶段执行一次幂等状态目录检查：新用户用 %LocalAppData%\ShiftSpace，老用户安全迁移旧目录
-        if (!MigrationCore.Services.MigrationRuntime.IsTestLab)
+        if (!MigrationRuntime.IsTestLab)
         {
-            MigrationCore.Services.AppStateDirectoryService.EnsureProductionInitialized();
+            AppStateDirectoryService.EnsureProductionInitialized();
         }
 
         base.OnStartup(e);
 
+        // 跨版本单实例检测（TestLab 自动化测试实例豁免）
+        if (!MigrationRuntime.IsTestLab)
+        {
+            // 弹窗期间临时切为显式退出，避免关闭询问 MessageWindow 时被 WPF 误判为“最后窗口关闭”而提前退出
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            _singleInstanceCoordinator = new SingleInstanceCoordinator();
+            string currentVersion = VersionService.GetVersion();
+            string currentEdition = AppUpdateService.GetEditionDisplayName(VersionService.GetDistributionEdition());
+
+            if (!_singleInstanceCoordinator.AcquireOrPromptCloseExisting(currentVersion, currentEdition))
+            {
+                _singleInstanceCoordinator.Dispose();
+                _singleInstanceCoordinator = null;
+                Shutdown(0);
+                return;
+            }
+        }
+
 #if DEBUG
         // Debug 模式下分配控制台窗口，便于查看实时日志
         ConsoleHelper.AllocateConsole();
-        Console.WriteLine($"Application Version: {MoveWithSymlinkWPF.Services.VersionService.GetVersion()}");
+        Console.WriteLine($"Application Version: {VersionService.GetVersion()}");
         Console.WriteLine($"Working Directory: {Environment.CurrentDirectory}");
         Console.WriteLine($"Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         Console.WriteLine();
@@ -49,9 +70,17 @@ public partial class App : Application
 #endif
 
         var window = new MainWindow();
-        if (MigrationCore.Services.MigrationRuntime.IsTestLab) window.Title += " — Test Lab";
+        if (MigrationRuntime.IsTestLab) window.Title += " — Test Lab";
         MainWindow = window;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         window.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _singleInstanceCoordinator?.Dispose();
+        _singleInstanceCoordinator = null;
+        base.OnExit(e);
     }
 
 #if DEBUG

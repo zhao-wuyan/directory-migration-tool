@@ -47,7 +47,8 @@ internal static class Program
             await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync),
             await RunGroupAsync("Phase4McpCases", Phase4McpCases.RunAsync),
             RunGroup("AppStateDirectoryCases", AppStateDirectoryCases.Run),
-            await RunGroupAsync("AppUpdateCases", AppUpdateCases.RunAsync)
+            await RunGroupAsync("AppUpdateCases", AppUpdateCases.RunAsync),
+            RunGroup("SingleInstanceCases", SingleInstanceCases.Run)
         };
 
         int totalPassed = results.Sum(r => r.Passed);
@@ -1296,11 +1297,11 @@ internal static class Program
                     Require(!retainedStamp.IsCompleted, "仅验证但备份仍保留时不应显示已完成印章");
                     var recycledStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
                         sampleRecord with { BackupState = BackupState.Recycled }, null);
-                    Require(recycledStamp.IsCompleted && recycledStamp.SubText == "已移入回收站",
+                    Require(recycledStamp.IsCompleted && recycledStamp.SubText == "备份已移入回收站",
                         $"已验证且移入回收站应显示已完成印章，实际为：{recycledStamp}");
                     var deletedStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
                         sampleRecord with { BackupState = BackupState.Deleted }, null);
-                    Require(deletedStamp.IsCompleted && deletedStamp.SubText == "已永久删除",
+                    Require(deletedStamp.IsCompleted && deletedStamp.SubText == "备份已永久删除",
                         $"已验证且永久删除应显示已完成印章，实际为：{deletedStamp}");
                     var noBackupStamp = MigrationVerificationViewModel.EvaluateCompletedStamp(
                         sampleRecord with { BackupPath = null, BackupState = BackupState.UserVerified }, null);

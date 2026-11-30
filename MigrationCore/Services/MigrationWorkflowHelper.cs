@@ -637,21 +637,43 @@ public static class MigrationWorkflowHelper
         new[] { record.SourcePath, record.TargetPath, record.BackupPath, record.StagingPath, record.ProbePath }
             .Where(p => p is not null).Select(p => p!).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-    private static void Publish(MigrationTransactionRecord record, IProgress<MigrationProgress>? progress)
+    public static (int Phase, double Percent, double StagePercent, string Message) DescribeStage(MigrationTransactionRecord record)
     {
-        (int phase, double percent, double stagePercent, string message) = record.Stage switch
+        bool isRestore = record.Mode == MigrationMode.Restore;
+        bool isRepair = record.Mode == MigrationMode.Repair;
+
+        return record.Stage switch
         {
-            MigrationStage.Prepared => (1, 10.0, 100.0, "安全复核与重命名快检已通过"),
-            MigrationStage.Copying => (2, 15.0, 0.0, "准备执行文件复制"),
-            MigrationStage.CopyVerified => (3, 93.0, 100.0, "复制完整性核对已通过，准备改名建链"),
-            MigrationStage.SourceRenamed => (4, 96.0, 55.0, "原目录已改名保留为备份，正在复核并创建符号链接"),
+            MigrationStage.Prepared => (1, 10.0, 100.0,
+                isRestore ? "还原安全复核与重命名快检已通过" : "安全复核与重命名快检已通过"),
+            MigrationStage.Copying => (2, 15.0, 0.0,
+                isRestore ? "准备将数据从目标目录复制回原路径" : "准备执行文件复制"),
+            MigrationStage.CopyVerified => (3, 93.0, 100.0,
+                isRestore ? "还原完整性核对已通过，准备移除符号链接并切换回真实目录"
+                : isRepair ? "数据核对已通过，准备重建符号链接"
+                : "复制完整性核对已通过，准备改名建链"),
+            MigrationStage.SourceRenamed => isRestore
+                ? (record.LinkIdentity is not null
+                    ? (4, 96.0, 55.0, "原路径符号链接已移除，正在将还原数据切换回真实目录")
+                    : (5, 98.0, 85.0, "原路径已恢复为真实目录，正在将原目标目录保留为还原备份"))
+                : isRepair
+                    ? (4, 96.0, 55.0, "原路径已准备就绪，正在创建符号链接")
+                    : (4, 96.0, 55.0, "原目录已改名保留为备份，正在复核并创建符号链接"),
             MigrationStage.LinkCreated => (5, 98.0, 85.0, "目录符号链接已创建，正在验证可达性"),
-            MigrationStage.AwaitingUserVerification => (6, 100.0, 100.0, "技术动作完成；保留数据副本，待用户验证"),
+            MigrationStage.AwaitingUserVerification => (6, 100.0, 100.0,
+                isRestore ? "还原技术动作完成；原目标已保留为还原备份，待用户验证"
+                : isRepair ? "修复技术动作完成；符号链接已重建，待用户验证"
+                : "技术动作完成；保留数据副本，待用户验证"),
             MigrationStage.Cancelled => (4, 0.0, 0.0, "操作已安全取消"),
             MigrationStage.Failed => (4, 0.0, 0.0, "操作未完成"),
             MigrationStage.RecoveryRequired => (4, 0.0, 0.0, "需要恢复核查"),
             _ => (1, 5.0, 50.0, $"事务阶段：{record.Stage}")
         };
+    }
+
+    private static void Publish(MigrationTransactionRecord record, IProgress<MigrationProgress>? progress)
+    {
+        (int phase, double percent, double stagePercent, string message) = DescribeStage(record);
         progress?.Report(new MigrationProgress
         {
             Stage = record.Stage,

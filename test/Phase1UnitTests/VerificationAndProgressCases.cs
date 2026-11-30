@@ -103,6 +103,84 @@ internal static class VerificationAndProgressCases
             }
         });
 
+        await test("LongPath-gt260-ads-enumeration-acl-and-verification", async () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_longpath_test_" + Guid.NewGuid().ToString("N"));
+            string src = Path.Combine(tempRoot, "JetBrains", "IntelliJIdea2026.1", "index", "shared_indexes");
+            // 构造总长度超过 260 字符（MAX_PATH）的深层目录与长文件名（复现 IntelliJ shared_indexes 场景）
+            string longDirSeg1 = "sih.org.jetbrains.kotlin.idea.vfilefinder.KotlinJvmModuleAnnotationsIndex";
+            string longDirSeg2 = "nested.index.bucket.segment.for.max.path.overflow.regression.verification";
+            string longFileName = "sih.org.jetbrains.kotlin.idea.vfilefinder.KotlinJvmModuleAnnotationsIndex_storage.storage.keystream.len";
+            string longDir = Path.Combine(src, longDirSeg1, longDirSeg2);
+            string longFile = Path.Combine(longDir, longFileName);
+            Require(longFile.Length > 260, $"测试用例路径长度必须超过 260 字符，当前仅 {longFile.Length}");
+
+            try
+            {
+                Directory.CreateDirectory(SafeFileOperations.ToExtendedPath(longDir));
+                byte[] mainBytes = Encoding.UTF8.GetBytes("long-path-main-content");
+                await File.WriteAllBytesAsync(SafeFileOperations.ToExtendedPath(longFile), mainBytes);
+
+                // 在超长路径文件上写入真实的 NTFS Alternate Data Stream（ADS）
+                byte[] adsBytes = Encoding.UTF8.GetBytes("ads-payload-over-max-path");
+                await File.WriteAllBytesAsync(SafeFileOperations.ToExtendedPath(longFile) + ":testads", adsBytes);
+
+                // 1. 直接验证 FindFirstStreamW 对 >260 字符路径枚举 ADS 成功（无需管理员权限）
+                var streams = CopyVerificationService.EnumerateStreams(longFile).ToList();
+                Require(streams.Count == 1 && streams[0].Name == ":testads:$DATA" && streams[0].Length == adsBytes.Length,
+                    $"超长路径 ADS 枚举结果不符：count={streams.Count}, first={(streams.Count > 0 ? streams[0].Name : "none")}");
+
+                // 2. 验证失败分支携带 Win32 错误码，便于用户与排障定位
+                string missingPath = Path.Combine(longDir, "not_exists_file.bin");
+                bool sawWin32Code = false;
+                try
+                {
+                    _ = CopyVerificationService.EnumerateStreams(missingPath).ToList();
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    sawWin32Code = ex.Message.Contains("Win32=", StringComparison.Ordinal) && ex.NativeErrorCode != 0;
+                }
+                Require(sawWin32Code, "EnumerateStreams 失败时应抛出包含 Win32 错误码的 Win32Exception");
+
+                // 3. 验证 FileInfo/DirectoryInfo 通过 ToExtendedPath 读取 ACL 与 FileStatsService 扫描均支持 >260 字符路径
+                _ = new DirectoryInfo(SafeFileOperations.ToExtendedPath(longDir))
+                    .GetAccessControl(System.Security.AccessControl.AccessControlSections.Access)
+                    .GetSecurityDescriptorBinaryForm();
+                _ = new FileInfo(SafeFileOperations.ToExtendedPath(longFile))
+                    .GetAccessControl(System.Security.AccessControl.AccessControlSections.Access)
+                    .GetSecurityDescriptorBinaryForm();
+                FileStats stats = await FileStatsService.ScanDirectoryAsync(src, 1024 * 1024);
+                Require(stats.TotalFiles == 1 && stats.TotalBytes == mainBytes.Length,
+                    $"超长路径 FileStatsService 扫描异常：files={stats.TotalFiles}, bytes={stats.TotalBytes}");
+
+                // 4. 若具备 SeSecurityPrivilege（管理员态），进一步验证完整 CaptureAsync（含 ContentHash 读取超长路径主文件与 ADS 哈希）
+                var verifier = new CopyVerificationService();
+                try
+                {
+                    FileManifest manifest = await verifier.CaptureAsync(src, VerificationMode.ContentHash, CancellationToken.None);
+                    string relPath = Path.GetRelativePath(src, longFile);
+                    Require(manifest.Entries.TryGetValue(relPath, out FileManifestEntry? entry), $"清单缺少超长路径文件：{relPath}");
+                    Require(!string.IsNullOrEmpty(entry!.Hash), "ContentHash 模式应计算出超长路径主文件 SHA-256");
+                    Require(entry.AlternateStreams.Length == 1
+                        && entry.AlternateStreams[0].Name == ":testads:$DATA"
+                        && !string.IsNullOrEmpty(entry.AlternateStreams[0].Hash),
+                        "ContentHash 模式应完整采集并哈希超长路径 ADS 流");
+                }
+                catch (System.Security.AccessControl.PrivilegeNotHeldException)
+                {
+                    // 非管理员测试进程无 SeSecurityPrivilege，步骤 1-3 已完成超长路径 ADS/ACL/扫描核验
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(SafeFileOperations.ToExtendedPath(tempRoot)))
+                {
+                    SafeFileOperations.DeleteTreeNoReparseFollow(tempRoot);
+                }
+            }
+        });
+
         await test("OwnedProcessJob-oem-decode-no-robocopy-mojibake", async () =>
         {
             // 模拟带假 FF FE BOM 的 OEM 字节流（此前 robocopy /UNICODE 重定向 bug）
@@ -435,26 +513,29 @@ internal static class VerificationAndProgressCases
             Require(deletedVm.IsProcessed, "Deleted 应标记为 IsProcessed");
             Require(!deletedVm.CanOpenVerifyDialog && !deletedVm.ShowVerifyActionButton && !deletedVm.CanCleanBackup,
                 "已删除备份不应允许再次打开验证与处理备份弹框或计入可清理");
-            Require(deletedVm.ShowStatusStamp && deletedVm.StatusStampTitle == "已 处 理" && deletedVm.StatusStampSubText == "已永久删除",
+            Require(deletedVm.ShowStatusStamp && deletedVm.StatusStampTitle == "已 处 理" && deletedVm.StatusStampSubText == "备份已永久删除",
                 $"已删除印章文案不符：{deletedVm.StatusStampTitle} / {deletedVm.StatusStampSubText}");
+            Require(deletedVm.BackupStateLabel == "备份已永久删除", $"已删除备份标签应为「备份已永久删除」，实际为：{deletedVm.BackupStateLabel}");
             Require(deletedVm.StageLabel == "已处理", $"已删除阶段徽章应为「已处理」，实际为：{deletedVm.StageLabel}");
 
-            // 2. 已移入回收站：同样禁用弹框并显示「已移入回收站」印章
+            // 2. 备份已移入回收站：同样禁用弹框并显示「备份已移入回收站」印章与标签
             var recycledRecord = restoreVerified with { BackupState = BackupState.Recycled };
             var recycledVm = GlobalBackupViewModel.MapRecord(recycledRecord, [recycledRecord], false, _ => false, _ => false);
             Require(recycledVm.IsProcessed && !recycledVm.CanOpenVerifyDialog && !recycledVm.ShowVerifyActionButton,
                 "已回收备份不应允许再次打开验证与处理备份弹框");
-            Require(recycledVm.ShowStatusStamp && recycledVm.StatusStampSubText == "已移入回收站",
+            Require(recycledVm.ShowStatusStamp && recycledVm.StatusStampSubText == "备份已移入回收站",
                 $"已回收印章副文案不符：{recycledVm.StatusStampSubText}");
+            Require(recycledVm.BackupStateLabel == "备份已移入回收站", $"已回收备份标签应为「备份已移入回收站」，实际为：{recycledVm.BackupStateLabel}");
 
-            // 3. 部分删除（磁盘仍有残留目录且已验证）：不再误标「已还原 · 可清理」、不计入可清理，但展示「部分处理」印章并提供「继续处理」按钮
+            // 3. 备份部分删除（磁盘仍有残留目录且已验证）：不再误标「已还原 · 可清理」、不计入可清理，但展示「部分处理」印章并提供「继续处理」按钮
             var partialRecord = baseSupersededMigrate with { BackupState = BackupState.PartiallyDeleted };
             var partialVm = GlobalBackupViewModel.MapRecord(partialRecord, [partialRecord, restoreVerified], false, _ => true, _ => false);
             Require(!partialVm.IsProcessed && partialVm.IsPartiallyDeleted, "PartiallyDeleted 应准确区分状态");
             Require(partialVm.CanContinuePartialCleanup && partialVm.CanOpenVerifyDialog && partialVm.ShowVerifyActionButton && !partialVm.CanCleanBackup,
                 "仍有残留备份的部分删除记录应允许点击「继续处理」但不应计入常规可清理");
             Require(partialVm.VerifyActionButtonText == "继续处理", $"部分删除按钮文案应为「继续处理」，实际为：{partialVm.VerifyActionButtonText}");
-            Require(partialVm.StageLabel == "部分删除 · 待核对", $"部分删除阶段徽章不应误标为可清理，实际为：{partialVm.StageLabel}");
+            Require(partialVm.StageLabel == "备份部分删除 · 待核对", $"部分删除阶段徽章不应误标为可清理，实际为：{partialVm.StageLabel}");
+            Require(partialVm.BackupStateLabel == "备份部分删除", $"部分删除备份标签应为「备份部分删除」，实际为：{partialVm.BackupStateLabel}");
             Require(partialVm.ShowStatusStamp && partialVm.StatusStampTitle == "部分处理",
                 $"部分删除印章文案不符：{partialVm.StatusStampTitle}");
 
@@ -1083,6 +1164,418 @@ internal static class VerificationAndProgressCases
             thread.Start();
             thread.Join();
             if (staError is not null) throw new InvalidOperationException("STA 迁移后返回目录树联动验证失败", staError);
+            return Task.CompletedTask;
+        });
+
+        await test("MainViewModel-restore-mode-scan-uses-target-data-and-checks-source-drive", () =>
+        {
+            // 1. 静态路径方向解析回归校验（迁移扫源查目标盘；还原扫目标查源盘）
+            var migrateTargets = MainViewModel.ResolveScanTargets(
+                MigrationMode.Migrate, @"C:\App\Data", @"D:\Migrated\Data");
+            Require(migrateTargets.ScanPath == @"C:\App\Data"
+                && migrateTargets.SpaceCheckPath == @"D:\Migrated\Data"
+                && migrateTargets.SpaceDriveLabel == "目标磁盘",
+                $"迁移模式扫描目标解析异常：{migrateTargets}");
+
+            var restoreTargets = MainViewModel.ResolveScanTargets(
+                MigrationMode.Restore, @"C:\App\Data", @"D:\Migrated\Data");
+            Require(restoreTargets.ScanPath == @"D:\Migrated\Data"
+                && restoreTargets.SpaceCheckPath == @"C:\App\Data"
+                && restoreTargets.SpaceDriveLabel == "源磁盘",
+                $"还原模式扫描目标解析异常：{restoreTargets}");
+
+            // 2. 端到端符号链接还原扫描校验（避免对符号链接源路径调用 FileStatsService 报「不能统计未知重解析目录」）
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_restore_scan_" + Guid.NewGuid().ToString("N"));
+            string targetDir = Path.Combine(tempRoot, "target_data");
+            string linkDir = Path.Combine(tempRoot, "source_link");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(targetDir, "sub"));
+                File.WriteAllBytes(Path.Combine(targetDir, "a.bin"), new byte[2048]);
+                File.WriteAllBytes(Path.Combine(targetDir, "sub", "b.bin"), new byte[4096]);
+
+                bool createdLink = SymbolicLinkHelper.CreateDirectorySymbolicLink(linkDir, targetDir);
+                if (!createdLink)
+                {
+                    // 非管理员且未开开发者模式时，回退使用无需提权的 NTFS 目录联接（同样是 ReparsePoint + LinkTarget）
+                    using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{linkDir}\" \"{targetDir}\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    proc?.WaitForExit(5000);
+                    createdLink = Directory.Exists(linkDir) && SymbolicLinkHelper.IsSymbolicLink(linkDir);
+                }
+                Require(createdLink, "未能创建测试用符号链接或目录联接");
+
+                // 确认直接扫描链接路径确实会被 FileStatsService 拒绝（复现原 bug 触发条件）
+                bool directLinkRejected = false;
+                try
+                {
+                    FileStatsService.ScanDirectoryAsync(linkDir, 1024 * 1024).GetAwaiter().GetResult();
+                }
+                catch (IOException ex) when (ex.Message.Contains("不能统计未知重解析目录", StringComparison.Ordinal))
+                {
+                    directLinkRejected = true;
+                }
+                Require(directLinkRejected, "直接扫描重解析链接目录应触发「不能统计未知重解析目录」");
+
+                Exception? staError = null;
+                var thread = new Thread(() =>
+                {
+                    try
+                    {
+                        var vm = new MainViewModel();
+                        var waitDeadline = DateTime.UtcNow.AddSeconds(5);
+                        while (vm.IsMigrating && DateTime.UtcNow < waitDeadline)
+                        {
+                            Thread.Sleep(20);
+                        }
+                        Require(!vm.IsOperationBusy, "MainViewModel 初始化完成后不应保持 IsOperationBusy");
+
+                        vm.OpenRestoreInManualMode(linkDir);
+                        Require(vm.IsRestoreMode && vm.MigrationMode == MigrationMode.Restore,
+                            $"打开还原路径后未切到还原模式：mode={vm.MigrationMode}");
+                        Require(string.Equals(Path.GetFullPath(vm.TargetPath), Path.GetFullPath(targetDir), StringComparison.OrdinalIgnoreCase),
+                            $"还原目标路径识别错误：actual={vm.TargetPath}, expected={targetDir}");
+
+                        vm.StartScanFromStep1Command.ExecuteAsync(null).GetAwaiter().GetResult();
+
+                        Require(vm.CurrentStep == 2, $"验证通过后应进入第 2 步，实际：{vm.CurrentStep}，消息：{vm.ValidationMessage}");
+                        Require(!vm.IsScanning, "扫描结束后 IsScanning 应复位为 false");
+                        Require(!vm.HasScanError && vm.CanStartFromStep2,
+                            $"还原扫描应成功且允许开始还原：hasScanError={vm.HasScanError}, canStart={vm.CanStartFromStep2}, stats={vm.StatsMessage}");
+                        Require(vm.StatsMessage.Contains("总文件: 2", StringComparison.Ordinal)
+                            && vm.StatsMessage.Contains("源磁盘可用:", StringComparison.Ordinal)
+                            && !vm.StatsMessage.Contains("不能统计未知重解析目录", StringComparison.Ordinal),
+                            $"还原扫描统计文本异常：{vm.StatsMessage}");
+
+                        // 3. 扫描失败时应标红并禁用第 2 步「开始还原」按钮
+                        string missingTarget = Path.Combine(tempRoot, "missing_target_dir");
+                        vm.TargetPath = missingTarget;
+                        var scanMethod = typeof(MainViewModel).GetMethod(
+                            "ScanAsync",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                            ?? throw new InvalidOperationException("找不到 MainViewModel.ScanAsync");
+                        ((Task)scanMethod.Invoke(vm, null)!).GetAwaiter().GetResult();
+                        Require(vm.HasScanError && !vm.CanStartFromStep2 && vm.StatsMessage.StartsWith("扫描失败:", StringComparison.Ordinal),
+                            $"扫描失败后应禁用开始按钮：hasScanError={vm.HasScanError}, canStart={vm.CanStartFromStep2}, stats={vm.StatsMessage}");
+                    }
+                    catch (Exception ex) { staError = ex; }
+                });
+                thread.SetApartmentState(ApartmentState.STA);
+                thread.Start();
+                thread.Join();
+                if (staError is not null) throw new InvalidOperationException($"STA 还原模式扫描回归失败：{staError.Message}", staError);
+            }
+            finally
+            {
+                if (Directory.Exists(linkDir)) Directory.Delete(linkDir, recursive: false);
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+            return Task.CompletedTask;
+        });
+
+        await test("MigrationWorkflowHelper-restore-stage-copywriting-never-mentions-create-link", () =>
+        {
+            var dummyIdentity = new DirectoryIdentity("vol-guid", 1, 1, true, true);
+            var restoreBase = new MigrationTransactionRecord
+            {
+                TransactionId = Guid.NewGuid(),
+                Mode = MigrationMode.Restore,
+                SourcePath = @"C:\App\Data",
+                TargetPath = @"D:\Migrated\Data"
+            };
+
+            var restoreCopyVerified = MigrationWorkflowHelper.DescribeStage(
+                restoreBase with { Stage = MigrationStage.CopyVerified });
+            Require(!restoreCopyVerified.Message.Contains("建链", StringComparison.Ordinal)
+                && restoreCopyVerified.Message.Contains("切换回真实目录", StringComparison.Ordinal),
+                $"还原 CopyVerified 文案不应提建链：{restoreCopyVerified.Message}");
+
+            var restoreVacated = MigrationWorkflowHelper.DescribeStage(
+                restoreBase with { Stage = MigrationStage.SourceRenamed, LinkIdentity = dummyIdentity });
+            Require(!restoreVacated.Message.Contains("创建符号链接", StringComparison.Ordinal)
+                && restoreVacated.Message.Contains("符号链接已移除", StringComparison.Ordinal),
+                $"还原 SourceRenamed(移除链接) 文案异常：{restoreVacated.Message}");
+
+            var restoreBackingUpTarget = MigrationWorkflowHelper.DescribeStage(
+                restoreBase with { Stage = MigrationStage.SourceRenamed, LinkIdentity = null });
+            Require(restoreBackingUpTarget.Phase == 5
+                && restoreBackingUpTarget.Message.Contains("还原备份", StringComparison.Ordinal),
+                $"还原 SourceRenamed(切换完成备份原目标) 文案异常：{restoreBackingUpTarget.Message}");
+
+            var migrateCopyVerified = MigrationWorkflowHelper.DescribeStage(
+                restoreBase with { Mode = MigrationMode.Migrate, Stage = MigrationStage.CopyVerified });
+            Require(migrateCopyVerified.Message.Contains("改名建链", StringComparison.Ordinal),
+                $"迁移 CopyVerified 文案应保留改名建链：{migrateCopyVerified.Message}");
+
+            bool openedMissing = MoveWithSymlinkWPF.Helpers.ExplorerHelper.TryOpenInExplorer(
+                Path.Combine(Path.GetTempPath(), "dmt_missing_" + Guid.NewGuid().ToString("N")),
+                out string? missingErr);
+            Require(!openedMissing && !string.IsNullOrWhiteSpace(missingErr),
+                "ExplorerHelper.TryOpenInExplorer 对不存在路径应返回 false 与明确错误消息");
+
+            return Task.CompletedTask;
+        });
+
+        await test("BackupManagementService-large-deletion-compaction-avoids-4mb-snapshot-overflow", async () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_compact_test_" + Guid.NewGuid().ToString("N"));
+            string storeDir = Path.Combine(tempRoot, "Transactions");
+            string srcDir = Path.Combine(tempRoot, "src");
+            string dstParent = Path.Combine(tempRoot, "dstParent");
+            string dstDir = Path.Combine(dstParent, "src");
+            string backupRoot = dstDir + ".bak_" + Guid.NewGuid().ToString("D");
+            try
+            {
+                Directory.CreateDirectory(srcDir);
+                Directory.CreateDirectory(dstParent);
+                var idSvc = new PathIdentityService();
+                var store = new MigrationTransactionStore(storeDir);
+
+                Guid txId = Guid.NewGuid();
+                Guid reqId = Guid.NewGuid();
+                var created = await store.CreateAsync(new MigrationTransactionRecord
+                {
+                    TransactionId = txId,
+                    Mode = MigrationMode.Restore,
+                    Stage = MigrationStage.AwaitingUserVerification,
+                    SourcePath = srcDir,
+                    TargetPath = dstDir,
+                    BackupPath = backupRoot,
+                    SourceIdentity = idSvc.ReadDirectory(srcDir, false),
+                    TargetParentIdentity = idSvc.ReadDirectory(dstParent, false),
+                    BackupState = BackupState.PartiallyDeleted,
+                    BackupDeletionInProgress = true,
+                    DeletionRequest = new BackupDeletionRequest
+                    {
+                        RequestId = reqId,
+                        TransactionId = txId,
+                        Mode = BackupDeletionMode.Permanent,
+                        Consumed = true,
+                        ConsumedAtUtc = DateTimeOffset.UtcNow
+                    }
+                });
+
+                // 1. 构造 35,219 项已删除结果（复现 IntelliJIdea2026.1 触发 10.5 MB > 4 MB 快照上限场景）
+                var hugeDeletedItems = new BackupDeletionItem[35_219];
+                for (int i = 0; i < hugeDeletedItems.Length; i++)
+                    hugeDeletedItems[i] = new BackupDeletionItem(Path.Combine(backupRoot, $"bucket_{i / 500}", $"index_storage_unit_{i:D5}.dat"), BackupItemOutcome.Deleted);
+
+                var rawDeleted = new BackupDeletionResult
+                {
+                    RequestId = reqId,
+                    TransactionId = txId,
+                    Status = BackupDeletionStatus.Deleted,
+                    Items = hugeDeletedItems,
+                    CompletedAtUtc = DateTimeOffset.UtcNow
+                };
+                BackupDeletionResult compactDeleted = BackupManagementService.CompactResultForPersistence(rawDeleted, backupRoot);
+                Require(compactDeleted.Items.Length == 1
+                    && compactDeleted.Items[0].Outcome == BackupItemOutcome.Deleted
+                    && compactDeleted.Items[0].Path == backupRoot,
+                    $"超大已删除结果应折叠为 1 条根汇总项，实际={compactDeleted.Items.Length}");
+
+                // 写入真实 MigrationTransactionStore（严格执行 4 MB 上限校验）并重新读取验证
+                var saved = await store.SaveAsync(created with
+                {
+                    BackupDeletionInProgress = false,
+                    BackupState = BackupState.Deleted,
+                    LastDeletionResult = compactDeleted
+                }, created.Revision);
+                var reloaded = await store.LoadAsync(txId);
+                Require(reloaded is { BackupState: BackupState.Deleted, BackupDeletionInProgress: false }
+                    && reloaded.LastDeletionResult?.Status == BackupDeletionStatus.Deleted
+                    && reloaded.LastDeletionResult.Items.Length == 1,
+                    "折叠后的大目录删除结果应能安全持久化并重新加载");
+
+                // 2. 超大部分删除（20,000 已删 + 2 失败 + 15,217 保留）：保留失败项并写入折叠剩余标记，续清理子集校验应放行
+                var hugePartialItems = new BackupDeletionItem[35_219];
+                for (int i = 0; i < 20_000; i++)
+                    hugePartialItems[i] = new BackupDeletionItem(Path.Combine(backupRoot, $"done_{i}.dat"), BackupItemOutcome.Deleted);
+                hugePartialItems[20_000] = new BackupDeletionItem(Path.Combine(backupRoot, "locked_a.dat"), BackupItemOutcome.Failed, "SharingViolation");
+                hugePartialItems[20_001] = new BackupDeletionItem(Path.Combine(backupRoot, "locked_b.dat"), BackupItemOutcome.Failed, "AccessDenied");
+                for (int i = 20_002; i < hugePartialItems.Length; i++)
+                    hugePartialItems[i] = new BackupDeletionItem(Path.Combine(backupRoot, $"rem_{i}.dat"), BackupItemOutcome.Retained, "已停止");
+
+                var compactPartial = BackupManagementService.CompactResultForPersistence(new BackupDeletionResult
+                {
+                    RequestId = reqId,
+                    TransactionId = txId,
+                    Status = BackupDeletionStatus.Partial,
+                    Items = hugePartialItems,
+                    Error = "SharingViolation",
+                    CompletedAtUtc = DateTimeOffset.UtcNow
+                }, backupRoot);
+                Require(compactPartial.Items.Length == 3
+                    && compactPartial.Items.Count(i => i.Outcome == BackupItemOutcome.Failed) == 2
+                    && compactPartial.Items.Any(i => i.Outcome == BackupItemOutcome.Retained && i.Error!.StartsWith(BackupManagementService.FoldedRetainedMarker, StringComparison.Ordinal)),
+                    $"超大部分删除应保留失败明细与折叠根标记，实际={compactPartial.Items.Length}");
+
+                var dummyDirId = new DirectoryIdentity(@"\\?\Volume{11111111-1111-1111-1111-111111111111}\", 1, 1, false, true);
+                var dummyFileId = new DirectoryIdentity(@"\\?\Volume{11111111-1111-1111-1111-111111111111}\", 1, 2, false, false);
+                var partialRecordWithFolded = saved with { BackupState = BackupState.PartiallyDeleted, LastDeletionResult = compactPartial };
+                var remainingManifest = new FileManifest(backupRoot, dummyDirId, VerificationMode.Basic,
+                    new Dictionary<string, FileManifestEntry>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [""] = new FileManifestEntry("", true, 0, DateTime.UnixEpoch, FileAttributes.Directory, "", [], null, dummyDirId, 1),
+                        ["rem_20005.dat"] = new FileManifestEntry("rem_20005.dat", false, 10, DateTime.UnixEpoch, FileAttributes.Normal, "", [], null, dummyFileId, 1)
+                    });
+                BackupManagementService.RequireRemainingSubsetOfPartialHistory(partialRecordWithFolded, remainingManifest);
+
+                // 3. 小目录结果（≤ 2000 项）保持原样逐项记录，不折叠
+                var smallDeleted = new BackupDeletionResult
+                {
+                    RequestId = reqId,
+                    TransactionId = txId,
+                    Status = BackupDeletionStatus.Deleted,
+                    Items = [new BackupDeletionItem(backupRoot, BackupItemOutcome.Deleted), new BackupDeletionItem(Path.Combine(backupRoot, "a.txt"), BackupItemOutcome.Deleted)],
+                    CompletedAtUtc = DateTimeOffset.UtcNow
+                };
+                Require(ReferenceEquals(BackupManagementService.CompactResultForPersistence(smallDeleted, backupRoot), smallDeleted),
+                    "小目录删除结果应原样保留全部逐项记录");
+
+                // 4. 历史数组压缩上限验证
+                var bloatedHistory = Enumerable.Range(0, 25).Select(_ => rawDeleted).ToArray();
+                var compactedHistory = BackupManagementService.CompactHistoryForPersistence(bloatedHistory, backupRoot);
+                Require(compactedHistory.Length == 16 && compactedHistory.All(h => h.Items.Length == 1),
+                    $"历史结果数组应压缩至最近 16 条且每条已折叠，实际={compactedHistory.Length}");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        });
+
+        await test("FileStatsService-parallel-inspect-narrow-root-wide-tree-exact-counts", () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_parallel_stats_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                // 构造“根窄下宽”目录树（根下仅 2 个目录，下层展开 36 个子目录和 180 个文件），覆盖自动升级并发队列路径
+                long expectedBytes = 0;
+                int expectedFiles = 0;
+                int expectedDirs = 2;
+                for (int top = 0; top < 2; top++)
+                {
+                    string topDir = Path.Combine(tempRoot, $"top_{top}");
+                    Directory.CreateDirectory(topDir);
+                    for (int sub = 0; sub < 18; sub++)
+                    {
+                        string subDir = Path.Combine(topDir, $"bucket_{sub:D2}");
+                        Directory.CreateDirectory(subDir);
+                        expectedDirs++;
+                        for (int f = 0; f < 5; f++)
+                        {
+                            string file = Path.Combine(subDir, $"item_{f}.bin");
+                            byte[] payload = new byte[128 + (sub * 7) + f];
+                            File.WriteAllBytes(file, payload);
+                            expectedFiles++;
+                            expectedBytes += payload.Length;
+                        }
+                    }
+                }
+
+                var summary = FileStatsService.InspectDirectorySummary(tempRoot);
+                Require(summary.Errors.Length == 0, $"并发目录统计不应报错：{string.Join("; ", summary.Errors)}");
+                Require(summary.Files == expectedFiles && summary.Directories == expectedDirs && summary.LogicalBytes == expectedBytes,
+                    $"并发统计结果不符：actual=({summary.Files}, {summary.Directories}, {summary.LogicalBytes}) expected=({expectedFiles}, {expectedDirs}, {expectedBytes})");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+            return Task.CompletedTask;
+        });
+
+        await test("CopyVerificationService-single-handle-ads-matches-find-first-stream", () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_handle_ads_" + Guid.NewGuid().ToString("N"));
+            string plainFile = Path.Combine(tempRoot, "plain.txt");
+            string adsFile = Path.Combine(tempRoot, "with_ads.txt");
+            string adsDir = Path.Combine(tempRoot, "dir_with_ads");
+            string plainDir = Path.Combine(tempRoot, "plain_dir");
+            try
+            {
+                Directory.CreateDirectory(adsDir);
+                Directory.CreateDirectory(plainDir);
+                File.WriteAllText(plainFile, "hello");
+                File.WriteAllText(adsFile, "body");
+                File.WriteAllText(adsFile + ":alpha", "stream-1");
+                File.WriteAllText(adsFile + ":beta", "stream-two-12345");
+                File.WriteAllText(adsDir + ":dir_meta", "dir-ads");
+
+                byte[] buf = System.Buffers.ArrayPool<byte>.Shared.Rent(4096);
+                try
+                {
+                    foreach (string target in new[] { plainFile, adsFile, plainDir, adsDir })
+                    {
+                        var expected = CopyVerificationService.EnumerateStreams(target)
+                            .OrderBy(s => s.Name, StringComparer.Ordinal)
+                            .ToArray();
+
+                        var openRaw = typeof(BackupManagementService).GetMethod(
+                            "OpenDeleteHandleRaw",
+                            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                            ?? throw new InvalidOperationException("找不到 OpenDeleteHandleRaw");
+                        using var handle = (Microsoft.Win32.SafeHandles.SafeFileHandle)openRaw.Invoke(null, [target, false])!;
+                        var actual = (CopyVerificationService.ReadAlternateStreamsFromHandle(handle, target, ref buf) ?? [])
+                            .OrderBy(s => s.Name, StringComparer.Ordinal)
+                            .ToArray();
+
+                        Require(expected.Length == actual.Length && expected.SequenceEqual(actual),
+                            $"单句柄 ADS 读取与 FindFirstStreamW 不一致：{target} expected={expected.Length} actual={actual.Length}");
+                    }
+                }
+                finally
+                {
+                    System.Buffers.ArrayPool<byte>.Shared.Return(buf);
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+            return Task.CompletedTask;
+        });
+
+        await test("BackupManagementService-posix-semantics-and-locked-dir-handle-reuse", () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_posix_reuse_" + Guid.NewGuid().ToString("N"));
+            string subDir = Path.Combine(tempRoot, "sub_ro");
+            string roFile = Path.Combine(subDir, "pack.idx");
+            try
+            {
+                Directory.CreateDirectory(subDir);
+                File.WriteAllText(roFile, "readonly payload");
+                File.SetAttributes(roFile, FileAttributes.ReadOnly);
+                File.SetAttributes(subDir, File.GetAttributes(subDir) | FileAttributes.ReadOnly);
+
+                var openRaw = typeof(BackupManagementService).GetMethod(
+                    "OpenDeleteHandleRaw",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)
+                    ?? throw new InvalidOperationException("找不到 OpenDeleteHandleRaw");
+
+                // 1. 先持锁目录句柄（带 DELETE 权限），期间删除内部只读文件
+                using (var dirGuard = (Microsoft.Win32.SafeHandles.SafeFileHandle)openRaw.Invoke(null, [subDir, true])!)
+                {
+                    bool usedPosix;
+                    using (var fileHandle = (Microsoft.Win32.SafeHandles.SafeFileHandle)openRaw.Invoke(null, [roFile, true])!)
+                    {
+                        BackupManagementService.MarkHandleForDeletionCore(fileHandle, roFile, FileAttributes.ReadOnly, out usedPosix);
+                    }
+                    Require(!File.Exists(roFile), "持锁父目录期间应可删除只读子文件");
+
+                    // 2. 直接复用已持锁的目录句柄标记删除，无需关闭重开
+                    BackupManagementService.MarkHandleForDeletionCore(dirGuard, subDir, FileAttributes.Directory | FileAttributes.ReadOnly, out _);
+                }
+                Require(!Directory.Exists(subDir), "复用持锁目录句柄应能直接删除只读空目录");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
             return Task.CompletedTask;
         });
     }

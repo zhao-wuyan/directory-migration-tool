@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MigrationCore.Models;
 using MigrationCore.Services;
+using MoveWithSymlinkWPF.Helpers;
 
 namespace MoveWithSymlinkWPF.ViewModels;
 
@@ -83,8 +84,8 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
 
         string subText = record.BackupState switch
         {
-            BackupState.Recycled => "已移入回收站",
-            BackupState.Deleted => "已永久删除",
+            BackupState.Recycled => "备份已移入回收站",
+            BackupState.Deleted => "备份已永久删除",
             _ => "已确认验证"
         };
         return (true, subText);
@@ -98,13 +99,13 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     {
         BackupState.RetainedUnverified => IsSupersededByRestore && IsEffectivelyVerified ? "旧备份可清理" : "备份保留",
         BackupState.UserVerified => "备份保留",
-        BackupState.DeleteRequested => "待确认处理",
-        BackupState.Recycled => "已移入回收站",
-        BackupState.Deleted => "已永久删除",
-        BackupState.PartiallyDeleted => "部分删除",
+        BackupState.DeleteRequested => "备份待确认处理",
+        BackupState.Recycled => "备份已移入回收站",
+        BackupState.Deleted => "备份已永久删除",
+        BackupState.PartiallyDeleted => "备份部分删除",
         BackupState.Missing => "备份缺失",
-        BackupState.IdentityChanged => "身份已变化",
-        BackupState.DeleteFailed => "处理未完成",
+        BackupState.IdentityChanged => "备份身份已变化",
+        BackupState.DeleteFailed => "备份处理未完成",
         _ => Record.BackupPath is null ? "无原始备份" : "候选备份"
     };
     public bool IsProgramCheckPassed => Record?.VerificationSummary?.IsMatch == true;
@@ -142,6 +143,23 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
             || (IsPartiallyDeleted && _hasLiveBackup));
     public bool IsRestoreMode => Record?.Mode == MigrationMode.Restore;
     public bool IsRestoreTargetBackup => Record is not null && BackupManagementService.IsRestoreTargetBackup(Record);
+    public string DialogTitle => Record?.Mode switch
+    {
+        MigrationMode.Restore => "还原后的实际使用验证",
+        MigrationMode.Repair => "修复后的实际使用验证",
+        _ => "迁移后的实际使用验证"
+    };
+    public string AcknowledgeCheckboxText => Record?.Mode switch
+    {
+        MigrationMode.Restore => "我已使用所属软件或打开实际文件验证，确认还原后可正常使用",
+        MigrationMode.Repair => "我已使用所属软件或打开实际文件验证，确认修复后可正常使用",
+        _ => "我已使用所属软件或打开实际文件验证，确认迁移后可正常使用"
+    };
+    public string BackupSectionTitle => IsRestoreMode
+        ? "2. 还原备份处理"
+        : IsSupersededByRestore
+            ? "2. 历史迁移备份处理"
+            : "2. 原始备份处理";
     public string ActiveDataMetricCaption => (IsRestoreMode || IsSupersededByRestore) ? "已还原目录（当前） ⓘ" : "目标目录（当前） ⓘ";
     public string ActiveDataDetailTitle => (IsRestoreMode || IsSupersededByRestore) ? "当前已还原目录属性与统计（非已保存核对）" : "当前目标目录属性与统计（非已保存核对）";
     public string TargetPathLabel => (IsRestoreTargetBackup || IsSupersededByRestore) ? "原目标位置" : "目标路径";
@@ -228,7 +246,8 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
             nameof(OperationBadgeText), nameof(IsSupersededByRestore), nameof(IsPartiallyDeleted), nameof(ManageBackupButtonText),
             nameof(IsUserVerified), nameof(IsVerificationError),
             nameof(IsBackupProcessed), nameof(IsVerificationCompleted), nameof(CompletedStampSubText),
-            nameof(IsRestoreMode), nameof(IsRestoreTargetBackup), nameof(ActiveDataMetricCaption),
+            nameof(IsRestoreMode), nameof(IsRestoreTargetBackup), nameof(DialogTitle),
+            nameof(AcknowledgeCheckboxText), nameof(BackupSectionTitle), nameof(ActiveDataMetricCaption),
             nameof(ActiveDataDetailTitle), nameof(TargetPathLabel), nameof(TargetPathTooltip),
             nameof(BackupPathLabel), nameof(BackupPathTooltip),
             nameof(VerificationStatusBadge), nameof(BackupStatusBadge), nameof(IsProgramCheckPassed),
@@ -289,7 +308,7 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         int generation = Interlocked.Increment(ref _statsGeneration);
         var cts = new CancellationTokenSource();
         _statsCts = cts;
-        TargetProperties = "正在统计当前目标目录……";
+        TargetProperties = isRestoreMode ? "正在统计当前已还原目录……" : "正在统计当前目标目录……";
         TargetStatsShortText = "正在统计…";
         IsTargetStatsOk = true;
 
@@ -346,12 +365,16 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
     private void OpenPath(string? kind)
     {
         if (!CanOpenPaths) return;
+        ErrorText = "";
         try
         {
             string path = kind switch { "source" => SourcePath, "target" => TargetPath, "backup" => Record?.BackupPath ?? throw new IOException("未记录原始备份路径。"), _ => throw new IOException("未知路径类型。") };
             MigrationRuntime.AssertDataPath(path, allowLink: kind == "source");
             _ = new PathIdentityService().ReadDirectory(path, followLink: true);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            if (!ExplorerHelper.TryOpenInExplorer(path, out string? error))
+            {
+                ErrorText = "打开目录失败：" + (error ?? "无法启动资源管理器。");
+            }
         }
         catch (Exception ex) { ErrorText = "打开目录失败：" + ex.Message; }
     }
@@ -391,10 +414,10 @@ public partial class MigrationVerificationViewModel(Guid transactionId) : Observ
         DeletionResultText = text.ToString();
         string statusText = result.Status switch
         {
-            BackupDeletionStatus.Deleted => "已永久删除",
-            BackupDeletionStatus.Recycled => "已移入回收站",
-            BackupDeletionStatus.Failed => "处理失败",
-            BackupDeletionStatus.Partial => "部分处理",
+            BackupDeletionStatus.Deleted => "备份已永久删除",
+            BackupDeletionStatus.Recycled => "备份已移入回收站",
+            BackupDeletionStatus.Failed => "备份处理失败",
+            BackupDeletionStatus.Partial => "备份部分处理",
             BackupDeletionStatus.Unsupported => "当前不支持",
             _ => result.Status.ToString()
         };

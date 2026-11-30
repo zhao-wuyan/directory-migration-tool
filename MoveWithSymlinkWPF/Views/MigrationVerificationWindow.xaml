@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:MoveWithSymlinkWPF.Converters"
-        Title="迁移后的实际使用验证" Width="840" Height="672" MinWidth="680" MinHeight="480"
+        Title="{Binding DialogTitle, FallbackValue='迁移后的实际使用验证'}" Width="840" Height="672" MinWidth="680" MinHeight="480"
         Icon="pack://application:,,,/清移空间助手;component/Resources/app-icon.ico"
         Background="#F6F8FA"
         WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
@@ -541,7 +541,7 @@
                                                 </Style>
                                             </Border.Style>
                                         </Border>
-                                        <CheckBox Content="我已使用所属软件或打开实际文件验证，确认迁移后可正常使用"
+                                        <CheckBox Content="{Binding AcknowledgeCheckboxText}"
                                                   IsChecked="{Binding Acknowledged}" IsEnabled="{Binding CanAcknowledge}"
                                                   Padding="6,3" Margin="2"
                                                   VerticalContentAlignment="Center" FontSize="12.5" Foreground="#1F2937"
@@ -584,7 +584,7 @@
                             </Border.Style>
                             <StackPanel>
                                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                    <TextBlock Text="2. 原始备份处理" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding BackupSectionTitle}" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
                                     <Border Style="{StaticResource InfoHintBadge}" Margin="6,0,0,0"
                                             ToolTip="保留备份最稳妥。只有已确认实际使用验证，才可处理原始备份；永久删除需勾选核对原目录名并长按 1.5 秒，回收失败会保留备份，不会自动永久删除。">
                                         <TextBlock Text="?" FontSize="11" FontWeight="SemiBold" Foreground="#6B7280"

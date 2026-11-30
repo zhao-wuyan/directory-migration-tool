@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Text;
 using MigrationCore.Models;
 using MigrationCore.Services.Scanning;
@@ -115,9 +116,17 @@ public class FileStatsService
         long SkippedReparsePoints,
         string[] Errors);
 
+    private struct DirectoryStatsAccumulator
+    {
+        public long Files;
+        public long Directories;
+        public long Bytes;
+        public long Skipped;
+    }
+
     /// <summary>
-    /// 使用 Win32 批量目录枚举（FileIdBothDirectoryInfo / FileFullDirectoryInfo + OPEN_REPARSE_POINT）快速统计目录只读摘要，
-    /// 供「迁移后的实际使用验证」弹窗异步展示，不跟随重解析点且不重复打开祖先链。
+    /// 使用 Win32 批量目录枚举（FileIdBothDirectoryInfo / FileFullDirectoryInfo + OPEN_REPARSE_POINT）
+    /// 与介质感知并发遍历快速统计目录只读摘要，供「迁移后的实际使用验证」弹窗异步展示，不跟随重解析点且不重复打开祖先链。
     /// </summary>
     public static DirectoryInspectionSummary InspectDirectorySummary(string path, CancellationToken ct = default)
     {
@@ -127,62 +136,196 @@ public class FileStatsService
         if (identity.ReadDirectory(path, false).IsReparsePoint)
             throw new IOException($"目录已变为重解析点，未跟随统计：{path}");
 
-        long files = 0, directories = 0, bytes = 0, skipped = 0;
-        var errors = new List<string>();
+        var acc = new DirectoryStatsAccumulator();
+        var pending = new Stack<string>(64);
+        var errors = new ConcurrentBag<string>();
+        int maxWorkers = SafeFileOperations.ResolveIoWorkerCount(
+            path, itemCount: 64, minBatchForParallel: 1,
+            maxNtfsSsdWorkers: 8, maxOtherSsdWorkers: 4, hddWorkers: 1);
 
+        EnumerateInitialDirectoriesSerial(path, maxWorkers, pending, ref acc, errors, ct);
+        if (pending.Count == 0)
+            return new DirectoryInspectionSummary(acc.Files, acc.Directories, acc.Bytes, acc.Skipped, errors.ToArray());
+
+        EnumerateRemainingDirectoriesParallel(pending, maxWorkers, ref acc, errors, ct);
+        return new DirectoryInspectionSummary(acc.Files, acc.Directories, acc.Bytes, acc.Skipped, errors.ToArray());
+    }
+
+    private static void EnumerateInitialDirectoriesSerial(
+        string rootPath,
+        int maxWorkers,
+        Stack<string> pending,
+        ref DirectoryStatsAccumulator acc,
+        ConcurrentBag<string> errors,
+        CancellationToken ct)
+    {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-        var batchBuffer = new List<ParsedDirEntrySlice>(256);
-        var pending = new Stack<(string Path, bool IsRoot)>();
-        pending.Push((path, true));
+        var batch = new List<ParsedDirEntrySlice>(256);
         try
         {
-            while (pending.Count > 0)
+            ct.ThrowIfCancellationRequested();
+            InspectSingleDirectory(rootPath, isRoot: true, ref buffer, batch, ref acc, pending.Push, errors, ct);
+
+            // 先在当前线程轻量展开，小目录零调度直接结束；一旦达到并发阈值（含“根窄下宽”目录树），退出并移交并发队列
+            int serialQuota = maxWorkers <= 1 ? int.MaxValue : 8;
+            while (pending.Count > 0 && (maxWorkers <= 1 || (pending.Count < 4 && serialQuota > 0)))
             {
                 ct.ThrowIfCancellationRequested();
-                (string current, bool isRoot) = pending.Pop();
-                DirectoryEnumStatus status = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
-                    current,
-                    isRootDirectory: isRoot,
-                    ref buffer,
-                    batchBuffer,
-                    (buf, entries) =>
-                    {
-                        for (int i = 0; i < entries.Count; i++)
-                        {
-                            ParsedDirEntrySlice entry = entries[i];
-                            if (entry.IsReparsePoint)
-                            {
-                                skipped++;
-                                continue;
-                            }
-                            if (entry.IsDirectory)
-                            {
-                                directories++;
-                                string name = Encoding.Unicode.GetString(buf, entry.NameOffset, entry.NameByteLength);
-                                pending.Push((Path.Combine(current, name), false));
-                            }
-                            else
-                            {
-                                bytes = checked(bytes + entry.LogicalBytes);
-                                files++;
-                            }
-                        }
-                    },
-                    ct);
-
-                if (status == DirectoryEnumStatus.Cancelled) ct.ThrowIfCancellationRequested();
-                if (status != DirectoryEnumStatus.Ok)
-                {
-                    errors.Add($"{current}：读取状态 {status}");
-                }
+                serialQuota--;
+                InspectSingleDirectory(pending.Pop(), isRoot: false, ref buffer, batch, ref acc, pending.Push, errors, ct);
             }
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
 
-        return new DirectoryInspectionSummary(files, directories, bytes, skipped, errors.ToArray());
+    private static void EnumerateRemainingDirectoriesParallel(
+        Stack<string> initialPending,
+        int maxWorkers,
+        ref DirectoryStatsAccumulator acc,
+        ConcurrentBag<string> errors,
+        CancellationToken ct)
+    {
+        var queue = new ConcurrentQueue<string>();
+        while (initialPending.Count > 0) queue.Enqueue(initialPending.Pop());
+
+        int pendingDirs = queue.Count;
+        long totalFiles = acc.Files, totalDirs = acc.Directories, totalBytes = acc.Bytes, totalSkipped = acc.Skipped;
+        using var workAvailable = new SemaphoreSlim(pendingDirs, int.MaxValue);
+        using var doneCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var workers = new Task[maxWorkers];
+        for (int w = 0; w < maxWorkers; w++)
+        {
+            workers[w] = Task.Run(() =>
+            {
+                var local = RunInspectWorker(queue, ref pendingDirs, workAvailable, doneCts, errors, ct);
+                if (local.Files != 0) Interlocked.Add(ref totalFiles, local.Files);
+                if (local.Directories != 0) Interlocked.Add(ref totalDirs, local.Directories);
+                if (local.Bytes != 0) Interlocked.Add(ref totalBytes, local.Bytes);
+                if (local.Skipped != 0) Interlocked.Add(ref totalSkipped, local.Skipped);
+            }, CancellationToken.None);
+        }
+
+        try
+        {
+            Task.WaitAll(workers);
+        }
+        catch (AggregateException ae) when (ae.InnerExceptions.All(e => e is OperationCanceledException))
+        {
+            ct.ThrowIfCancellationRequested();
+        }
+        ct.ThrowIfCancellationRequested();
+
+        acc = new DirectoryStatsAccumulator
+        {
+            Files = totalFiles,
+            Directories = totalDirs,
+            Bytes = totalBytes,
+            Skipped = totalSkipped
+        };
+    }
+
+    private static DirectoryStatsAccumulator RunInspectWorker(
+        ConcurrentQueue<string> queue,
+        ref int pendingDirs,
+        SemaphoreSlim workAvailable,
+        CancellationTokenSource doneCts,
+        ConcurrentBag<string> errors,
+        CancellationToken ct)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        var batch = new List<ParsedDirEntrySlice>(256);
+        var subDirs = new List<string>(32);
+        var local = new DirectoryStatsAccumulator();
+        try
+        {
+            while (TryWaitAndDequeue(queue, workAvailable, doneCts.Token, out string? current))
+            {
+                subDirs.Clear();
+                try
+                {
+                    InspectSingleDirectory(current!, isRoot: false, ref buffer, batch, ref local, subDirs.Add, errors, ct);
+                    if (subDirs.Count > 0)
+                    {
+                        for (int i = 0; i < subDirs.Count; i++) queue.Enqueue(subDirs[i]);
+                        Interlocked.Add(ref pendingDirs, subDirs.Count);
+                        workAvailable.Release(subDirs.Count);
+                    }
+                }
+                finally
+                {
+                    if (Interlocked.Decrement(ref pendingDirs) == 0)
+                    {
+                        try { doneCts.Cancel(); } catch { }
+                    }
+                }
+            }
+            return local;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static bool TryWaitAndDequeue(
+        ConcurrentQueue<string> queue,
+        SemaphoreSlim workAvailable,
+        CancellationToken token,
+        out string? item)
+    {
+        item = null;
+        if (token.IsCancellationRequested) return false;
+        try { workAvailable.Wait(token); }
+        catch (OperationCanceledException) { return false; }
+        return queue.TryDequeue(out item);
+    }
+
+    private static void InspectSingleDirectory(
+        string directoryPath,
+        bool isRoot,
+        ref byte[] buffer,
+        List<ParsedDirEntrySlice> batch,
+        ref DirectoryStatsAccumulator acc,
+        Action<string> onSubDirectory,
+        ConcurrentBag<string> errors,
+        CancellationToken ct)
+    {
+        long localFiles = 0, localDirs = 0, localBytes = 0, localSkipped = 0;
+        DirectoryEnumStatus status = Win32DirectoryEnumerator.EnumerateDirectoryChunked(
+            directoryPath,
+            isRootDirectory: isRoot,
+            ref buffer,
+            batch,
+            (buf, entries) =>
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ParsedDirEntrySlice entry = entries[i];
+                    if (entry.IsReparsePoint) { localSkipped++; continue; }
+                    if (entry.IsDirectory)
+                    {
+                        localDirs++;
+                        string name = Encoding.Unicode.GetString(buf, entry.NameOffset, entry.NameByteLength);
+                        onSubDirectory(Path.Combine(directoryPath, name));
+                        continue;
+                    }
+                    localBytes = checked(localBytes + entry.LogicalBytes);
+                    localFiles++;
+                }
+            },
+            ct);
+
+        acc.Files += localFiles;
+        acc.Directories += localDirs;
+        acc.Bytes = checked(acc.Bytes + localBytes);
+        acc.Skipped += localSkipped;
+
+        if (status == DirectoryEnumStatus.Cancelled) ct.ThrowIfCancellationRequested();
+        if (status != DirectoryEnumStatus.Ok) errors.Add($"{directoryPath}：读取状态 {status}");
     }
 
     public static string FormatBytes(long bytes)

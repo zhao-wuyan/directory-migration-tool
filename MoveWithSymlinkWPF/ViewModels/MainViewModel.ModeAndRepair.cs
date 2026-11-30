@@ -79,7 +79,7 @@ public partial class MainViewModel
                 {
                     logMessage += $"\n   → 链接指向: {linkTarget}";
                 }
-                Application.Current.Dispatcher.Invoke(() =>
+                DispatchToUi(() =>
                 {
                     if (LogMessages.Count == 0 || !LogMessages[^1].Contains("检测到符号链接"))
                     {
@@ -97,7 +97,7 @@ public partial class MainViewModel
                 SwitchToMigrateMode();
                 
                 // 添加界面日志
-                Application.Current.Dispatcher.Invoke(() =>
+                DispatchToUi(() =>
                 {
                     if (LogMessages.Count == 0 || !LogMessages[^1].Contains("普通目录"))
                     {
@@ -120,7 +120,7 @@ public partial class MainViewModel
             SwitchToMigrateMode();
             
             // 添加界面日志
-            Application.Current.Dispatcher.Invoke(() =>
+            DispatchToUi(() =>
             {
                 AddLog($"⚠️ 检测模式时出错，默认使用迁移模式: {ex.Message}");
             });

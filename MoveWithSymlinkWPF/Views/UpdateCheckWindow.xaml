@@ -283,12 +283,13 @@
                 </Grid>
             </Border>
 
-            <!-- 正文区 -->
-            <StackPanel Grid.Row="1" Margin="22,2,22,16">
+            <!-- 正文区（使用 Grid 替代 StackPanel，确保下载结果区永不被底部裁剪） -->
+            <Grid Grid.Row="1" Margin="22,0,22,14">
 
                 <!-- 状态 1：检查中 -->
                 <Border x:Name="CheckingPanel"
                         Visibility="Collapsed"
+                        VerticalAlignment="Top"
                         Background="#F8FAFC"
                         BorderBrush="#E2E8F0"
                         BorderThickness="1"
@@ -310,6 +311,7 @@
                 <!-- 状态 2：已是最新版本 -->
                 <Border x:Name="UpToDatePanel"
                         Visibility="Collapsed"
+                        VerticalAlignment="Top"
                         Background="#ECFDF5"
                         BorderBrush="#A7F3D0"
                         BorderThickness="1"
@@ -332,6 +334,7 @@
                 <!-- 状态 3：检查失败 -->
                 <Border x:Name="ErrorPanel"
                         Visibility="Collapsed"
+                        VerticalAlignment="Top"
                         Background="#FFFBEB"
                         BorderBrush="#FDE68A"
                         BorderThickness="1"
@@ -359,111 +362,141 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 状态 4：发现新版本 -->
-                <StackPanel x:Name="UpdateAvailablePanel" Visibility="Collapsed">
-                    <!-- 对应版本安装包卡片 -->
-                    <Border Background="#F8FAFC"
+                <!-- 状态 4：发现新版本（Auto 安装包卡 + * 弹性更新说明 + Auto 下载结果区） -->
+                <Grid x:Name="UpdateAvailablePanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 紧凑安装包与复制直链卡片 -->
+                    <Border Grid.Row="0"
+                            Background="#F8FAFC"
                             BorderBrush="#E2E8F0"
                             BorderThickness="1"
                             CornerRadius="10"
-                            Padding="14,12">
+                            Padding="13,10">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock x:Name="MatchedAssetTitleText"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="#0F172A"/>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MatchedAssetTitleText"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#0F172A"
+                                                   VerticalAlignment="Center"/>
+                                        <Border Background="#EBF5FF"
+                                                BorderBrush="#BFDBFE"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="6,1.5"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="EditionBadgeText"
+                                                       FontSize="10.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#005A9E"/>
+                                        </Border>
+                                    </StackPanel>
                                     <TextBlock x:Name="MatchedAssetMetaText"
-                                               Margin="0,3,0,0"
+                                               Margin="0,4,0,0"
                                                FontSize="11.5"
                                                Foreground="#64748B"
-                                               TextWrapping="Wrap"/>
+                                               TextTrimming="CharacterEllipsis"/>
                                 </StackPanel>
-                                <Border Grid.Column="1"
-                                        Background="#EBF5FF"
-                                        BorderBrush="#BFDBFE"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="8,3"
-                                        VerticalAlignment="Top"
-                                        Margin="10,0,0,0">
-                                    <TextBlock x:Name="EditionBadgeText"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="#005A9E"/>
-                                </Border>
+
+                                <Button x:Name="CopyUrlButton"
+                                        Grid.Column="1"
+                                        Style="{StaticResource UpdateCompactButtonStyle}"
+                                        Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Click="CopyUrlButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Viewbox Width="12" Height="12" Margin="0,0,5,0" VerticalAlignment="Center">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource IconCopy}"
+                                                      Stroke="#475569"
+                                                      StrokeThickness="2"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock x:Name="CopyUrlButtonText" Text="复制直链" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                             </Grid>
 
-                            <!-- 直链文本框 + 复制按钮（仅在存在匹配安装包时显示） -->
-                            <StackPanel x:Name="DirectLinkPanel" Margin="0,10,0,0">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="DirectUrlTextBox"
-                                             Grid.Column="0"
-                                             Style="{StaticResource UpdateUrlTextBoxStyle}"/>
-                                    <Button x:Name="CopyUrlButton"
-                                            Grid.Column="1"
-                                            Content="复制直链"
-                                            Style="{StaticResource UpdateCompactButtonStyle}"
-                                            Margin="8,0,0,0"
-                                            Click="CopyUrlButton_Click"/>
-                                </Grid>
-                                <TextBlock x:Name="CopyFeedbackText"
-                                           Visibility="Collapsed"
-                                           Margin="2,5,0,0"
-                                           FontSize="11.5"
-                                           Foreground="#0F7B4B"/>
+                            <!-- 仅在剪贴板写入失败时展开的只读兜底直链框 -->
+                            <StackPanel x:Name="DirectLinkFallbackPanel" Visibility="Collapsed" Margin="0,8,0,0">
+                                <TextBox x:Name="DirectUrlTextBox"
+                                         Style="{StaticResource UpdateUrlTextBoxStyle}"/>
                             </StackPanel>
+
+                            <TextBlock x:Name="CopyFeedbackText"
+                                       Visibility="Collapsed"
+                                       Margin="0,5,0,0"
+                                       FontSize="11"
+                                       Foreground="#0F7B4B"
+                                       TextWrapping="Wrap"/>
 
                             <!-- 无匹配安装包时的说明 -->
                             <TextBlock x:Name="MissingAssetWarningText"
                                        Visibility="Collapsed"
-                                       Margin="0,8,0,0"
-                                       FontSize="12"
+                                       Margin="0,6,0,0"
+                                       FontSize="11.5"
                                        Foreground="#B45309"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- 更新日志（使用安全受限 Markdown 渲染器，自动展开并在超出时滚动） -->
-                    <TextBlock Text="更新说明"
-                               Margin="0,12,0,6"
-                               FontSize="12.5"
-                               FontWeight="SemiBold"
-                               Foreground="#334155"/>
-                    <Border Background="#FFFFFF"
-                            BorderBrush="#E2E8F0"
-                            BorderThickness="1"
-                            CornerRadius="8">
-                        <ScrollViewer x:Name="ReleaseNotesScrollViewer"
-                                      MinHeight="140"
-                                      MaxHeight="260"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
-                            <controls:SafeMarkdownViewer x:Name="ReleaseNotesViewer"
-                                                         Margin="14,10"
-                                                         BaseFontSize="12"
-                                                         TextForeground="#334155"/>
-                        </ScrollViewer>
-                    </Border>
+                    <!-- 弹性更新日志区（随下方下载面板显隐自动收缩，绝不挤出弹窗底部） -->
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
 
-                    <!-- 下载进度与结果区 -->
+                        <TextBlock Grid.Row="0"
+                                   Text="更新说明"
+                                   Margin="0,0,0,6"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"/>
+                        <Border Grid.Row="1"
+                                Background="#FFFFFF"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                            <ScrollViewer x:Name="ReleaseNotesScrollViewer"
+                                          MinHeight="120"
+                                          MaxHeight="250"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <controls:SafeMarkdownViewer x:Name="ReleaseNotesViewer"
+                                                             Margin="14,10"
+                                                             BaseFontSize="12"
+                                                             TextForeground="#334155"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+
+                    <!-- 下载进度与结果区（Height=Auto，保证完整展示保存路径与操作按钮） -->
                     <Border x:Name="DownloadProgressPanel"
+                            Grid.Row="2"
                             Visibility="Collapsed"
-                            Margin="0,12,0,0"
+                            Margin="0,10,0,0"
                             Background="#F8FAFC"
                             BorderBrush="#E2E8F0"
                             BorderThickness="1"
                             CornerRadius="10"
-                            Padding="14,10">
+                            Padding="13,10">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -483,8 +516,8 @@
                                            Foreground="#64748B"/>
                             </Grid>
                             <ProgressBar x:Name="DownloadProgressBar"
-                                         Margin="0,8,0,0"
-                                         Height="6"
+                                         Margin="0,7,0,0"
+                                         Height="5"
                                          Minimum="0"
                                          Maximum="100"
                                          Foreground="#0078D4"
@@ -505,18 +538,19 @@
                                         Content="打开所在文件夹"
                                         Style="{StaticResource UpdateCompactButtonStyle}"
                                         Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
                                         Click="OpenSavedFolderButton_Click"/>
                             </Grid>
                             <TextBlock x:Name="DownloadErrorText"
                                        Visibility="Collapsed"
                                        Margin="0,6,0,0"
-                                       FontSize="12"
+                                       FontSize="11.5"
                                        Foreground="#C42B1C"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-                </StackPanel>
-            </StackPanel>
+                </Grid>
+            </Grid>
 
             <!-- 底部操作栏 -->
             <Border Grid.Row="2"

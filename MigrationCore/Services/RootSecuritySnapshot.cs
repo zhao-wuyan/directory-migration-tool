@@ -38,8 +38,11 @@ internal static class RootSecuritySnapshot
             {
                 // SetAccessControl/SetNamedSecurityInfo 会重建继承并重排规则；此处需要原样恢复空根目录的描述符。
                 // SetFileSecurity 不向已有子项传播，调用者必须先确认 staging 为空。
-                if (!SetFileSecurityW(path, 0xF, bytes))
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"无法保留根目录安全描述符：{path}");
+                if (!SetFileSecurityW(SafeFileOperations.ToExtendedPath(path), 0xF, bytes))
+                {
+                    int secError = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(secError, $"无法保留根目录安全描述符（Win32={secError}: {new Win32Exception(secError).Message}）：{path}");
+                }
             });
         }
     }

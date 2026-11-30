@@ -152,10 +152,16 @@ public partial class MainViewModel : ObservableObject
     private bool _isValidating = false;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartFromStep2))]
     private bool _isScanning = false;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStartFromStep2))]
+    private bool _hasScanError = false;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOperationBusy))]
+    [NotifyPropertyChangedFor(nameof(CanStartFromStep2))]
     private bool _isMigrating = false;
 
     [ObservableProperty]
@@ -197,6 +203,14 @@ public partial class MainViewModel : ObservableObject
         || OperationExecutionGate.Shared.IsBusy
         || (_quickMigrateViewModel?.IsExecuting ?? false)
         || (_cleanupViewModel?.IsExecuting ?? false);
+
+    public bool CanStartFromStep2 => !IsOperationBusy && !IsScanning && !HasScanError;
+
+    private void NotifyOperationBusyChanged()
+    {
+        OnPropertyChanged(nameof(IsOperationBusy));
+        OnPropertyChanged(nameof(CanStartFromStep2));
+    }
 
     public ObservableCollection<string> LogMessages { get; } = new();
 
@@ -247,7 +261,7 @@ public partial class MainViewModel : ObservableObject
 
         OperationExecutionGate.Shared.StateChanged += (_, _) =>
         {
-            Application.Current?.Dispatcher.BeginInvoke(() => OnPropertyChanged(nameof(IsOperationBusy)));
+            Application.Current?.Dispatcher.BeginInvoke(NotifyOperationBusyChanged);
         };
 
         // 初始化一键迁移、磁盘扫描与全局备份管理页面（W4 视图落地后自动激活）
@@ -257,7 +271,7 @@ public partial class MainViewModel : ObservableObject
             qvm.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(QuickMigrateViewModel.IsExecuting))
-                    OnPropertyChanged(nameof(IsOperationBusy));
+                    NotifyOperationBusyChanged();
             };
         }
         DiskScanPage = new DiskScanPage();
@@ -274,7 +288,7 @@ public partial class MainViewModel : ObservableObject
             cleanupVm.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(CleanupViewModel.IsExecuting))
-                    OnPropertyChanged(nameof(IsOperationBusy));
+                    NotifyOperationBusyChanged();
             };
         }
 
@@ -498,7 +512,15 @@ public partial class MainViewModel : ObservableObject
         if (IsOperationBusy || string.IsNullOrWhiteSpace(sourcePath)) return;
         SetActiveMode(manual: true);
         CurrentStep = 1;
-        SourcePath = sourcePath;
+        if (string.Equals(_sourcePath, sourcePath, StringComparison.OrdinalIgnoreCase))
+        {
+            DetectAndSwitchMode();
+            CheckRepairCondition();
+        }
+        else
+        {
+            SourcePath = sourcePath;
+        }
     }
 
     private void SetActiveMode(

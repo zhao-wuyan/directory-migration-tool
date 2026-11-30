@@ -8,6 +8,7 @@ namespace MigrationCore.Services;
 public static class SymbolicLinkHelper
 {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
     private static extern bool CreateSymbolicLink(string lpSymlinkFileName, string lpTargetFileName, int dwFlags);
 
     private const int SYMBOLIC_LINK_FLAG_DIRECTORY = 0x1;
@@ -22,7 +23,10 @@ public static class SymbolicLinkHelper
     public static bool CreateDirectorySymbolicLink(string linkPath, string targetPath)
     {
         int flags = SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
-        return CreateSymbolicLink(linkPath, targetPath, flags);
+        string effectiveLinkPath = linkPath.Length >= 248 && Path.IsPathFullyQualified(linkPath)
+            ? SafeFileOperations.ToExtendedPath(linkPath)
+            : linkPath;
+        return CreateSymbolicLink(effectiveLinkPath, targetPath, flags);
     }
 
     /// <summary>

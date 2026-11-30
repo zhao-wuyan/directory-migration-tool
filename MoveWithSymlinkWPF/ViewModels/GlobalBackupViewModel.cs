@@ -94,8 +94,8 @@ public sealed record GlobalBackupItemView(
     public string StatusStampTitle => IsProcessed ? "已 处 理" : "部分处理";
     public string StatusStampSubText => Record.BackupState switch
     {
-        BackupState.Recycled => "已移入回收站",
-        BackupState.Deleted => "已永久删除",
+        BackupState.Recycled => "备份已移入回收站",
+        BackupState.Deleted => "备份已永久删除",
         BackupState.PartiallyDeleted => CanContinuePartialCleanup ? "可点击继续处理" : "请查看处理明细",
         _ => string.Empty
     };
@@ -399,11 +399,11 @@ public partial class GlobalBackupViewModel : ObservableObject
         string stageLabel = r.Stage switch
         {
             MigrationStage.AwaitingUserVerification when isProcessed => "已处理",
-            MigrationStage.AwaitingUserVerification when isPartiallyDeleted => "部分删除 · 待核对",
+            MigrationStage.AwaitingUserVerification when isPartiallyDeleted => "备份部分删除 · 待核对",
             MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.Missing => "备份缺失",
-            MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.IdentityChanged => "身份异常",
+            MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.IdentityChanged => "备份身份异常",
             MigrationStage.AwaitingUserVerification when r.BackupState == BackupState.DeleteFailed =>
-                effectivelyVerified ? "删除失败 · 可重试" : "删除失败 · 待重验",
+                effectivelyVerified ? "备份删除失败 · 可重试" : "备份删除失败 · 待重验",
             MigrationStage.AwaitingUserVerification when supersededByRestore =>
                 effectivelyVerified ? "已还原 · 可清理" : "已还原 · 待验证",
             MigrationStage.AwaitingUserVerification => r.UserVerifiedAtUtc is null ? "待用户验证" : "用户已验证",
@@ -417,13 +417,13 @@ public partial class GlobalBackupViewModel : ObservableObject
         {
             BackupState.RetainedUnverified => liveBackup
                 ? (supersededByRestore && effectivelyVerified ? "旧备份可清理" : "源盘备份保留")
-                : "记录缺失/已移走",
-            BackupState.UserVerified => liveBackup ? "已验证可清理" : "记录缺失",
-            BackupState.DeleteRequested => "待确认处理",
-            BackupState.Recycled => "已移入回收站",
-            BackupState.Deleted => "已永久删除",
-            BackupState.PartiallyDeleted => "部分删除",
-            BackupState.DeleteFailed => "删除失败（已保留）",
+                : "备份记录缺失/已移走",
+            BackupState.UserVerified => liveBackup ? "已验证·备份可清理" : "备份记录缺失",
+            BackupState.DeleteRequested => "备份待确认处理",
+            BackupState.Recycled => "备份已移入回收站",
+            BackupState.Deleted => "备份已永久删除",
+            BackupState.PartiallyDeleted => "备份部分删除",
+            BackupState.DeleteFailed => "备份删除失败（已保留）",
             _ => r.BackupState.ToString()
         };
 

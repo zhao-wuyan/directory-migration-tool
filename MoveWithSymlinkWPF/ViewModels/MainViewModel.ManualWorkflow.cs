@@ -287,37 +287,8 @@ public partial class MainViewModel
                         throw new InvalidOperationException($"符号链接指向的目标路径不存在：{TargetPath}");
                     }
 
-                    // 检查磁盘空间（源磁盘需要有足够空间）
-                    string? sourceDrive = Path.GetPathRoot(SourcePath);
-                    if (!string.IsNullOrEmpty(sourceDrive))
-                    {
-                        var driveInfo = new DriveInfo(sourceDrive);
-                        if (driveInfo.IsReady)
-                        {
-                            // 获取目标目录大小（近似）
-                            long estimatedSize = 0;
-                            try
-                            {
-                                var di = new DirectoryInfo(TargetPath);
-                                estimatedSize = di.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
-                            }
-                            catch
-                            {
-                                // 忽略
-                            }
-
-                            if (driveInfo.AvailableFreeSpace < estimatedSize * 1.1) // 需要1.1倍空间
-                            {
-                                ValidationMessage = $"⚠️ 警告：源磁盘可用空间可能不足\n" +
-                                                   $"可用: {FileStatsService.FormatBytes(driveInfo.AvailableFreeSpace)}\n" +
-                                                   $"预计需要: {FileStatsService.FormatBytes((long)(estimatedSize * 1.1))}";
-                            }
-                        }
-                    }
-
-                    ValidationMessage += (string.IsNullOrEmpty(ValidationMessage) ? "" : "\n\n") +
-                                        "✅ 还原模式验证通过\n" +
-                                        $"   将还原符号链接为真实目录\n" +
+                    ValidationMessage = "✅ 还原模式验证通过\n" +
+                                        "   将还原符号链接为真实目录\n" +
                                         $"   源（符号链接）: {SourcePath}\n" +
                                         $"   数据来源: {TargetPath}";
                 }
@@ -417,37 +388,47 @@ public partial class MainViewModel
         }
     }
 
+    internal static (string ScanPath, string SpaceCheckPath, string SpaceDriveLabel) ResolveScanTargets(
+        MigrationMode mode, string sourcePath, string targetPath) =>
+        mode == MigrationMode.Restore
+            ? (targetPath, sourcePath, "源磁盘")
+            : (sourcePath, targetPath, "目标磁盘");
+
     private async Task ScanAsync()
     {
         IsScanning = true;
+        HasScanError = false;
+        _scannedStats = null;
         StatsMessage = "正在扫描...";
 
         try
         {
-            var progress = new Progress<string>(msg =>
-            {
-                Application.Current.Dispatcher.Invoke(() => StatsMessage = msg);
-            });
+            var progress = new Progress<string>(msg => DispatchToUi(() => StatsMessage = msg));
 
             long thresholdBytes = (long)LargeFileThresholdMB * 1024 * 1024;
-            _scannedStats = await FileStatsService.ScanDirectoryAsync(SourcePath, thresholdBytes, progress);
+            var (scanPath, spaceCheckPath, spaceDriveLabel) = ResolveScanTargets(MigrationMode, SourcePath, TargetPath);
+
+            // 还原模式下 SourcePath 为符号链接，真实数据位于 TargetPath，必须扫描数据实体目录并检查源盘空间。
+            _scannedStats = await FileStatsService.ScanDirectoryAsync(scanPath, thresholdBytes, progress);
 
             StatsMessage = $"总文件: {_scannedStats.TotalFiles}\n" +
                           $"总大小: {FileStatsService.FormatBytes(_scannedStats.TotalBytes)}\n" +
                           $"大文件 (≥{LargeFileThresholdMB}MB): {_scannedStats.LargeFiles} 个";
 
-            // 检查磁盘空间
-            var (sufficient, available, required) = PathValidator.CheckDiskSpace(TargetPath, _scannedStats.TotalBytes);
-            StatsMessage += $"\n\n目标磁盘可用: {FileStatsService.FormatBytes(available)}\n" +
+            // 检查磁盘空间（迁移检查目标盘，还原检查源盘）
+            var (sufficient, available, required) = PathValidator.CheckDiskSpace(spaceCheckPath, _scannedStats.TotalBytes);
+            StatsMessage += $"\n\n{spaceDriveLabel}可用: {FileStatsService.FormatBytes(available)}\n" +
                            $"所需空间: {FileStatsService.FormatBytes(required)}";
 
             if (!sufficient)
             {
-                throw new InvalidOperationException("目标磁盘空间不足！");
+                HasScanError = true;
+                StatsMessage += $"\n\n❌ {spaceDriveLabel}空间不足！";
             }
         }
         catch (Exception ex)
         {
+            HasScanError = true;
             StatsMessage = $"扫描失败: {ex.Message}";
         }
         finally
@@ -459,6 +440,7 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task StartMigrationFromStep2Async()
     {
+        if (!CanStartFromStep2) return;
         // 改名快检仅由核心事务入口执行，界面不再先做一次未登记的目录切换。
         CurrentStep = 3;
         await StartMigrationAsync();
@@ -646,6 +628,7 @@ public partial class MainViewModel
         BackupTask = null;
         CurrentStep = 1;
         HasValidationError = false;
+        HasScanError = false;
         ValidationMessage = string.Empty;
         StatsMessage = string.Empty;
         

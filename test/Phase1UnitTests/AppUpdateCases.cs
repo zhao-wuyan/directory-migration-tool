@@ -342,13 +342,16 @@ internal static class AppUpdateCases
                         autoRefreshOnOpen: false);
                     try
                     {
+                        var availablePanel = win.FindName("UpdateAvailablePanel") as Grid;
                         var scroll = win.FindName("ReleaseNotesScrollViewer") as ScrollViewer;
                         var mdViewer = win.FindName("ReleaseNotesViewer") as MoveWithSymlinkWPF.Controls.SafeMarkdownViewer;
                         var urlBox = win.FindName("DirectUrlTextBox") as TextBox;
+                        Require(availablePanel is not null && availablePanel.RowDefinitions.Count == 3,
+                            "UpdateAvailablePanel 必须为 3 行 Grid（Auto / * / Auto），避免下载完成区被底部裁剪");
                         Require(scroll is not null && scroll.MinHeight >= 120 && scroll.MaxHeight >= 220,
                             "更新说明滚动区必须具备合理展开高度，避免被折叠为单行");
                         Require(mdViewer is not null, "更新说明必须使用 SafeMarkdownViewer 渲染 Markdown");
-                        Require(urlBox is not null && urlBox.Style is not null, "直链框必须使用显式样式脱离全局 TextBox Height=40 约束");
+                        Require(urlBox is not null && urlBox.Style is not null, "直链兜底框必须使用显式样式脱离全局 TextBox Height=40 约束");
                     }
                     finally
                     {

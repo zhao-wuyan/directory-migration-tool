@@ -93,10 +93,10 @@ public partial class BackupDeletionDetailsWindow : Window
     {
         (string text, Brush bg, Brush border, Brush fg) = status switch
         {
-            BackupDeletionStatus.Recycled => ("已移入回收站", GreenBg, GreenBorder, GreenFg),
-            BackupDeletionStatus.Deleted => ("已永久删除", GreenBg, GreenBorder, GreenFg),
-            BackupDeletionStatus.Partial => ("部分处理", AmberBg, AmberBorder, AmberFg),
-            BackupDeletionStatus.Failed => ("处理失败", RedBg, RedBorder, RedFg),
+            BackupDeletionStatus.Recycled => ("备份已移入回收站", GreenBg, GreenBorder, GreenFg),
+            BackupDeletionStatus.Deleted => ("备份已永久删除", GreenBg, GreenBorder, GreenFg),
+            BackupDeletionStatus.Partial => ("备份部分处理", AmberBg, AmberBorder, AmberFg),
+            BackupDeletionStatus.Failed => ("备份处理失败", RedBg, RedBorder, RedFg),
             BackupDeletionStatus.Unsupported => ("当前不支持", GrayBg, GrayBorder, GrayFg),
             _ => (status.ToString(), GrayBg, GrayBorder, GrayFg)
         };

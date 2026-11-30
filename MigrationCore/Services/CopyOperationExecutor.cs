@@ -102,7 +102,11 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
             saving = false;
             cancellationToken.ThrowIfCancellationRequested();
             identity.RequireSame(parent, parentIdentity);
-            if (!CreateDirectoryW(staging, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error(), $"不能新建唯一 staging：{staging}");
+            if (!CreateDirectoryW(SafeFileOperations.ToExtendedPath(staging), IntPtr.Zero))
+            {
+                int dirError = Marshal.GetLastWin32Error();
+                throw new Win32Exception(dirError, $"不能新建唯一 staging（Win32={dirError}: {new Win32Exception(dirError).Message}）：{staging}");
+            }
             actual = staging;
             DirectoryIdentity stageIdentity = identity.ReadDirectory(staging, false);
             saving = true;
@@ -485,11 +489,14 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
                 Directory.CreateDirectory(dstParent);
             }
 
-            await CopySingleFileStreamAsync(srcPath, dstPath, read =>
-            {
-                Interlocked.Add(ref totalCopiedBytes, read);
-                MaybeReport();
-            }, ct).ConfigureAwait(false);
+            await CopySingleFileStreamAsync(
+                SafeFileOperations.ToExtendedPath(srcPath),
+                SafeFileOperations.ToExtendedPath(dstPath),
+                read =>
+                {
+                    Interlocked.Add(ref totalCopiedBytes, read);
+                    MaybeReport();
+                }, ct).ConfigureAwait(false);
 
             // 复制该唯一主文件的全部非默认 ADS 数据流
             foreach (AlternateStreamManifest ads in entry.AlternateStreams)
@@ -497,11 +504,14 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
                 string streamSuffix = ads.Name.EndsWith(":$DATA", StringComparison.Ordinal)
                     ? ads.Name[..^6]
                     : ads.Name;
-                await CopySingleFileStreamAsync(srcPath + streamSuffix, dstPath + streamSuffix, read =>
-                {
-                    Interlocked.Add(ref totalCopiedBytes, read);
-                    MaybeReport();
-                }, ct).ConfigureAwait(false);
+                await CopySingleFileStreamAsync(
+                    SafeFileOperations.ToExtendedPath(srcPath) + streamSuffix,
+                    SafeFileOperations.ToExtendedPath(dstPath) + streamSuffix,
+                    read =>
+                    {
+                        Interlocked.Add(ref totalCopiedBytes, read);
+                        MaybeReport();
+                    }, ct).ConfigureAwait(false);
             }
 
             CopyFileAclFromSource(srcPath, dstPath);
@@ -607,8 +617,8 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
 
     private static void CopyFileAclFromSource(string srcPath, string dstPath)
     {
-        var srcInfo = new FileInfo(srcPath);
-        var dstInfo = new FileInfo(dstPath);
+        var srcInfo = new FileInfo(SafeFileOperations.ToExtendedPath(srcPath));
+        var dstInfo = new FileInfo(SafeFileOperations.ToExtendedPath(dstPath));
         try
         {
             FileSecurity srcSec = srcInfo.GetAccessControl(AccessControlSections.All);
@@ -627,8 +637,8 @@ public sealed class CopyOperationExecutor(MigrationTransactionRecord transaction
 
     private static void CopyDirectoryAclFromSource(string srcPath, string dstPath)
     {
-        var srcInfo = new DirectoryInfo(srcPath);
-        var dstInfo = new DirectoryInfo(dstPath);
+        var srcInfo = new DirectoryInfo(SafeFileOperations.ToExtendedPath(srcPath));
+        var dstInfo = new DirectoryInfo(SafeFileOperations.ToExtendedPath(dstPath));
         try
         {
             DirectorySecurity srcSec = srcInfo.GetAccessControl(AccessControlSections.All);

@@ -19,12 +19,14 @@ public partial class UpdateCheckWindow : Window
     private static readonly SolidColorBrush GreenSoftBrush = FreezeBrush("#ECFDF5");
     private static readonly SolidColorBrush GreenBorderBrush = FreezeBrush("#A7F3D0");
     private static readonly SolidColorBrush GreenAccentBrush = FreezeBrush("#0F7B4B");
+    private static readonly SolidColorBrush GreenBarBrush = FreezeBrush("#10B981");
 
     private static readonly SolidColorBrush AmberSoftBrush = FreezeBrush("#FFFBEB");
     private static readonly SolidColorBrush AmberBorderBrush = FreezeBrush("#FDE68A");
     private static readonly SolidColorBrush AmberAccentBrush = FreezeBrush("#B45309");
 
     private static readonly SolidColorBrush RedAccentBrush = FreezeBrush("#C42B1C");
+    private static readonly SolidColorBrush InkTextBrush = FreezeBrush("#0F172A");
 
     private readonly AppUpdateService _updateService;
     private readonly string _currentVersion;
@@ -35,6 +37,7 @@ public partial class UpdateCheckWindow : Window
     private CancellationTokenSource? _checkCts;
     private CancellationTokenSource? _downloadCts;
     private string? _lastSavedFilePath;
+    private string _matchedDownloadUrl = string.Empty;
     private bool _isChecking;
     private bool _isDownloading;
 
@@ -178,13 +181,19 @@ public partial class UpdateCheckWindow : Window
 
             if (release.MatchedAsset is { } asset)
             {
+                _matchedDownloadUrl = asset.DownloadUrl;
                 MatchedAssetTitleText.Text = asset.Name;
                 string sizeText = asset.SizeBytes.HasValue ? FormatBytes(asset.SizeBytes.Value) : "大小待获取";
                 string digestText = !string.IsNullOrEmpty(asset.Sha256) ? " · 支持 SHA-256 校验" : string.Empty;
-                MatchedAssetMetaText.Text = $"已按当前运行形态自动匹配{editionName}安装包（{sizeText}{digestText}）";
+                string metaLine = $"已匹配当前{editionName} · {sizeText}{digestText}";
+                MatchedAssetMetaText.Text = metaLine;
+                MatchedAssetMetaText.ToolTip = metaLine;
 
                 DirectUrlTextBox.Text = asset.DownloadUrl;
-                DirectLinkPanel.Visibility = Visibility.Visible;
+                DirectLinkFallbackPanel.Visibility = Visibility.Collapsed;
+                CopyUrlButton.Visibility = Visibility.Visible;
+                CopyUrlButton.ToolTip = $"复制直链：{asset.DownloadUrl}";
+                CopyUrlButtonText.Text = "复制直链";
                 MissingAssetWarningText.Visibility = Visibility.Collapsed;
                 CopyFeedbackText.Visibility = Visibility.Collapsed;
 
@@ -195,10 +204,13 @@ public partial class UpdateCheckWindow : Window
             }
             else
             {
+                _matchedDownloadUrl = string.Empty;
                 MatchedAssetTitleText.Text = $"暂未检测到 {release.VersionText} 的{editionName}安装包";
-                MatchedAssetMetaText.Text = $"当前运行形态为{editionName}，为避免错装不同形态版本，不会自动匹配其他版本安装包。";
-                DirectLinkPanel.Visibility = Visibility.Collapsed;
-                MissingAssetWarningText.Text = "如果该版本刚刚发布，CI 可能仍在构建上传安装包；请稍后点击「重新检查」，或直接前往 Release 页面查看。";
+                MatchedAssetMetaText.Text = $"当前运行形态为{editionName}，不会跨形态匹配其他版本安装包。";
+                MatchedAssetMetaText.ToolTip = MatchedAssetMetaText.Text;
+                DirectLinkFallbackPanel.Visibility = Visibility.Collapsed;
+                CopyUrlButton.Visibility = Visibility.Collapsed;
+                MissingAssetWarningText.Text = "如果该版本刚刚发布，CI 可能仍在构建上传安装包；请稍后点击「重新检查」，或前往 Release 页面查看。";
                 MissingAssetWarningText.Visibility = Visibility.Visible;
                 DownloadButton.Visibility = Visibility.Collapsed;
             }
@@ -350,7 +362,9 @@ public partial class UpdateCheckWindow : Window
         DownloadCompletedActions.Visibility = Visibility.Collapsed;
         DownloadErrorText.Visibility = Visibility.Collapsed;
         DownloadStageText.Text = "正在连接下载服务器…";
+        DownloadStageText.Foreground = InkTextBrush;
         DownloadMetricText.Text = string.Empty;
+        DownloadProgressBar.Foreground = PrimaryAccentBrush;
         DownloadProgressBar.IsIndeterminate = !asset.SizeBytes.HasValue;
         DownloadProgressBar.Value = 0;
         UpdateActionButtonsState();
@@ -385,7 +399,9 @@ public partial class UpdateCheckWindow : Window
             {
                 _lastSavedFilePath = downloadResult.SavedFilePath;
                 DownloadProgressBar.IsIndeterminate = false;
+                DownloadProgressBar.Foreground = GreenBarBrush;
                 DownloadProgressBar.Value = 100;
+                DownloadStageText.Foreground = GreenAccentBrush;
                 DownloadStageText.Text = downloadResult.Sha256Verified == true
                     ? "下载完成（SHA-256 校验通过）"
                     : "下载完成";
@@ -395,8 +411,16 @@ public partial class UpdateCheckWindow : Window
             else
             {
                 DownloadProgressBar.IsIndeterminate = false;
+                DownloadProgressBar.Foreground = RedAccentBrush;
+                DownloadStageText.Foreground = RedAccentBrush;
                 DownloadStageText.Text = "下载未完成";
-                DownloadErrorText.Text = downloadResult.ErrorMessage ?? "下载失败，请重试或复制直链到浏览器下载。";
+                string errorText = downloadResult.ErrorMessage ?? "下载失败，请重试或复制直链到浏览器下载。";
+                if (downloadResult.Sha256Verified == false && _currentResult?.FromCache == true)
+                {
+                    errorText += "（当前版本信息来自本地缓存，如远端刚重新发布，请先点击左下角「重新检查」刷新摘要后再试。）";
+                }
+
+                DownloadErrorText.Text = errorText;
                 DownloadErrorText.Visibility = Visibility.Visible;
             }
         }
@@ -427,7 +451,9 @@ public partial class UpdateCheckWindow : Window
 
     private async void CopyUrlButton_Click(object sender, RoutedEventArgs e)
     {
-        string url = DirectUrlTextBox.Text;
+        string url = !string.IsNullOrWhiteSpace(_matchedDownloadUrl)
+            ? _matchedDownloadUrl
+            : DirectUrlTextBox.Text;
         if (string.IsNullOrWhiteSpace(url))
         {
             return;
@@ -437,16 +463,22 @@ public partial class UpdateCheckWindow : Window
             .TrySetTextAsync(url)
             .ConfigureAwait(true);
 
-        CopyFeedbackText.Visibility = Visibility.Visible;
         if (copyResult.Succeeded)
         {
+            DirectLinkFallbackPanel.Visibility = Visibility.Collapsed;
+            CopyUrlButtonText.Text = "已复制";
+            CopyFeedbackText.Visibility = Visibility.Visible;
             CopyFeedbackText.Foreground = GreenAccentBrush;
-            CopyFeedbackText.Text = "已复制下载直链到剪贴板，可粘贴到浏览器或下载器加速下载。";
+            CopyFeedbackText.Text = "已复制直链到剪贴板，可粘贴到浏览器或下载器加速下载。";
         }
         else
         {
+            DirectUrlTextBox.Text = url;
+            DirectLinkFallbackPanel.Visibility = Visibility.Visible;
+            CopyUrlButtonText.Text = "复制直链";
+            CopyFeedbackText.Visibility = Visibility.Visible;
             CopyFeedbackText.Foreground = RedAccentBrush;
-            CopyFeedbackText.Text = copyResult.ErrorMessage ?? "复制失败，请手动选中上方链接按 Ctrl+C 复制。";
+            CopyFeedbackText.Text = copyResult.ErrorMessage ?? "复制失败，请手动选中下方直链按 Ctrl+C 复制。";
         }
     }
 
