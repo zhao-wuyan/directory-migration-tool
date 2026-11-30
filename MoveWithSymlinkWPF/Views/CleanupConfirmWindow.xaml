@@ -9,6 +9,9 @@
         FontFamily="Microsoft YaHei UI, Segoe UI, Microsoft YaHei"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType" UseLayoutRounding="True"
         FocusManager.FocusedElement="{Binding ElementName=CancelButton}">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
+    </Window.Resources>
 
     <StackPanel Margin="18,16">
         <TextBlock Text="确认本次清理范围与执行通道" FontSize="17" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10"/>
@@ -27,6 +30,9 @@
                                         <StackPanel>
                                             <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
                                             <TextBlock Text="{Binding ChannelText}" FontSize="10.5" Foreground="{Binding ChannelFg}" Margin="0,1,0,0"/>
+                                            <TextBlock Text="{Binding ProtectionStatusText}" FontSize="10" FontWeight="SemiBold" Foreground="#0078D4"
+                                                       TextWrapping="Wrap" Margin="0,2,0,0"
+                                                       Visibility="{Binding HasIncludedProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>
@@ -34,6 +40,16 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- 默认保护依赖缓存显式包含卡：展示将一并处理的保护字节，并声明仅同卷隔离 -->
+        <Border x:Name="ProtectedIncludeCard" Visibility="Collapsed"
+                Background="#EBF5FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="默认保护依赖缓存" FontSize="12.5" FontWeight="Bold" Foreground="#1D4ED8" Margin="0,0,0,4"/>
+                <TextBlock x:Name="ProtectedIncludeText" FontSize="11.5" Foreground="#1E40AF"
+                           TextWrapping="Wrap" LineHeight="17"/>
             </StackPanel>
         </Border>
 

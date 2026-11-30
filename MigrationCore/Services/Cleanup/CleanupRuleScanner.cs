@@ -243,7 +243,7 @@ internal sealed class CleanupRuleScanner
                 ? (skippedRecentOrLocked > 0 ? $"无可清理过期文件（已跳过 {skippedRecentOrLocked:N0} 个近期/活跃文件）{mftTag}。" : $"未发现可清理缓存文件{mftTag}。")
                 : $"共识别 {matchedCount:N0} 个可安全隔离文件" + (skippedRecentOrLocked > 0 ? $"（已自动跳过 {skippedRecentOrLocked:N0} 个 24h 内或活跃文件）" : string.Empty) + $"{mftTag}。";
 
-        return new CleanupRuleScanResult(
+        var result = new CleanupRuleScanResult(
             Rule: rule,
             PreviewItems: matchedFiles.OrderByDescending(i => i.SizeBytes).Take(CleanupService.MaxPreviewItemsPerRule).ToArray(),
             VerificationExpectations: expectations.ToArray(),
@@ -255,6 +255,7 @@ internal sealed class CleanupRuleScanner
             IsAvailable: matchedCount > 0,
             StatusNote: statusNote,
             ScannedAtUtc: scannedAt);
+        return PackageCacheProtection.Split(result, ct);
     }
 
     internal static bool MatchesAnyPattern(string fileName, string[] patterns)

@@ -30,6 +30,16 @@ internal static class Program
         AiAssistantViewModel.SuppressAutoInitializeMcpHostForTests = true;
         MainViewModel.SuppressAutoUpdateCheckForTests = true;
 
+        string? selectedGroup = Environment.GetEnvironmentVariable("PHASE1_TEST_GROUP");
+        if (selectedGroup is "PackageCacheProtectionCases" or "Phase3CleanupCases")
+        {
+            GroupResult selected = selectedGroup == "PackageCacheProtectionCases"
+                ? await RunGroupAsync(selectedGroup, PackageCacheProtectionCases.RunAsync)
+                : await RunGroupAsync(selectedGroup, Phase3CleanupCases.RunAsync);
+            Console.WriteLine(JsonSerializer.Serialize(selected));
+            return selected.Failed == 0 ? 0 : 1;
+        }
+
         var results = new List<GroupResult>
         {
             RunGroup("PolicyCases", RunPolicyCases),
@@ -43,6 +53,7 @@ internal static class Program
             await RunGroupAsync("Phase2AiCases", Phase2AiCases.RunAsync),
             await RunGroupAsync("CacheAndTargetedVerifyCases", CacheAndTargetedVerifyCases.RunAsync),
             await RunGroupAsync("Phase3CleanupCases", Phase3CleanupCases.RunAsync),
+            await RunGroupAsync("PackageCacheProtectionCases", PackageCacheProtectionCases.RunAsync),
             await RunGroupAsync("SystemCommandProgressCases", SystemCommandProgressCases.RunAsync),
             await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),
             await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync),
@@ -95,8 +106,11 @@ internal static class Program
     {
         int passed = 0;
         var failures = new List<string>();
+        string[] caseFilters = (Environment.GetEnvironmentVariable("PHASE1_TEST_CASE") ?? "")
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         await body(async (caseName, test) =>
         {
+            if (caseFilters.Length > 0 && !caseFilters.Any(filter => caseName.Contains(filter, StringComparison.Ordinal))) return;
             try { await test(); passed++; }
             catch (Exception ex) { failures.Add($"{caseName}: {ex.Message}"); }
         });

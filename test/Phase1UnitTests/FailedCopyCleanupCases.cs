@@ -22,6 +22,7 @@ internal static class FailedCopyCleanupCases
                 record with { Stage = MigrationStage.RecoveryRequired }, record with { Stage = MigrationStage.Copying },
                 record with { BackupPath = record.SourcePath + ".bak" }, record with { TargetIdentity = record.SourceIdentity },
                 record with { StagingIdentity = null }, record with { BackupDeletionInProgress = true },
+                record with { LastFailedCopyCleanupResult = new BackupDeletionResult { Status = BackupDeletionStatus.Deleted } },
                 record with { LastFailedCopyCleanupResult = new BackupDeletionResult { Status = BackupDeletionStatus.Recycled } }
             })
                 Require(!MigrationTransactionStore.IsFailedCopyCleanupCandidate(unsafeRecord), "未知、活动或已切换数据的任务不应授权清理");
@@ -31,11 +32,17 @@ internal static class FailedCopyCleanupCases
                 "失败卡片应显示副本清理而非禁用备份验证");
             Require(view.VerificationModeLabel == "快速核对未通过" && view.HasVerificationDiagnostics,
                 "失败核对不得显示通过，且应提供历史诊断入口");
-            var cleaned = record with { LastFailedCopyCleanupResult = new BackupDeletionResult { Status = BackupDeletionStatus.Recycled } };
-            var cleanedView = GlobalBackupViewModel.MapRecord(cleaned, [cleaned], false, Directory.Exists, _ => false);
-            Require(!cleanedView.CanCleanFailedCopy && cleanedView.HasFailedCopyCleanupDetails && cleanedView.FailedCopyStatus.Contains("已移入回收站"),
-                "清理状态与明细应独立于原备份状态");
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, record.Revision - 1), "记录已变化");
+            var deleted = record with { LastFailedCopyCleanupResult = new BackupDeletionResult { Status = BackupDeletionStatus.Deleted } };
+            var deletedView = GlobalBackupViewModel.MapRecord(deleted, [deleted], false, Directory.Exists, _ => false);
+            Require(!deletedView.CanCleanFailedCopy && !deletedView.ShowVerifyActionButton
+                && deletedView.HasFailedCopyCleanupDetails && deletedView.FailedCopyStatus.Contains("已永久删除"),
+                "永久删除后应隐藏清理与验证按钮并显示已永久删除文案");
+            var legacyRecycled = record with { LastFailedCopyCleanupResult = new BackupDeletionResult { Status = BackupDeletionStatus.Recycled } };
+            var recycledView = GlobalBackupViewModel.MapRecord(legacyRecycled, [legacyRecycled], false, Directory.Exists, _ => false);
+            Require(!recycledView.CanCleanFailedCopy && !recycledView.ShowVerifyActionButton
+                && recycledView.HasFailedCopyCleanupDetails && recycledView.FailedCopyStatus.Contains("已移入回收站"),
+                "历史已回收记录应保持兼容且不再显示禁用的备份验证按钮");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision - 1), "记录已变化");
         }));
 
         await test("FailedCopyCleanup-refuses-replaced-staging-and-source", () => WithCase(async (store, record, root) =>
@@ -43,18 +50,18 @@ internal static class FailedCopyCleanupCases
             string original = record.StagingPath!;
             Directory.Move(original, original + "-held");
             Directory.CreateDirectory(original);
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, record.Revision), "路径身份不符");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision), "路径身份不符");
             Directory.Delete(original);
             Directory.Move(original + "-held", original);
             Directory.Move(record.SourcePath, record.SourcePath + "-held");
             Directory.CreateDirectory(record.SourcePath);
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, record.Revision), "路径身份不符");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision), "路径身份不符");
         }));
 
         await test("FailedCopyCleanup-refuses-generated-path-tampering-and-live-references", () => WithCase(async (store, record, root) =>
         {
             var changed = await store.SaveAsync(record with { StagingPath = record.StagingPath + "-wrong" }, record.Revision);
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, changed.Revision), "生成规则");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, changed.Revision), "生成规则");
             record = await store.SaveAsync(changed with { StagingPath = record.StagingPath }, changed.Revision);
             var identity = new PathIdentityService();
             string secondTarget = Path.Combine(root, "second-target");
@@ -64,25 +71,26 @@ internal static class FailedCopyCleanupCases
                 SourceParentIdentity = record.StagingParentIdentity,
                 TargetPath = secondTarget, TargetParentIdentity = identity.ReadDirectory(root, false)
             });
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, record.Revision), "其他事务引用");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision), "其他事务引用");
             await store.SaveAsync(other with { Stage = MigrationStage.Cancelled }, other.Revision);
             using var lease = OperationExecutionGate.Shared.TryAcquire("Test", "测试互斥")!;
-            await Reject(() => store.RecycleFailedCopyAsync(record.TransactionId, record.Revision), "正在");
+            await Reject(() => store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision), "正在");
         }));
 
-        await test("FailedCopyCleanup-recycles-only-owned-copy-and-persists-result", () => WithCase(async (store, record, root) =>
+        await test("FailedCopyCleanup-deletes-only-owned-copy-permanently-and-persists-result", () => WithCase(async (store, record, root) =>
         {
-            try { using var token = CopyVerificationService.CreateSecurityPrivilegeToken(); }
-            catch (System.Security.AccessControl.PrivilegeNotHeldException)
-            {
-                Console.WriteLine("SKIP FailedCopyCleanup real recycle: SeSecurityPrivilege unavailable");
-                return;
-            }
-            BackupDeletionResult result = await store.RecycleFailedCopyAsync(record.TransactionId, record.Revision);
-            Require(result.Status == BackupDeletionStatus.Recycled, "测试副本回收失败：" + result.Error);
+            string nestedDir = Path.Combine(record.StagingPath!, "sub");
+            Directory.CreateDirectory(nestedDir);
+            string readOnlyFile = Path.Combine(nestedDir, "readonly.idx");
+            await File.WriteAllTextAsync(readOnlyFile, "readonly");
+            File.SetAttributes(readOnlyFile, FileAttributes.ReadOnly);
+
+            BackupDeletionResult result = await store.DeleteFailedCopyPermanentlyAsync(record.TransactionId, record.Revision);
+            Require(result.Status == BackupDeletionStatus.Deleted, "测试副本永久删除失败：" + result.Error);
+            Require(!Directory.Exists(record.StagingPath!), "失败副本目录应已彻底永久删除");
             var saved = (await store.LoadAsync(record.TransactionId))!;
-            Require(saved.LastFailedCopyCleanupResult?.Status == BackupDeletionStatus.Recycled
-                && saved.Revision == record.Revision + 2, "回收意图和结果必须持久化且推进 revision");
+            Require(saved.LastFailedCopyCleanupResult?.Status == BackupDeletionStatus.Deleted
+                && saved.Revision == record.Revision + 2, "永久删除意图和结果必须持久化且推进 revision");
             Require(saved.BackupState == record.BackupState && saved.VerificationSummary == record.VerificationSummary,
                 "副本清理不得改变原备份或核对状态");
         }));
@@ -263,8 +271,8 @@ internal static class FailedCopyCleanupCases
             }, record.Revision);
             await action(store, record, root);
             var persisted = (await store.LoadAsync(record.TransactionId))!;
-            if (persisted.LastFailedCopyCleanupResult?.Status == BackupDeletionStatus.Recycled)
-                Require(!Directory.Exists(staging), "已回收副本原路径应消失");
+            if (persisted.LastFailedCopyCleanupResult?.Status is BackupDeletionStatus.Deleted or BackupDeletionStatus.Recycled)
+                Require(!Directory.Exists(staging), "已清理副本原路径应消失");
             else
                 Require(File.Exists(Path.Combine(staging, "copy.txt")), "被拒绝的清理不得删除副本");
             string original = Directory.Exists(source + "-held") ? source + "-held" : source;

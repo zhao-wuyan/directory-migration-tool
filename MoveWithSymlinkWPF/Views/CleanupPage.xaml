@@ -752,6 +752,9 @@
                                                                                 </DockPanel>
                                                                                 <TextBlock Text="{Binding InlineDescription}" FontSize="10.5" Foreground="#475569"
                                                                                            TextWrapping="Wrap" LineHeight="15" Margin="22,0,0,4"/>
+                                                                                <TextBlock Text="{Binding ProtectedPackageInlineHint}" FontSize="10" FontWeight="SemiBold"
+                                                                                           Foreground="#1D4ED8" TextWrapping="Wrap" Margin="22,0,0,4"
+                                                                                           Visibility="{Binding HasProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                                                                 <DockPanel Margin="22,0,0,0">
                                                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding ChannelText}" FontSize="10" FontWeight="Medium"
                                                                                                Foreground="{Binding ChannelFg}" VerticalAlignment="Center" Margin="8,0,0,0"/>
@@ -821,9 +824,12 @@
                                                             </StackPanel>
                                                         </DockPanel>
 
-                                                        <!-- 中行：一句话说明/谨慎后果 -->
+                                                        <!-- 中行：一句话说明/谨慎后果 + 默认保护依赖缓存提示 -->
                                                         <TextBlock Text="{Binding InlineDescription}" FontSize="10.8" Foreground="#334155"
                                                                    TextWrapping="Wrap" LineHeight="16" Margin="22,0,0,5"/>
+                                                        <TextBlock Text="{Binding ProtectedPackageInlineHint}" FontSize="10.3" FontWeight="SemiBold"
+                                                                   Foreground="#1D4ED8" TextWrapping="Wrap" Margin="22,0,0,5"
+                                                                   Visibility="{Binding HasProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}"/>
 
                                                         <!-- 底行：三档建议度徽章（谨慎项含 ⓘ 悬浮快览）+ 右侧执行通道标签 -->
                                                         <DockPanel Margin="22,0,0,0">
@@ -1090,6 +1096,35 @@
                             <ScrollViewer Grid.Row="1" MaxHeight="210" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                           Visibility="{Binding HasSelectedRule, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <StackPanel>
+                                    <!-- 默认保护依赖缓存：默认关闭，仅本详情临时显式包含；不持久化 -->
+                                    <Border Background="#EBF5FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,0,0,8"
+                                            Visibility="{Binding SelectedRuleHasProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
+                                                <Path Data="{StaticResource IconShield}" Width="13" Height="13" Stretch="Uniform"
+                                                      Stroke="#0078D4" StrokeThickness="1.9" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="默认保护依赖缓存" FontSize="12" FontWeight="Bold" Foreground="#1D4ED8" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="ProtectedPackagesSwitch"
+                                                      IsChecked="{Binding SelectedRuleIncludesProtectedPackages, Mode=OneWay}"
+                                                      Command="{Binding ToggleProtectedPackagesCommand}"
+                                                      IsEnabled="{Binding CanToggleProtectedPackages}"
+                                                      Content="{Binding ProtectedPackageToggleText}"
+                                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
+                                                      FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8"
+                                                      Padding="0,6" Margin="0,0,0,5"
+                                                      AutomationProperties.Name="本次包含默认保护项"
+                                                      ToolTip="仅对当前详情生效；切换详情、重新扫描或执行后自动复位，不会记住此选择。"/>
+                                            <TextBlock Text="{Binding SelectedRuleProtectionStatusText}" FontSize="10.8" FontWeight="SemiBold"
+                                                       Foreground="#1E40AF" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding SelectedRuleProtectionReasonText}" FontSize="10.5" Foreground="#334155"
+                                                       TextWrapping="Wrap" LineHeight="15.5" Margin="0,0,0,5"/>
+                                            <TextBlock Text="本次包含默认保护项时，仅允许同卷隔离，可从隔离区恢复；系统与凭据硬性排除仍然有效。"
+                                                       FontSize="10.3" Foreground="#92400E" TextWrapping="Wrap" LineHeight="15"
+                                                       Visibility="{Binding SelectedRuleIncludesProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- 琥珀色「为什么这一项需要谨慎清理？」结构化风险卡（对齐画板 07 WhyCautionCard） -->
                                     <Border Background="#FFFBEB" BorderBrush="#B45309" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,0,0,8"
                                             Visibility="{Binding SelectedRuleIsCaution, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -1138,11 +1173,16 @@
 
                                     <!-- 表头 -->
                                     <Border Grid.Row="0" Background="#EEF2F6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" CornerRadius="7,7,0,0" Padding="9,5">
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Text="类型 · 大小" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0"/>
-                                            <TextBlock Text="{Binding SelectedRule.PreviewHeaderSummary}" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"
-                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                        </DockPanel>
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="类型 · 大小" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0"/>
+                                                <TextBlock Text="{Binding SelectedRule.PreviewHeaderSummary}" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding SelectedRule.ProtectedPackageSummaryText}" FontSize="10.2" FontWeight="SemiBold"
+                                                       Foreground="#1D4ED8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                                       Visibility="{Binding SelectedRuleHasProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        </StackPanel>
                                     </Border>
 
                                     <!-- 虚拟化明细列表（自动填满窗口剩余高度，仅渲染当前可见行，切换/最大化/滚动均零卡顿） -->
@@ -1193,8 +1233,16 @@
                                                 <DockPanel VerticalAlignment="Center">
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding TypeAndSizeText}" FontSize="10" FontWeight="SemiBold"
                                                                Foreground="{Binding AccentFg}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#0F172A"
-                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}" VerticalAlignment="Center"/>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Background="#DBEAFE" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6"
+                                                                Padding="4,0" Margin="0,0,5,0" VerticalAlignment="Center"
+                                                                ToolTip="{Binding ProtectionNote}"
+                                                                Visibility="{Binding IsProtected, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                            <TextBlock Text="默认保护" FontSize="9" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding DisplayName}" FontSize="10.5" Foreground="#0F172A"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
                                                 </DockPanel>
                                             </DataTemplate>
                                         </ListView.ItemTemplate>

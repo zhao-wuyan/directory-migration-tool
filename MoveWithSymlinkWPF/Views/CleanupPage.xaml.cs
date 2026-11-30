@@ -43,7 +43,14 @@ public partial class CleanupPage : UserControl
 
     private void CleanupPage_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (IsVisible && _pendingScrollToRule is not null)
+        if (!IsVisible)
+        {
+            // 离开页面即撤销临时默认保护授权；快照与已冻结的执行范围不受影响。
+            ViewModel.ResetProtectedPackageSelections();
+            return;
+        }
+
+        if (_pendingScrollToRule is not null)
         {
             ScheduleScrollToPendingRule();
         }

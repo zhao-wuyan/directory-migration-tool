@@ -109,6 +109,13 @@ public static class ConfirmationPolicy
     {
         ArgumentNullException.ThrowIfNull(selectedItems);
 
+        // 默认保护项一旦被显式包含，确认策略本身也不得再允许回收站/直接永久删除；
+        // 与核心执行器校验保持一致，UI 控件锁定失效时仍有兜底。
+        if (selectedItems.Any(i => i.HasIncludedProtectedPackages || i.Rule.ForceSameVolumeQuarantineOnly))
+        {
+            fileAction = CleanupFileAction.QuarantineSameVolume;
+        }
+
         bool hasChannelB = selectedItems.Any(i => i.Channel == CleanupExecutionChannel.OfficialSystemApi);
         bool hasDirectDeleteTargets = fileAction == CleanupFileAction.DirectPermanentDelete
             && selectedItems.Any(i => i.Rule.SupportsDirectPermanentDelete);

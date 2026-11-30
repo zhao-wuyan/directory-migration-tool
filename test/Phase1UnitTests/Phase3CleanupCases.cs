@@ -2769,6 +2769,12 @@ internal static class Phase3CleanupCases
                 {
                     try
                     {
+                        if (Application.Current is null)
+                        {
+                            var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                            app.InitializeComponent();
+                        }
+
                         var mixedWin = new CleanupConfirmWindow([MakeVm(recRule), MakeVm(onDemandRule)]);
                         mixedWin.Measure(new Size(620, 560));
                         Require(mixedWin.SelectedFileAction == CleanupFileAction.QuarantineSameVolume

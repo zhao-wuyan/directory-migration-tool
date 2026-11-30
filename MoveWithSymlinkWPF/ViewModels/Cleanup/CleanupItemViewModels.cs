@@ -5,6 +5,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MigrationCore.Models.Cleanup;
+using MigrationCore.Models.Scanning;
 using MigrationCore.Services;
 using MigrationCore.Services.Cleanup;
 using MoveWithSymlinkWPF.Helpers;
@@ -72,9 +73,16 @@ public partial class CleanupCategoryNavItem : ObservableObject
 public partial class CleanupRuleItemViewModel : ObservableObject
 {
     private readonly Action _selectionChangedCallback;
+    private CleanupRuleScanResult _effectiveScanResult;
+    private bool _isProtectedPackagesIncluded;
 
+    /// <summary>扫描得到的原始结果；默认保护项始终保留，切换详情时不会被原地改写。</summary>
     public CleanupRuleScanResult ScanResult { get; }
-    public CleanupRuleDefinition Rule => ScanResult.Rule;
+
+    /// <summary>当前详情实际驱动 UI 的扫描结果：包含默认保护项时为合并副本，否则与 <see cref="ScanResult"/> 相同。</summary>
+    public CleanupRuleScanResult EffectiveScanResult => _effectiveScanResult;
+
+    public CleanupRuleDefinition Rule => EffectiveScanResult.Rule;
     public string RuleId => Rule.RuleId;
     public string DisplayName => Rule.DisplayName;
     public string ShortDescription => Rule.ShortDescription;
@@ -83,17 +91,17 @@ public partial class CleanupRuleItemViewModel : ObservableObject
     public CleanupExecutionChannel Channel => Rule.Channel;
     public bool IsCaution => Tier == CleanupRecommendationTier.Caution;
     public bool HasCautionReason => Rule.CautionReason is not null;
-    public bool HasBlockingProcesses => ScanResult.HasBlockingProcesses;
-    public bool IsAvailable => ScanResult.IsAvailable;
-    public bool CanCheck => ScanResult.CanSelect;
+    public bool HasBlockingProcesses => EffectiveScanResult.HasBlockingProcesses;
+    public bool IsAvailable => EffectiveScanResult.IsAvailable;
+    public bool CanCheck => EffectiveScanResult.CanSelect;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCheckNow))]
     private bool _isSelectionLocked;
 
     public bool CanCheckNow => CanCheck && !IsSelectionLocked;
-    public long TotalBytes => ScanResult.TotalBytes;
-    public int MatchedCount => ScanResult.MatchedCount;
+    public long TotalBytes => EffectiveScanResult.TotalBytes;
+    public int MatchedCount => EffectiveScanResult.MatchedCount;
 
     public bool HasReclaimableContent => IsAvailable || TotalBytes > 0 || MatchedCount > 0;
     public double CardOpacity => HasReclaimableContent ? 1.0 : 0.65;
@@ -138,7 +146,7 @@ public partial class CleanupRuleItemViewModel : ObservableObject
     };
 
     public string ChannelText => HasBlockingProcesses
-        ? $"进程运行中（{string.Join("/", ScanResult.RunningBlockingProcesses)}）· 已阻断"
+        ? $"进程运行中（{string.Join("/", EffectiveScanResult.RunningBlockingProcesses)}）· 已阻断"
         : Rule.ChannelBadgeText;
 
     public string ChannelFg => HasBlockingProcesses
@@ -151,7 +159,38 @@ public partial class CleanupRuleItemViewModel : ObservableObject
 
     public string CautionHoverTooltip => Rule.CautionReason?.HoverSummary ?? Rule.CostAndReclaimNote;
 
-    public string StatusNote => ScanResult.StatusNote;
+    public string StatusNote => EffectiveScanResult.StatusNote;
+
+    public bool HasProtectedPackages => ScanResult.HasProtectedPackages;
+    public int ProtectedPackageCount => ScanResult.ProtectedPackageCount;
+    public long ProtectedPackageBytes => ScanResult.ProtectedPackageBytes;
+    public bool IsProtectedPackagesIncluded => _isProtectedPackagesIncluded;
+    public bool HasIncludedProtectedPackages => _isProtectedPackagesIncluded && HasProtectedPackages;
+    public string ProtectedPackageSummaryText => HasProtectedPackages
+        ? $"默认保护 {ProtectedPackageCount:N0} 项 · {FileStatsService.FormatBytes(ProtectedPackageBytes)}"
+        : string.Empty;
+    public string ProtectionStatusText => HasIncludedProtectedPackages
+        ? $"本次包含默认保护项：{ProtectedPackageCount:N0} 项 · {FileStatsService.FormatBytes(ProtectedPackageBytes)}（仅同卷隔离）"
+        : $"默认保护项 {ProtectedPackageCount:N0} 项 · {FileStatsService.FormatBytes(ProtectedPackageBytes)}（未包含）";
+    public string ProtectedPackageInlineHint => HasIncludedProtectedPackages
+        ? "本次包含默认保护项 · 仅同卷隔离"
+        : "默认保护项未包含";
+    public string ProtectedPackageReasonSummary
+    {
+        get
+        {
+            string[] reasons = ScanResult.ProtectedPackagePreviewItems
+                .Select(p => p.ExtraMetadata)
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => r!)
+                .Distinct(StringComparer.Ordinal)
+                .Take(2)
+                .ToArray();
+            return reasons.Length > 0
+                ? $"保护原因：{string.Join("；", reasons)}"
+                : "保护原因：私有、本地安装或来源不明的依赖缓存可能无法重新下载。";
+        }
+    }
 
     [ObservableProperty]
     private bool _isChecked;
@@ -193,7 +232,7 @@ public partial class CleanupRuleItemViewModel : ObservableObject
 
     public ObservableCollection<CleanupPreviewItemRow> PreviewRows { get; } = [];
 
-    public int TotalDetailItemCount { get; }
+    public int TotalDetailItemCount { get; private set; }
     public bool HasAnyDetailItems => TotalDetailItemCount > 0;
     public bool HasMoreDetailItems => TotalDetailItemCount > PreviewRows.Count;
     public string PreviewHeaderSummary => TotalDetailItemCount > PreviewRows.Count
@@ -205,14 +244,49 @@ public partial class CleanupRuleItemViewModel : ObservableObject
         ? $"查看全部 {TotalDetailItemCount:N0} 项明细（搜索与定位）"
         : $"查看 / 搜索全部 {TotalDetailItemCount:N0} 项明细";
 
-    public string[] AffectedDrives { get; }
-    public IReadOnlyDictionary<string, long> BytesByDrive { get; }
+    public string[] AffectedDrives
+    {
+        get
+        {
+            var drives = new SortedSet<string>(EffectiveScanResult.GetAffectedDrives(), StringComparer.OrdinalIgnoreCase);
+            // 过滤盘符与回收总量分离：默认保护项未包含时也保留其所在磁盘，
+            // 避免用户从磁盘筛选进入后，右侧默认保护控制/明细被错误隐藏；体积仍只取有效结果。
+            foreach (CleanupDirectoryExpectation expectation in ScanResult.ProtectedPackageExpectations)
+            {
+                AddDriveLabel(drives, expectation.RootDirectoryPath);
+                foreach (CleanupFileExpectation file in expectation.ExpectedFiles)
+                {
+                    AddDriveLabel(drives, file.FullPath);
+                }
+            }
+            return drives.ToArray();
+        }
+    }
+
+    public IReadOnlyDictionary<string, long> BytesByDrive => EffectiveScanResult.GetBytesByDrive();
+
+    private static void AddDriveLabel(ISet<string> drives, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        string normalized = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+        if (normalized.Length >= 2 && char.IsLetter(normalized[0]) && normalized[1] == ':')
+        {
+            drives.Add(char.ToUpperInvariant(normalized[0]) + ":");
+        }
+    }
     public long GetBytesForDrive(string? driveLabel) =>
         string.IsNullOrWhiteSpace(driveLabel)
             ? TotalBytes
             : BytesByDrive.GetValueOrDefault(driveLabel);
     public bool HasDriveBadge => AffectedDrives.Length > 0 && HasReclaimableContent;
-    public bool HasNonSystemDrive { get; }
+    public bool HasNonSystemDrive
+    {
+        get
+        {
+            string sysDrive = (Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\")[..2];
+            return AffectedDrives.Any(d => !d.Equals(sysDrive, StringComparison.OrdinalIgnoreCase));
+        }
+    }
     public string DriveBadgeText => AffectedDrives.Length == 0 ? string.Empty : string.Join(" · ", AffectedDrives);
     public string DriveBadgeBg => HasNonSystemDrive ? "#EBF5FF" : "#F1F5F9";
     public string DriveBadgeBorder => HasNonSystemDrive ? "#BFDBFE" : "#E2E8F0";
@@ -221,23 +295,62 @@ public partial class CleanupRuleItemViewModel : ObservableObject
     public CleanupRuleItemViewModel(CleanupRuleScanResult scanResult, Action selectionChangedCallback)
     {
         ScanResult = scanResult;
+        _effectiveScanResult = scanResult;
         _selectionChangedCallback = selectionChangedCallback;
+        RebuildPreviewRows();
+    }
 
-        BytesByDrive = scanResult.GetBytesByDrive();
-        AffectedDrives = BytesByDrive.Keys.OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToArray();
-        string sysDrive = (Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\")[..2];
-        HasNonSystemDrive = AffectedDrives.Any(d => !d.Equals(sysDrive, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// 仅对当前详情临时包含/排除默认保护项；不自动勾选规则，也不写回原始扫描结果。
+    /// 关闭时若基础结果已无任何可勾选文件，则同步取消已勾选态（执行锁定期间不动已冻结的勾选）。
+    /// </summary>
+    public void SetProtectedPackagesIncluded(bool include)
+    {
+        include &= HasProtectedPackages;
+        if (_isProtectedPackagesIncluded == include) return;
+
+        _isProtectedPackagesIncluded = include;
+        _effectiveScanResult = include ? ScanResult.WithProtectedPackages() : ScanResult;
+        RebuildPreviewRows();
+        NotifyEffectiveScanChanged();
+
+        if (!include && !IsSelectionLocked && IsChecked && !CanCheck)
+        {
+            IsChecked = false;
+        }
+        _selectionChangedCallback();
+    }
+
+    public void ResetProtectedPackages() => SetProtectedPackagesIncluded(false);
+
+    private void RebuildPreviewRows()
+    {
+        PreviewRows.Clear();
 
         int expectationTotal = 0;
-        foreach (var exp in scanResult.VerificationExpectations)
+        foreach (CleanupDirectoryExpectation exp in EffectiveScanResult.VerificationExpectations)
         {
             expectationTotal += exp.ExpectedFiles.Count;
         }
-        TotalDetailItemCount = expectationTotal > 0 ? expectationTotal : scanResult.PreviewItems.Length;
+        TotalDetailItemCount = expectationTotal > 0 ? expectationTotal : EffectiveScanResult.PreviewItems.Length;
+
+        var protectedPaths = new HashSet<string>(
+            ScanResult.ProtectedPackageExpectations.SelectMany(e => e.ExpectedFiles).Select(f => f.FullPath),
+            StringComparer.OrdinalIgnoreCase);
+        var protectedReasons = ScanResult.ProtectedPackagePreviewItems
+            .Where(p => !string.IsNullOrWhiteSpace(p.ExtraMetadata))
+            .GroupBy(p => p.FullPath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().ExtraMetadata!, StringComparer.OrdinalIgnoreCase);
 
         // 配合右侧严格虚拟化 ListView（仅渲染可视行，窗口缩放/最大化自动自适应铺满），切换零卡顿且无大块留白
-        foreach (CleanupPreviewItem item in scanResult.PreviewItems.Take(MaxInlinePreviewCount))
+        foreach (CleanupPreviewItem item in EffectiveScanResult.PreviewItems.Take(MaxInlinePreviewCount))
         {
+            bool isProtected = protectedPaths.Contains(item.FullPath) || item.KindTag == "默认保护";
+            string protectionNote = isProtected
+                ? (item.ExtraMetadata
+                    ?? protectedReasons.GetValueOrDefault(item.FullPath)
+                    ?? "私有、本地安装或来源不明的依赖缓存")
+                : string.Empty;
             PreviewRows.Add(new CleanupPreviewItemRow
             {
                 DisplayName = item.DisplayName,
@@ -245,8 +358,32 @@ public partial class CleanupRuleItemViewModel : ObservableObject
                 TypeAndSizeText = item.SizeBytes > 0
                     ? $"{item.KindTag} · {FileStatsService.FormatBytes(item.SizeBytes)}"
                     : item.KindTag,
-                AccentFg = IsCaution ? "#B45309" : (Channel == CleanupExecutionChannel.OfficialSystemApi ? "#0078D4" : "#0F7B4B")
+                AccentFg = IsCaution ? "#B45309" : (Channel == CleanupExecutionChannel.OfficialSystemApi ? "#0078D4" : "#0F7B4B"),
+                IsProtected = isProtected,
+                ProtectionNote = protectionNote
             });
+        }
+    }
+
+    private void NotifyEffectiveScanChanged()
+    {
+        foreach (string propertyName in new[]
+        {
+            nameof(EffectiveScanResult), nameof(Rule), nameof(Tier), nameof(Channel), nameof(IsCaution),
+            nameof(HasCautionReason), nameof(HasBlockingProcesses), nameof(IsAvailable), nameof(CanCheck),
+            nameof(CanCheckNow), nameof(TotalBytes), nameof(MatchedCount), nameof(HasReclaimableContent),
+            nameof(CardOpacity), nameof(SizeText), nameof(TierBadgeText), nameof(TierBadgeBg),
+            nameof(TierBadgeBorder), nameof(TierBadgeFg), nameof(TierIconKey), nameof(ChannelText),
+            nameof(ChannelFg), nameof(InlineDescription), nameof(CautionHoverTooltip), nameof(StatusNote),
+            nameof(IsProtectedPackagesIncluded), nameof(HasIncludedProtectedPackages), nameof(ProtectionStatusText),
+            nameof(ProtectedPackageInlineHint), nameof(TotalDetailItemCount), nameof(HasAnyDetailItems),
+            nameof(HasMoreDetailItems), nameof(PreviewHeaderSummary), nameof(ViewAllDetailsFooterText),
+            nameof(AffectedDrives), nameof(BytesByDrive), nameof(HasDriveBadge), nameof(HasNonSystemDrive),
+            nameof(DriveBadgeText), nameof(DriveBadgeBg), nameof(DriveBadgeBorder), nameof(DriveBadgeFg),
+            nameof(CardBg), nameof(CardBorder), nameof(TitleFg)
+        })
+        {
+            OnPropertyChanged(propertyName);
         }
     }
 }
@@ -359,7 +496,16 @@ public partial class CleanupRuleGroupViewModel : ObservableObject
 
         bool hasRec = Items.Any(i => i.Tier == CleanupRecommendationTier.Recommended && (HitCount == 0 || i.HasReclaimableContent));
         bool hasOnDemand = Items.Any(i => i.Tier == CleanupRecommendationTier.OnDemand && (HitCount == 0 || i.HasReclaimableContent));
-        if (hasRec && hasOnDemand)
+        bool hasCaution = Items.Any(i => i.Tier == CleanupRecommendationTier.Caution && (HitCount == 0 || i.HasReclaimableContent));
+        if (hasCaution)
+        {
+            TierBadgeText = "谨慎清理";
+            TierBadgeBg = "#FFF7ED";
+            TierBadgeBorder = "#FED7AA";
+            TierBadgeFg = "#B45309";
+            TierIconKey = "IconInfo";
+        }
+        else if (hasRec && hasOnDemand)
         {
             TierBadgeText = "建议 / 按需";
             TierBadgeBg = "#F0F9FF";
@@ -462,6 +608,8 @@ public sealed class CleanupPreviewItemRow
     public string FullPath { get; init; } = string.Empty;
     public string TypeAndSizeText { get; init; } = string.Empty;
     public string AccentFg { get; init; } = "#64748B";
+    public bool IsProtected { get; init; }
+    public string ProtectionNote { get; init; } = string.Empty;
 }
 
 /// <summary>

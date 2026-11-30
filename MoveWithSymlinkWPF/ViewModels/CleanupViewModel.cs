@@ -191,6 +191,7 @@ public partial class CleanupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowIdleScanPrompt))]
     [NotifyPropertyChangedFor(nameof(ShowRuleList))]
     [NotifyPropertyChangedFor(nameof(ScanActionButtonText))]
+    [NotifyPropertyChangedFor(nameof(CanToggleProtectedPackages))]
     private bool _isScanning;
 
     [ObservableProperty]
@@ -203,6 +204,7 @@ public partial class CleanupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanBatchDeleteQuarantine))]
     [NotifyPropertyChangedFor(nameof(IsNotExecuting))]
     [NotifyPropertyChangedFor(nameof(CanSelectRecommendedInScope))]
+    [NotifyPropertyChangedFor(nameof(CanToggleProtectedPackages))]
     private bool _isExecuting;
 
     partial void OnIsExecutingChanged(bool value)
@@ -403,6 +405,12 @@ public partial class CleanupViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(SelectedRuleIsCaution))]
     [NotifyPropertyChangedFor(nameof(DetailHeaderTitle))]
     [NotifyPropertyChangedFor(nameof(HasSelectedPreviewItems))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleHasProtectedPackages))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleIncludesProtectedPackages))]
+    [NotifyPropertyChangedFor(nameof(CanToggleProtectedPackages))]
+    [NotifyPropertyChangedFor(nameof(ProtectedPackageToggleText))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleProtectionStatusText))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleProtectionReasonText))]
     private CleanupRuleItemViewModel? _selectedRule;
 
     public bool HasSelectedRule => SelectedRule is not null;
@@ -411,6 +419,29 @@ public partial class CleanupViewModel : ObservableObject
         ? (SelectedRuleIsCaution ? "谨慎项风险说明与明细" : "清理项安全说明与明细")
         : "安全机制与全盘空间概览";
     public bool HasSelectedPreviewItems => SelectedRule is { PreviewRows.Count: > 0 };
+
+    public bool SelectedRuleHasProtectedPackages => SelectedRule?.HasProtectedPackages == true;
+    public bool SelectedRuleIncludesProtectedPackages => SelectedRule?.HasIncludedProtectedPackages == true;
+    public bool CanToggleProtectedPackages => SelectedRuleHasProtectedPackages && !IsBusy;
+    public string ProtectedPackageToggleText => SelectedRuleIncludesProtectedPackages ? "移除默认保护项" : "包含默认保护项";
+    public string SelectedRuleProtectionStatusText => SelectedRule?.ProtectionStatusText ?? string.Empty;
+    public string SelectedRuleProtectionReasonText => SelectedRule?.ProtectedPackageReasonSummary ?? string.Empty;
+
+    partial void OnSelectedRuleChanged(CleanupRuleItemViewModel? oldValue, CleanupRuleItemViewModel? newValue)
+    {
+        if (oldValue is not null && !ReferenceEquals(oldValue, newValue))
+        {
+            oldValue.ResetProtectedPackages();
+        }
+
+        OnPropertyChanged(nameof(HasSelectedPreviewItems));
+        OnPropertyChanged(nameof(SelectedRuleHasProtectedPackages));
+        OnPropertyChanged(nameof(SelectedRuleIncludesProtectedPackages));
+        OnPropertyChanged(nameof(CanToggleProtectedPackages));
+        OnPropertyChanged(nameof(ProtectedPackageToggleText));
+        OnPropertyChanged(nameof(SelectedRuleProtectionStatusText));
+        OnPropertyChanged(nameof(SelectedRuleProtectionReasonText));
+    }
 
     // ---- 底部勾选汇总 ----
     [ObservableProperty]
@@ -565,6 +596,7 @@ public partial class CleanupViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanExecuteSelected));
                 OnPropertyChanged(nameof(CanConfirmAiQuarantine));
                 OnPropertyChanged(nameof(CanBatchDeleteQuarantine));
+                OnPropertyChanged(nameof(CanToggleProtectedPackages));
             });
         };
 
@@ -692,11 +724,51 @@ public partial class CleanupViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void ToggleProtectedPackages()
+    {
+        if (SelectedRule is null || !CanToggleProtectedPackages) return;
+
+        SelectedRule.SetProtectedPackagesIncluded(!SelectedRule.IsProtectedPackagesIncluded);
+        RebuildDriveFilterChips();
+        OnPropertyChanged(nameof(HasSelectedPreviewItems));
+        OnPropertyChanged(nameof(SelectedRuleIsCaution));
+        OnPropertyChanged(nameof(DetailHeaderTitle));
+        OnPropertyChanged(nameof(SelectedRuleIncludesProtectedPackages));
+        OnPropertyChanged(nameof(ProtectedPackageToggleText));
+        OnPropertyChanged(nameof(SelectedRuleProtectionStatusText));
+    }
+
+    /// <summary>页面离开、重新扫描与执行终态统一撤销临时默认保护授权，绝不写回快照或持久化。</summary>
+    public void ResetProtectedPackageSelections()
+    {
+        bool changed = false;
+        foreach (CleanupRuleItemViewModel item in AllRuleItems.Where(i => i.IsProtectedPackagesIncluded))
+        {
+            item.ResetProtectedPackages();
+            changed = true;
+        }
+
+        OnPropertyChanged(nameof(HasSelectedPreviewItems));
+        OnPropertyChanged(nameof(SelectedRuleIsCaution));
+        OnPropertyChanged(nameof(DetailHeaderTitle));
+        OnPropertyChanged(nameof(SelectedRuleIncludesProtectedPackages));
+        OnPropertyChanged(nameof(CanToggleProtectedPackages));
+        OnPropertyChanged(nameof(ProtectedPackageToggleText));
+        OnPropertyChanged(nameof(SelectedRuleProtectionStatusText));
+
+        if (changed)
+        {
+            RebuildDriveFilterChips();
+            RecalculateSelectionSummary();
+        }
+    }
+
+    [RelayCommand]
     private void OpenSelectedRuleDetails()
     {
         if (SelectedRule is null || !SelectedRule.HasAnyDetailItems) return;
 
-        var win = new CleanupDetailListWindow(SelectedRule.ScanResult);
+        var win = new CleanupDetailListWindow(SelectedRule.EffectiveScanResult);
         if (Application.Current?.MainWindow is { IsVisible: true } owner)
         {
             win.Owner = owner;

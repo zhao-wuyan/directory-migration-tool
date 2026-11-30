@@ -14,18 +14,35 @@ public partial class CleanupConfirmWindow : Window
     private readonly IReadOnlyList<CleanupRuleItemViewModel> _selectedItems;
     private readonly int _directEligibleCount;
     private readonly int _nonDirectChannelACount;
+    private readonly bool _forceQuarantineOnly;
     private readonly bool _isInitialized;
     private CleanupConfirmationPlan _plan;
     private bool _confirmed;
+    private bool _isEnforcingQuarantineOnly;
 
     public CleanupConfirmationPlan ConfirmationPlan => _plan;
 
-    public CleanupFileAction SelectedFileAction =>
-        DirectDeleteRadio.IsChecked == true && DirectDeleteRadio.IsEnabled
-            ? CleanupFileAction.DirectPermanentDelete
-            : RecycleBinRadio.IsChecked == true && RecycleBinRadio.IsEnabled
-                ? CleanupFileAction.RecycleBin
-                : CleanupFileAction.QuarantineSameVolume;
+    public bool IsQuarantineOnlyEnforced => _forceQuarantineOnly;
+    public int IncludedProtectedPackageCount => _selectedItems
+        .Where(i => i.HasIncludedProtectedPackages)
+        .Sum(i => i.ProtectedPackageCount);
+    public long IncludedProtectedPackageBytes => _selectedItems
+        .Where(i => i.HasIncludedProtectedPackages)
+        .Sum(i => i.ProtectedPackageBytes);
+    public bool HasIncludedProtectedPackages => IncludedProtectedPackageCount > 0;
+
+    public CleanupFileAction SelectedFileAction
+    {
+        get
+        {
+            if (_forceQuarantineOnly) return CleanupFileAction.QuarantineSameVolume;
+            if (DirectDeleteRadio.IsChecked == true && DirectDeleteRadio.IsEnabled)
+                return CleanupFileAction.DirectPermanentDelete;
+            if (RecycleBinRadio.IsChecked == true && RecycleBinRadio.IsEnabled)
+                return CleanupFileAction.RecycleBin;
+            return CleanupFileAction.QuarantineSameVolume;
+        }
+    }
 
     public string? EnteredCautionPhrase => _plan.HasCautionItems && _confirmed ? _plan.ExpectedCautionPhrase : null;
 
@@ -34,6 +51,7 @@ public partial class CleanupConfirmWindow : Window
         _selectedItems = selectedItems;
         _directEligibleCount = selectedItems.Count(i => i.Rule.SupportsDirectPermanentDelete);
         _nonDirectChannelACount = selectedItems.Count(i => i.Channel == CleanupExecutionChannel.FileQuarantine && !i.Rule.SupportsDirectPermanentDelete);
+        _forceQuarantineOnly = selectedItems.Any(i => i.HasIncludedProtectedPackages || i.Rule.ForceSameVolumeQuarantineOnly);
 
         InitializeComponent();
 
@@ -44,7 +62,12 @@ public partial class CleanupConfirmWindow : Window
 
         bool hasChannelA = selectedItems.Any(i => i.Channel == CleanupExecutionChannel.FileQuarantine);
         bool hasChannelB = selectedItems.Any(i => i.Channel == CleanupExecutionChannel.OfficialSystemApi);
-        bool forceQuarantineOnly = selectedItems.Any(i => i.Rule.ForceSameVolumeQuarantineOnly);
+
+        if (HasIncludedProtectedPackages)
+        {
+            ProtectedIncludeCard.Visibility = Visibility.Visible;
+            ProtectedIncludeText.Text = $"本次包含默认保护项 {IncludedProtectedPackageCount:N0} 项 · {FileStatsService.FormatBytes(IncludedProtectedPackageBytes)}（私有、本地安装或来源不明依赖缓存）。仅允许同卷隔离，可从隔离区恢复。";
+        }
 
         ChannelAOptionsCard.Visibility = hasChannelA ? Visibility.Visible : Visibility.Collapsed;
         ChannelBNoticeCard.Visibility = hasChannelB ? Visibility.Visible : Visibility.Collapsed;
@@ -63,11 +86,13 @@ public partial class CleanupConfirmWindow : Window
             DirectDeleteRadio.Foreground = DisabledRadioBrush;
         }
 
-        if (forceQuarantineOnly)
+        if (_forceQuarantineOnly)
         {
-            QuarantineRadio.IsChecked = true;
-            RecycleBinRadio.IsEnabled = false;
+            EnforceQuarantineOnly();
             QuarantineForcedNote.Visibility = Visibility.Visible;
+            QuarantineForcedNote.Text = HasIncludedProtectedPackages
+                ? "注：本次显式包含默认保护项，已永久锁定「同卷隔离区」以保留恢复机会；回收站与直接永久删除均不可选。"
+                : "注：所选包含必须保留回滚机会的谨慎项，已强制锁定「同卷隔离区」以保留恢复机会。";
         }
 
         _plan = ConfirmationPolicy.EvaluateCleanupConfirm(selectedItems, SelectedFileAction);
@@ -106,8 +131,31 @@ public partial class CleanupConfirmWindow : Window
         RefreshConfirmationState();
     }
 
+    private void EnforceQuarantineOnly()
+    {
+        if (!_forceQuarantineOnly || _isEnforcingQuarantineOnly) return;
+
+        _isEnforcingQuarantineOnly = true;
+        try
+        {
+            if (DirectDeleteRadio.IsChecked == true) DirectDeleteRadio.IsChecked = false;
+            if (RecycleBinRadio.IsChecked == true) RecycleBinRadio.IsChecked = false;
+            DirectDeleteRadio.IsEnabled = false;
+            DirectDeleteRadio.Foreground = DisabledRadioBrush;
+            RecycleBinRadio.IsEnabled = false;
+            QuarantineRadio.IsEnabled = true;
+            if (QuarantineRadio.IsChecked != true) QuarantineRadio.IsChecked = true;
+        }
+        finally
+        {
+            _isEnforcingQuarantineOnly = false;
+        }
+    }
+
     private void RefreshConfirmationState()
     {
+        EnforceQuarantineOnly();
+
         _plan = ConfirmationPolicy.EvaluateCleanupConfirm(_selectedItems, SelectedFileAction);
         ConfirmHoldButton.CancelHold();
 

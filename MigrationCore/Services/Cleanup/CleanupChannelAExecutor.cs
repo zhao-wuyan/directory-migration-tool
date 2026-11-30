@@ -116,6 +116,16 @@ internal sealed class CleanupChannelAExecutor
                         [$"HardStop：{dirExp.RootDirectoryPath}"]);
                 }
 
+                PackageCacheProtectionMap? packageProtection = PackageCacheProtectionMap.AppliesTo(rule.RuleId)
+                    ? PackageCacheProtectionMap.Build(rule.RuleId, dirExp.RootDirectoryPath, ct)
+                    : null;
+                HashSet<string>? approvedProtectedPaths = ruleScan.IncludesProtectedPackages
+                    ? ruleScan.ProtectedPackageExpectations
+                        .Where(e => e.RootDirectoryPath.Equals(dirExp.RootDirectoryPath, StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(e => e.ExpectedFiles).Select(f => f.FullPath)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null;
+
                 string normalizedRoot = PathIdentityService.Normalize(dirExp.RootDirectoryPath);
                 var verifiedSubdirs = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -129,6 +139,14 @@ internal sealed class CleanupChannelAExecutor
                 foreach (CleanupFileExpectation exp in dirExp.ExpectedFiles)
                 {
                     ct.ThrowIfCancellationRequested();
+                    if (packageProtection?.GetProtectionReason(exp.FullPath) is not null
+                        && approvedProtectedPaths?.Contains(exp.FullPath) != true)
+                    {
+                        checkedFiles++;
+                        skippedCount++;
+                        details.Add($"依赖来源保护跳过：{exp.FullPath}");
+                        continue;
+                    }
 
                     CleanupExclusionVerdict excl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
                         exp.FullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);

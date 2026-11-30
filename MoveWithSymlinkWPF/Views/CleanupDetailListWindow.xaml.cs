@@ -27,6 +27,8 @@ public sealed class CleanupDetailListRow
     public string KindTag { get; init; } = string.Empty;
     public string TypeAndSizeText { get; init; } = string.Empty;
     public string AccentFg { get; init; } = "#0F7B4B";
+    public bool IsProtected { get; init; }
+    public string ProtectionNote { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -56,7 +58,9 @@ public partial class CleanupDetailListWindow : Window
 
         Title = $"清理明细 · {rule.DisplayName}";
         RuleTitleText.Text = rule.DisplayName;
-        RuleSummaryText.Text = $"{scanResult.StatusNote}（双击或点击「定位」可在资源管理器中只读核实文件）";
+        RuleSummaryText.Text = scanResult.HasProtectedPackages
+            ? $"{scanResult.StatusNote} 默认保护项 {scanResult.ProtectedPackageCount:N0} 个 · {FileStatsService.FormatBytes(scanResult.ProtectedPackageBytes)}；{(scanResult.IncludesProtectedPackages ? "本次已显式包含（仅同卷隔离）" : "本次未包含")}。（双击或点击「定位」可在资源管理器中只读核实文件）"
+            : $"{scanResult.StatusNote}（双击或点击「定位」可在资源管理器中只读核实文件）";
 
         ApplyTierBadge(rule.Tier);
 
@@ -115,6 +119,23 @@ public partial class CleanupDetailListWindow : Window
             expectationCount += dirExp.ExpectedFiles.Count;
         }
 
+        const string defaultProtectionReason = "私有、本地安装或来源不明的依赖缓存，可能无法重新下载。";
+        var protectedReasons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (CleanupDirectoryExpectation dirExp in scanResult.ProtectedPackageExpectations)
+        {
+            foreach (CleanupFileExpectation file in dirExp.ExpectedFiles)
+            {
+                protectedReasons[file.FullPath] = defaultProtectionReason;
+            }
+        }
+        foreach (CleanupPreviewItem preview in scanResult.ProtectedPackagePreviewItems)
+        {
+            if (!string.IsNullOrEmpty(preview.ExtraMetadata))
+            {
+                protectedReasons[preview.FullPath] = preview.ExtraMetadata;
+            }
+        }
+
         if (expectationCount > 0)
         {
             string kindTag = scanResult.Rule.Channel == CleanupExecutionChannel.OfficialSystemApi ? "官方接口" : "隔离区";
@@ -128,6 +149,7 @@ public partial class CleanupDetailListWindow : Window
                     string fileName = Path.GetFileName(fullPath);
                     if (string.IsNullOrEmpty(fileName)) fileName = fullPath;
                     string dirPath = Path.GetDirectoryName(fullPath) ?? string.Empty;
+                    bool isProtected = protectedReasons.TryGetValue(fullPath, out string? protectionNote);
 
                     rows[idx++] = new CleanupDetailListRow
                     {
@@ -135,11 +157,13 @@ public partial class CleanupDetailListWindow : Window
                         DirectoryPath = dirPath,
                         FullPath = fullPath,
                         SizeBytes = file.ExpectedLogicalBytes,
-                        KindTag = kindTag,
+                        KindTag = isProtected ? $"{kindTag} · 默认保护" : kindTag,
                         TypeAndSizeText = file.ExpectedLogicalBytes > 0
                             ? $"{kindTag} · {FileStatsService.FormatBytes(file.ExpectedLogicalBytes)}"
                             : kindTag,
-                        AccentFg = accentFg
+                        AccentFg = accentFg,
+                        IsProtected = isProtected,
+                        ProtectionNote = protectionNote ?? string.Empty
                     };
                 }
             }
@@ -155,6 +179,8 @@ public partial class CleanupDetailListWindow : Window
                 ? string.Empty
                 : (Path.GetDirectoryName(p.FullPath) ?? p.FullPath);
 
+            bool isProtected = protectedReasons.ContainsKey(p.FullPath);
+
             previewRows[i] = new CleanupDetailListRow
             {
                 FileName = p.DisplayName,
@@ -165,7 +191,9 @@ public partial class CleanupDetailListWindow : Window
                 TypeAndSizeText = p.SizeBytes > 0
                     ? $"{p.KindTag} · {FileStatsService.FormatBytes(p.SizeBytes)}"
                     : p.KindTag,
-                AccentFg = accentFg
+                AccentFg = accentFg,
+                IsProtected = isProtected,
+                ProtectionNote = isProtected ? protectedReasons[p.FullPath] : string.Empty
             };
         }
         return previewRows;

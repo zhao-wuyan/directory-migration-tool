@@ -97,14 +97,18 @@ public sealed record GlobalBackupItemView(
     public string FailedCopyPath => Record.StagingPath ?? "";
     public string FailedCopyStatus => Record.LastFailedCopyCleanupResult switch
     {
+        { Status: BackupDeletionStatus.Deleted } => "失败副本已永久删除",
         { Status: BackupDeletionStatus.Recycled } => "失败副本已移入回收站",
         { CompletedAtUtc: null } => "副本清理结果未确认 · 请查看明细",
-        { Status: BackupDeletionStatus.Partial } => "失败副本部分回收 · 请查看明细",
+        { Status: BackupDeletionStatus.Partial } => "失败副本部分删除 · 请查看明细",
         not null => "失败副本清理未完成 · 请查看明细",
         _ => ""
     };
 
-    public bool ShowVerifyActionButton => !CanCleanFailedCopy && !IsProcessed && (!IsPartiallyDeleted || CanContinuePartialCleanup);
+    public bool ShowVerifyActionButton => Record.Stage == MigrationStage.AwaitingUserVerification
+        && !CanCleanFailedCopy
+        && !IsProcessed
+        && (!IsPartiallyDeleted || CanContinuePartialCleanup);
     public string VerifyActionButtonText => IsPartiallyDeleted ? "继续处理" : "验证与处理备份";
     public bool ShowStatusStamp => IsProcessed || IsPartiallyDeleted;
     public string StatusStampTitle => IsProcessed ? "已 处 理" : "部分处理";
@@ -303,15 +307,15 @@ public partial class GlobalBackupViewModel : ObservableObject
     {
         if (item is null || !item.CanCleanFailedCopy) return;
         if (!CustomMessageBox.ShowQuestion(
-            $"将此次任务的失败副本移入回收站：\n\n{item.FailedCopyPath}\n\n原目录和原始备份会保留。副本清理后，仍可重新发起迁移。无法回收时会保留副本。",
-            "清理失败副本", "移入回收站", "保留副本")) return;
+            $"将永久删除此次任务的失败副本（不经过回收站，不可恢复）：\n\n{item.FailedCopyPath}\n\n原目录和原始备份会保留。副本清理后，仍可重新发起迁移。",
+            "永久删除失败副本", "永久删除", "保留副本")) return;
         try
         {
             IsLoading = true;
             BackupDeletionResult result = await Task.Run(() => new MigrationTransactionStore()
-                .RecycleFailedCopyAsync(item.TransactionId, item.Record.Revision));
-            if (result.Status == BackupDeletionStatus.Recycled)
-                CustomMessageBox.ShowSuccess("失败副本已移入回收站，原目录已保留。", "清理完成");
+                .DeleteFailedCopyPermanentlyAsync(item.TransactionId, item.Record.Revision));
+            if (result.Status == BackupDeletionStatus.Deleted)
+                CustomMessageBox.ShowSuccess("失败副本已永久删除，原目录已保留。", "清理完成");
             else
                 BackupDeletionDetailsWindow.ShowDetails(item.SourcePath, item.FailedCopyPath, result);
         }
@@ -319,7 +323,11 @@ public partial class GlobalBackupViewModel : ObservableObject
         {
             CustomMessageBox.ShowWarning($"失败副本未能完成清理：{ex.Message}", "清理失败副本");
         }
-        finally { await RefreshAsync(); }
+        finally
+        {
+            IsLoading = false;
+            await RefreshAsync();
+        }
     }
 
     [RelayCommand]

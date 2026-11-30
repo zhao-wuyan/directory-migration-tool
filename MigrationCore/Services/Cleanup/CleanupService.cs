@@ -288,7 +288,8 @@ public sealed class CleanupService
         string? cautionConfirmationPhrase = null,
         IProgress<string>? progress = null,
         CancellationToken ct = default,
-        IProgress<CleanupExecutionProgress>? detailedProgress = null)
+        IProgress<CleanupExecutionProgress>? detailedProgress = null,
+        IReadOnlyList<string>? includeProtectedPackageRuleIds = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(selectedRuleIds);
@@ -306,6 +307,23 @@ public sealed class CleanupService
                 execId, started, DateTimeOffset.UtcNow, false, [],
                 0, 0, 0, 0, 0, "未选择任何清理项。");
         }
+
+        var includedPackageIds = new HashSet<string>(includeProtectedPackageRuleIds ?? [], StringComparer.OrdinalIgnoreCase);
+        if (includedPackageIds.Any(id => !selectedRules.Any(r =>
+                r.Rule.RuleId.Equals(id, StringComparison.OrdinalIgnoreCase) && r.HasProtectedPackages
+                && PackageCacheProtectionMap.AppliesTo(id))))
+        {
+            throw new InvalidOperationException("默认保护的缓存必须来自本次扫描中已选择的 Maven/npm 清理项。");
+        }
+        if (selectedRules.Any(r => r.IncludesProtectedPackages && !includedPackageIds.Contains(r.Rule.RuleId)))
+        {
+            throw new InvalidOperationException("包含默认保护缓存需要本次显式开启并确认。");
+        }
+        if (includedPackageIds.Count > 0 && fileAction != CleanupFileAction.QuarantineSameVolume)
+        {
+            throw new InvalidOperationException("包含默认保护的依赖缓存时，仅允许同卷隔离。");
+        }
+        selectedRules = selectedRules.Select(r => includedPackageIds.Contains(r.Rule.RuleId) ? r.WithProtectedPackages() : r).ToArray();
 
         CleanupRuleScanResult? phraseRequired = selectedRules.FirstOrDefault(r =>
             r.Rule.Tier == CleanupRecommendationTier.Caution

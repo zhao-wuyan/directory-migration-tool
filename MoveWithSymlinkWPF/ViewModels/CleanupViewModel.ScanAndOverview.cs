@@ -647,6 +647,7 @@ public partial class CleanupViewModel
         {
             IsScanning = true;
             HasExecutionReceipt = false;
+            ResetProtectedPackageSelections();
             SelectedRule = null;
             ResetLiveScanFeed();
             ScanProgressPercent = 0;
@@ -845,8 +846,10 @@ public partial class CleanupViewModel
 
     public void ApplyScanSnapshot(CleanupScanSnapshot snapshot)
     {
+        ResetProtectedPackageSelections();
         CurrentSnapshot = snapshot;
         SelectedDriveFilter = null;
+        SelectedRule = null;
         AllRuleItems.Clear();
 
         foreach (CleanupRuleScanResult ruleScan in snapshot.Rules)
@@ -868,9 +871,10 @@ public partial class CleanupViewModel
         var driveTotals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (CleanupRuleItemViewModel item in AllRuleItems.Where(r => r.HasReclaimableContent))
         {
-            foreach (KeyValuePair<string, long> kv in item.BytesByDrive)
+            // 以 AffectedDrives 枚举而非 BytesByDrive 键，确保仅含默认保护项的磁盘在显式包含后也出现筛选胶囊。
+            foreach (string drive in item.AffectedDrives)
             {
-                driveTotals[kv.Key] = driveTotals.GetValueOrDefault(kv.Key) + kv.Value;
+                driveTotals[drive] = driveTotals.GetValueOrDefault(drive) + item.GetBytesForDrive(drive);
             }
         }
 

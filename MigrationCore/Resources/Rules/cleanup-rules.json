@@ -739,7 +739,7 @@
       "ruleId": "dev-npm-cache",
       "groupId": "dev-packages",
       "displayName": "npm 包下载缓存（_cacache）",
-      "shortDescription": "Node.js npm 本地下载缓存；清理后不影响现有项目 node_modules，但离线装包需重新联网下载。",
+      "shortDescription": "仅清理可识别公开来源的 npm 下载缓存；企业源、本地或来源不明内容默认保护，不影响已安装依赖。",
       "category": "SoftwareAndDeveloperCache",
       "tier": "OnDemand",
       "channel": "FileQuarantine",
@@ -750,7 +750,7 @@
         { "rootKind": "EnvironmentVariable", "relativeSubPath": "_cacache", "customRootOverride": "npm_config_cache" },
         { "rootKind": "NpmConfigCache", "relativeSubPath": "_cacache" }
       ],
-      "costAndReclaimNote": "安全不伤项目源码与已安装依赖；下次 npm install 未命中缓存的包时将重新从镜像源下载。",
+      "costAndReclaimNote": "公开下载缓存下次装包需重新下载；默认保护项可在详情中仅为本次手动包含，包含后只能同卷隔离。",
       "channelBadgeText": "同卷隔离可恢复",
       "isRebuildable": true
     },
@@ -899,7 +899,7 @@
       "ruleId": "dev-maven-cache",
       "groupId": "dev-packages",
       "displayName": "Maven（Java）本地仓库缓存（.m2）",
-      "shortDescription": "清理 %USERPROFILE%\\.m2\\repository 及 settings.xml 自定义跨盘本地依赖库；离线构建或内网环境请勿勾选。",
+      "shortDescription": "扫描 .m2 及 settings.xml 指定仓库；本地安装、企业源和来源不明版本默认保护，仅公开下载版本进入清理范围。",
       "category": "SoftwareAndDeveloperCache",
       "tier": "OnDemand",
       "channel": "FileQuarantine",
@@ -907,7 +907,7 @@
         { "rootKind": "UserProfile", "relativeSubPath": ".m2\\repository" },
         { "rootKind": "MavenCustomRepository", "relativeSubPath": "" }
       ],
-      "costAndReclaimNote": "清理后不影响项目源码与 settings.xml，但下次 mvn 构建需重新联网下载依赖；使用 Maven 离线模式（-o）时请勿勾选。",
+      "costAndReclaimNote": "公开依赖清理后构建需重新下载；离线构建仍需保留缓存。默认保护项可在详情中仅为本次手动包含，包含后只能同卷隔离。",
       "channelBadgeText": "同卷隔离可恢复",
       "isRebuildable": true
     },

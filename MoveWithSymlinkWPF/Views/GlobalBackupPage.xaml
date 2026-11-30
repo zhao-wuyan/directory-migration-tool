@@ -224,25 +224,36 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 底部操作栏 Act -->
+                                <!-- 底部操作栏 Act：左侧查看/诊断类按钮，右侧主操作按钮（成功：还原/验证与处理备份；失败：清理失败副本） -->
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="清理失败副本"
-                                            Command="{Binding DataContext.CleanFailedCopyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            Visibility="{Binding CanCleanFailedCopy, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
-                                    <Button DockPanel.Dock="Right"
-                                            Command="{Binding DataContext.VerifyAndManageBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding}"
-                                            IsEnabled="{Binding CanOpenVerifyDialog}"
-                                            Visibility="{Binding ShowVerifyActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Style="{StaticResource FluentPrimaryButtonStyle}" Height="30">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Path Data="{StaticResource IconShieldCheck}" Width="14" Height="14" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                            <TextBlock Text="{Binding VerifyActionButtonText}"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <StackPanel Orientation="Horizontal">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Command="{Binding DataContext.JumpToRestoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding CanJumpToRestore, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconRotateCcw}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                                <TextBlock Text="还原回原盘"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Content="清理失败副本" Margin="8,0,0,0"
+                                                Command="{Binding DataContext.CleanFailedCopyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding CanCleanFailedCopy, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
+                                        <Button Margin="8,0,0,0"
+                                                Command="{Binding DataContext.VerifyAndManageBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanOpenVerifyDialog}"
+                                                Visibility="{Binding ShowVerifyActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentPrimaryButtonStyle}" Height="30">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Data="{StaticResource IconShieldCheck}" Width="14" Height="14" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.8" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding VerifyActionButtonText}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Button Command="{Binding DataContext.OpenPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding SourcePath}"
                                                 Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
@@ -258,15 +269,6 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <Path Data="{StaticResource IconArchive}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
                                                 <TextBlock Text="打开原始备份"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button Command="{Binding DataContext.JumpToRestoreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}"
-                                                Visibility="{Binding CanJumpToRestore, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30" Margin="0,0,8,0">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Data="{StaticResource IconRotateCcw}" Width="13" Height="13" Stretch="Uniform" Stroke="#0F172A" StrokeThickness="1.8" Margin="0,0,6,0"/>
-                                                <TextBlock Text="还原回原盘"/>
                                             </StackPanel>
                                         </Button>
                                         <Button Content="核对明细" Margin="0,0,8,0"

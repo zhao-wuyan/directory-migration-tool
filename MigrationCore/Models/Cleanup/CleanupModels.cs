@@ -227,6 +227,48 @@ public sealed record CleanupRuleScanResult(
     string StatusNote,
     DateTimeOffset ScannedAtUtc)
 {
+    public CleanupDirectoryExpectation[] ProtectedPackageExpectations { get; init; } = [];
+    public CleanupPreviewItem[] ProtectedPackagePreviewItems { get; init; } = [];
+    public long ProtectedPackageBytes => ProtectedPackageExpectations.Sum(e => e.ExpectedFiles.Sum(f => f.ExpectedLogicalBytes));
+    public int ProtectedPackageCount => ProtectedPackageExpectations.Sum(e => e.ExpectedFiles.Count);
+    public bool HasProtectedPackages => ProtectedPackageCount > 0;
+    public bool IncludesProtectedPackages { get; init; }
+
+    /// <summary>仅用于本次明确确认后的清理范围；默认扫描结果保持不变。</summary>
+    public CleanupRuleScanResult WithProtectedPackages()
+    {
+        if (IncludesProtectedPackages || !HasProtectedPackages) return this;
+
+        CleanupDirectoryExpectation[] merged = VerificationExpectations.Concat(ProtectedPackageExpectations)
+            .GroupBy(e => e.RootDirectoryPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First() with
+            {
+                ExpectedFiles = g.SelectMany(e => e.ExpectedFiles)
+                    .DistinctBy(f => f.FullPath, StringComparer.OrdinalIgnoreCase).ToArray()
+            }).ToArray();
+        return this with
+        {
+            Rule = Rule with
+            {
+                Tier = CleanupRecommendationTier.Caution,
+                ForceSameVolumeQuarantineOnly = true,
+                CautionReason = new CleanupCautionReason(
+                    "包含私有、本地安装或来源不明的依赖缓存，可能无法重新下载。",
+                    "本次手动包含默认保护的依赖缓存，仅允许同卷隔离。",
+                    "缺少可靠的公开下载来源，企业源或手动安装的包可能只有本地副本。",
+                    "离线构建或重新安装可能失败；企业服务器也可能已删除旧版本。",
+                    "仅同卷隔离，可从隔离区恢复；系统与凭据硬性排除仍然有效。")
+            },
+            VerificationExpectations = merged,
+            PreviewItems = PreviewItems.Concat(ProtectedPackagePreviewItems)
+                .OrderByDescending(p => p.SizeBytes).Take(200).ToArray(),
+            TotalBytes = TotalBytes + ProtectedPackageBytes,
+            MatchedCount = MatchedCount + ProtectedPackageCount,
+            IsAvailable = true,
+            IncludesProtectedPackages = true
+        };
+    }
+
     public bool HasBlockingProcesses => RunningBlockingProcesses.Length > 0;
     public bool CanSelect => IsAvailable && !HasBlockingProcesses && (MatchedCount > 0 || TotalBytes > 0 || Rule.Channel == CleanupExecutionChannel.OfficialSystemApi && IsAvailable);
 

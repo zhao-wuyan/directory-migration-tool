@@ -22,6 +22,14 @@ public partial class CleanupViewModel
         CleanupRuleItemViewModel[] checkedItems = AllRuleItems.Where(r => r.IsChecked).ToArray();
         if (checkedItems.Length == 0) return;
 
+        // 冻结本次批准范围：确认框/执行期间即使浏览其他详情，也不会改变已捕获的规则与默认保护授权。
+        string[] executedRuleIds = checkedItems.Select(i => i.RuleId).ToArray();
+        string[] includeProtectedPackageRuleIds = checkedItems
+            .Where(i => i.HasIncludedProtectedPackages)
+            .Select(i => i.RuleId)
+            .ToArray();
+        CleanupScanSnapshot snapshotBeforeCleanup = CurrentSnapshot;
+
         var dialog = new CleanupConfirmWindow(checkedItems);
         if (Application.Current?.MainWindow is { IsVisible: true } owner)
         {
@@ -31,11 +39,9 @@ public partial class CleanupViewModel
 
         if (dialog.ShowDialog() != true)
         {
+            ResetProtectedPackageSelections();
             return;
         }
-
-        string[] executedRuleIds = checkedItems.Select(i => i.RuleId).ToArray();
-        CleanupScanSnapshot snapshotBeforeCleanup = CurrentSnapshot;
 
         HasExecutionReceipt = false;
         IsExecuting = true;
@@ -78,7 +84,8 @@ public partial class CleanupViewModel
                 fileAction: dialog.SelectedFileAction,
                 cautionConfirmationPhrase: dialog.EnteredCautionPhrase,
                 detailedProgress: detailedProgress,
-                ct: _execCts.Token);
+                ct: _execCts.Token,
+                includeProtectedPackageRuleIds: includeProtectedPackageRuleIds);
 
             // 清理完成后：秒级定向局部复扫已执行的规则（绝不重扫全部 80 条，且不与 IsExecuting 自锁），先原地更新界面再展示回执
             DispatchToUi(() =>
@@ -130,7 +137,11 @@ public partial class CleanupViewModel
         finally
         {
             IsExecuting = false;
-            DispatchToUi(RecalculateSelectionSummary);
+            DispatchToUi(() =>
+            {
+                ResetProtectedPackageSelections();
+                RecalculateSelectionSummary();
+            });
         }
     }
 
@@ -140,6 +151,7 @@ public partial class CleanupViewModel
     /// </summary>
     public void ApplyPostCleanupSnapshot(CleanupScanSnapshot updatedSnapshot, IReadOnlyCollection<string> executedRuleIds)
     {
+        ResetProtectedPackageSelections();
         var executedSet = new HashSet<string>(executedRuleIds, StringComparer.OrdinalIgnoreCase);
 
         // 保留未被本次执行的其他规则勾选态（如有），而本次执行过的规则一律取消勾选
