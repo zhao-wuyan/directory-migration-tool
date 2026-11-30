@@ -25,6 +25,7 @@ public partial class DiskScanViewModel : ObservableObject
     private readonly MigrationPlanService _planService;
     private readonly MigrationBatchService _batchService;
     private readonly ApplicationCatalog _catalog;
+    private readonly SafetyPolicyEnvironment _policyEnvironment = SafetyPolicyEnvironment.CreateDefault();
     private readonly Dispatcher _uiDispatcher;
     private readonly DispatcherTimer _searchDebounceTimer;
     private readonly DispatcherTimer _scanElapsedTimer;

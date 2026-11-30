@@ -27,6 +27,7 @@ public sealed class CleanupService
     private readonly CleanupOfficialApiHandlers _officialHandlers;
     private readonly CleanupDockerHandlers _dockerHandlers;
     private readonly CleanupChannelAExecutor _channelAExecutor;
+    private readonly CleanupScanScheduler _scanScheduler;
 
     public QuarantineStore QuarantineStore => _quarantineStore;
 
@@ -42,7 +43,7 @@ public sealed class CleanupService
         : this(
             quarantineStore, identity, verifier, policyEnvironment,
             transactionStateDirectory, processRunningOverride, officialApiExecutorOverride,
-            snapshotCache, dockerHandlers: null)
+            snapshotCache, dockerHandlers: null, scanConcurrencyOptions: null)
     {
     }
 
@@ -55,7 +56,8 @@ public sealed class CleanupService
         Func<string, bool>? processRunningOverride,
         Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride,
         VolumeSnapshotCache? snapshotCache,
-        CleanupDockerHandlers? dockerHandlers)
+        CleanupDockerHandlers? dockerHandlers,
+        CleanupScanConcurrencyOptions? scanConcurrencyOptions = null)
     {
         PathIdentityService resolvedIdentity = identity ?? new PathIdentityService();
         _quarantineStore = quarantineStore ?? new QuarantineStore(resolvedIdentity);
@@ -80,10 +82,12 @@ public sealed class CleanupService
             _quarantineStore,
             resolvedIdentity,
             policyEnvironment);
+        _scanScheduler = new CleanupScanScheduler(scanConcurrencyOptions);
     }
 
     /// <summary>
     /// 只读扫描内置声明式清理规则，产出冻结预览快照（不改写任何文件、不默认勾选任何项）。
+    /// 内部通过 CleanupScanScheduler 按资源桶隔离执行有限并发（外部探测与跨盘并行，同盘按 SSD/HDD 介质限流）。
     /// </summary>
     public async Task<CleanupScanSnapshot> ScanAsync(
         IReadOnlyList<CleanupRuleDefinition>? rules = null,
@@ -98,66 +102,24 @@ public sealed class CleanupService
         var dockerCache = new DockerScanSessionCache();
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
-        var results = new List<CleanupRuleScanResult>(activeRules.Count);
         int totalRules = activeRules.Count;
+        var (results, timingSummary) = await _scanScheduler.ExecuteAsync(
+            activeRules,
+            rule => _rootResolver.ResolvePrimaryDriveRoot(rule, protectedTxPaths, completedMigrations, rootCache),
+            (rule, stepIndex, ruleProgress, token) => ScanSingleRuleSafe(
+                rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
+                rootCache, dockerCache, runningProcesses, ruleProgress, token, "该规则只读扫描受限已跳过"),
+            progress,
+            detailedProgress,
+            emitLiveHits: true,
+            ct).ConfigureAwait(false);
 
-        for (int i = 0; i < totalRules; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            CleanupRuleDefinition rule = activeRules[i];
-            int stepIndex = i + 1;
-            string startMsg = $"正在只读扫描 ({stepIndex}/{totalRules})：{rule.DisplayName}…";
-            progress?.Report(startMsg);
-            detailedProgress?.Report(new CleanupScanProgress(i, totalRules, rule.DisplayName, startMsg));
-
-            IProgress<string>? combinedRuleProgress = (progress is not null || detailedProgress is not null)
-                ? new Progress<string>(msg =>
-                {
-                    progress?.Report(msg);
-                    detailedProgress?.Report(new CleanupScanProgress(i, totalRules, rule.DisplayName, msg));
-                })
-                : null;
-
-            CleanupRuleScanResult ruleResult = await Task.Run(() =>
-            {
-                try
-                {
-                    return ScanSingleRule(
-                        rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
-                        rootCache, dockerCache, runningProcesses, combinedRuleProgress, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    return CleanupRuleScanner.EmptyRuleResult(rule, [], scannedAt, $"该规则只读扫描受限已跳过：{ex.Message}");
-                }
-            }, ct).ConfigureAwait(false);
-            results.Add(ruleResult);
-
-            var liveHit = new CleanupLiveRuleHit(
-                RuleId: rule.RuleId,
-                DisplayName: rule.DisplayName,
-                Category: rule.Category,
-                Tier: rule.Tier,
-                TotalBytes: ruleResult.TotalBytes,
-                MatchedCount: ruleResult.MatchedCount,
-                SkippedRecentOrLockedCount: ruleResult.SkippedRecentOrLockedCount,
-                IsAvailable: ruleResult.IsAvailable,
-                HasBlockingProcesses: ruleResult.HasBlockingProcesses,
-                Drives: ruleResult.GetAffectedDrives());
-
-            detailedProgress?.Report(new CleanupScanProgress(
-                stepIndex,
-                totalRules,
-                rule.DisplayName,
-                $"已完成 ({stepIndex}/{totalRules})：{rule.DisplayName}",
-                CompletedRuleHit: liveHit));
-        }
-
-        return BuildScanSnapshot(results.ToArray(), scannedAt, MigrationSafetyPolicy.CurrentPolicyVersion, BuiltInCleanupRules.CurrentRuleVersion);
+        return BuildScanSnapshot(
+            results,
+            scannedAt,
+            MigrationSafetyPolicy.CurrentPolicyVersion,
+            BuiltInCleanupRules.CurrentRuleVersion,
+            timingSummary);
     }
 
     /// <summary>
@@ -198,8 +160,8 @@ public sealed class CleanupService
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
         var updatedRules = new CleanupRuleScanResult[existingSnapshot.Rules.Length];
-        int totalTargets = existingSnapshot.Rules.Count(r => targetIdSet.Contains(r.Rule.RuleId));
-        int doneTargets = 0;
+        var targetIndices = new List<int>();
+        var targetRules = new List<CleanupRuleDefinition>();
 
         for (int i = 0; i < existingSnapshot.Rules.Length; i++)
         {
@@ -210,31 +172,33 @@ public sealed class CleanupService
                 continue;
             }
 
-            ct.ThrowIfCancellationRequested();
-            doneTargets++;
-            int stepIndex = doneTargets;
-            CleanupRuleDefinition rule = existing.Rule;
-
-            updatedRules[i] = await Task.Run(() =>
-            {
-                try
-                {
-                    return ScanSingleRule(
-                        rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, Math.Max(1, totalTargets),
-                        rootCache, dockerCache, runningProcesses, progress: null, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    return CleanupRuleScanner.EmptyRuleResult(rule, [], scannedAt, $"清理后局部复核受限：{ex.Message}");
-                }
-            }, ct).ConfigureAwait(false);
+            targetIndices.Add(i);
+            targetRules.Add(existing.Rule);
         }
 
-        return BuildScanSnapshot(updatedRules, scannedAt, existingSnapshot.PolicyVersion, existingSnapshot.RuleVersion);
+        int totalTargets = Math.Max(1, targetRules.Count);
+        var (rescanned, timingSummary) = await _scanScheduler.ExecuteAsync(
+            targetRules,
+            rule => _rootResolver.ResolvePrimaryDriveRoot(rule, protectedTxPaths, completedMigrations, rootCache),
+            (rule, stepIndex, _, token) => ScanSingleRuleSafe(
+                rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalTargets,
+                rootCache, dockerCache, runningProcesses, progress: null, token, "清理后局部复核受限"),
+            progress: null,
+            detailedProgress: null,
+            emitLiveHits: false,
+            ct).ConfigureAwait(false);
+
+        for (int k = 0; k < targetIndices.Count; k++)
+        {
+            updatedRules[targetIndices[k]] = rescanned[k];
+        }
+
+        return BuildScanSnapshot(
+            updatedRules,
+            scannedAt,
+            existingSnapshot.PolicyVersion,
+            existingSnapshot.RuleVersion,
+            timingSummary);
     }
 
     /// <summary>
@@ -577,6 +541,36 @@ public sealed class CleanupService
     internal static List<SystemToolRunner.ParsedDriverPackage> ParsePnpUtilDrivers(string output) =>
         SystemToolRunner.ParsePnpUtilDrivers(output);
 
+    private CleanupRuleScanResult ScanSingleRuleSafe(
+        CleanupRuleDefinition rule,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<(string SourcePath, string TargetPath)> completedMigrations,
+        DateTimeOffset scannedAt,
+        int stepIndex,
+        int totalRules,
+        CleanupRootResolutionCache rootCache,
+        DockerScanSessionCache dockerCache,
+        IReadOnlySet<string>? runningProcesses,
+        IProgress<string>? progress,
+        CancellationToken ct,
+        string errorPrefix)
+    {
+        try
+        {
+            return ScanSingleRule(
+                rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
+                rootCache, dockerCache, runningProcesses, progress, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return CleanupRuleScanner.EmptyRuleResult(rule, [], scannedAt, $"{errorPrefix}：{ex.Message}");
+        }
+    }
+
     private CleanupRuleScanResult ScanSingleRule(
         CleanupRuleDefinition rule,
         IReadOnlyList<string> protectedTxPaths,
@@ -601,7 +595,8 @@ public sealed class CleanupService
         CleanupRuleScanResult[] rules,
         DateTimeOffset scannedAt,
         string policyVersion,
-        string ruleVersion)
+        string ruleVersion,
+        CleanupScanTimingSummary? timingSummary = null)
     {
         long recommendedBytes = rules.Where(r => r.Rule.Tier == CleanupRecommendationTier.Recommended).Sum(r => r.TotalBytes);
         long onDemandBytes = rules.Where(r => r.Rule.Tier == CleanupRecommendationTier.OnDemand).Sum(r => r.TotalBytes);
@@ -616,7 +611,10 @@ public sealed class CleanupService
             TotalReclaimableBytes: recommendedBytes + onDemandBytes + cautionBytes,
             RecommendedBytes: recommendedBytes,
             OnDemandBytes: onDemandBytes,
-            CautionBytes: cautionBytes);
+            CautionBytes: cautionBytes)
+        {
+            TimingSummary = timingSummary
+        };
     }
 
     private static string BuildExecutionSummary(

@@ -43,6 +43,7 @@ internal sealed partial class CleanupRootPathResolver
     private const int MaxExpandedDirsPerSpec = 128;
 
     private readonly SafetyPolicyEnvironment? _policyEnvironment;
+    private readonly Lazy<SafetyPolicyEnvironment> _effectivePolicyEnvironment;
     private readonly Lazy<string[]> _normalizedForbiddenCrossRoots;
     private readonly Lazy<string[]> _normalizedPersonalFolders;
     private readonly Dictionary<CleanupKnownRootKind, ICleanupRootPathStrategy> _strategies;
@@ -50,6 +51,7 @@ internal sealed partial class CleanupRootPathResolver
     public CleanupRootPathResolver(SafetyPolicyEnvironment? policyEnvironment = null)
     {
         _policyEnvironment = policyEnvironment;
+        _effectivePolicyEnvironment = new Lazy<SafetyPolicyEnvironment>(() => _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault());
         _normalizedForbiddenCrossRoots = new Lazy<string[]>(BuildNormalizedForbiddenCrossRoots);
         _normalizedPersonalFolders = new Lazy<string[]>(BuildNormalizedPersonalFolders);
         _strategies = new Dictionary<CleanupKnownRootKind, ICleanupRootPathStrategy>
@@ -153,6 +155,158 @@ internal sealed partial class CleanupRootPathResolver
 
         return false;
     }
+
+    /// <summary>
+    /// 纯内存/缓存快速推断规则的主要目标盘符根路径（如 "D:\"），用于扫描调度按盘符分桶；
+    /// 绝不触发通配符磁盘遍历，优先返回非系统盘盘符以便跨盘规则天然并行。
+    /// </summary>
+    internal string ResolvePrimaryDriveRoot(
+        CleanupRuleDefinition rule,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<(string SourcePath, string TargetPath)> completedMigrations,
+        CleanupRootResolutionCache cache)
+    {
+        string sysDriveRoot = NormalizeDriveRoot(Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\");
+        if (rule.TargetSpecs.Length == 0)
+        {
+            return sysDriveRoot;
+        }
+
+        string? fallbackDriveRoot = null;
+        foreach (CleanupPathRuleSpec spec in rule.TargetSpecs)
+        {
+            if (!TryInspectSpecDriveRoot(spec, protectedTxPaths, completedMigrations, cache, sysDriveRoot, out string? specDrive, out bool isNonSystem))
+            {
+                continue;
+            }
+
+            if (isNonSystem)
+            {
+                return specDrive!;
+            }
+
+            fallbackDriveRoot ??= specDrive;
+        }
+
+        return fallbackDriveRoot ?? sysDriveRoot;
+    }
+
+    private bool TryInspectSpecDriveRoot(
+        CleanupPathRuleSpec spec,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<(string SourcePath, string TargetPath)> completedMigrations,
+        CleanupRootResolutionCache cache,
+        string sysDriveRoot,
+        out string? driveRoot,
+        out bool isNonSystem)
+    {
+        driveRoot = null;
+        isNonSystem = false;
+        if (!_strategies.TryGetValue(spec.RootKind, out ICleanupRootPathStrategy? strategy))
+        {
+            return false;
+        }
+
+        IReadOnlyList<string> rawRoots;
+        try
+        {
+            rawRoots = strategy.ResolveRoots(spec, protectedTxPaths, cache);
+        }
+        catch
+        {
+            return false;
+        }
+
+        foreach (string rawRoot in rawRoots)
+        {
+            if (TryFindMigratedDriveRoot(rawRoot, spec.RelativeSubPath, completedMigrations, out string migratedDrive))
+            {
+                driveRoot = migratedDrive;
+                isNonSystem = !migratedDrive.Equals(sysDriveRoot, StringComparison.OrdinalIgnoreCase);
+                if (isNonSystem) return true;
+            }
+
+            if (!TryExtractDriveRoot(rawRoot, out string candidateDrive))
+            {
+                continue;
+            }
+
+            if (!candidateDrive.Equals(sysDriveRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                driveRoot = candidateDrive;
+                isNonSystem = true;
+                return true;
+            }
+
+            driveRoot ??= candidateDrive;
+        }
+
+        return driveRoot is not null;
+    }
+
+    private static bool TryFindMigratedDriveRoot(
+        string rawRoot,
+        string? relativeSubPath,
+        IReadOnlyList<(string SourcePath, string TargetPath)> completedMigrations,
+        out string driveRoot)
+    {
+        driveRoot = string.Empty;
+        if (completedMigrations.Count == 0) return false;
+
+        string staticPrefix = BuildStaticPrefixPath(rawRoot, relativeSubPath);
+        if (string.IsNullOrEmpty(staticPrefix)) return false;
+
+        foreach (var (sourcePath, targetPath) in completedMigrations)
+        {
+            if (!PathIdentityService.IsWithin(staticPrefix, sourcePath)) continue;
+            if (TryExtractDriveRoot(targetPath, out driveRoot)) return true;
+        }
+
+        return false;
+    }
+
+    private static string BuildStaticPrefixPath(string rawRoot, string? relativeSubPath)
+    {
+        try
+        {
+            string normRoot = PathIdentityService.Normalize(rawRoot.TrimEnd('\\'));
+            if (string.IsNullOrWhiteSpace(relativeSubPath)) return normRoot;
+
+            string[] segs = relativeSubPath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+            var staticSegs = new List<string>(segs.Length);
+            foreach (string seg in segs)
+            {
+                if (seg.Contains('*') || seg.Contains('?') || seg == "." || seg == "..") break;
+                staticSegs.Add(seg);
+            }
+
+            return staticSegs.Count == 0
+                ? normRoot
+                : PathIdentityService.Normalize(Path.Combine([normRoot, .. staticSegs]));
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool TryExtractDriveRoot(string? path, out string driveRoot)
+    {
+        driveRoot = string.Empty;
+        if (string.IsNullOrWhiteSpace(path)) return false;
+
+        string clean = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+        if (clean.Length >= 2 && char.IsLetter(clean[0]) && clean[1] == ':')
+        {
+            driveRoot = $"{char.ToUpperInvariant(clean[0])}:\\";
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string NormalizeDriveRoot(string path) =>
+        TryExtractDriveRoot(path, out string normalized) ? normalized : @"C:\";
 
     public IReadOnlyList<string> ResolveRuleTargetDirectories(
         CleanupPathRuleSpec spec,
@@ -317,7 +471,7 @@ internal sealed partial class CleanupRootPathResolver
 
         if (!PathIdentityService.IsWithin(mapped, dst)) return false;
 
-        CleanupExclusionVerdict verdict = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(mapped, protectedTxPaths, _policyEnvironment);
+        CleanupExclusionVerdict verdict = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(mapped, protectedTxPaths, _effectivePolicyEnvironment.Value);
         if (verdict.IsExcluded) return false;
 
         remappedPath = mapped;
@@ -686,7 +840,7 @@ internal sealed partial class CleanupRootPathResolver
             return false;
         }
 
-        CleanupExclusionVerdict ruleVerdict = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(normalized, protectedTxPaths, _policyEnvironment);
+        CleanupExclusionVerdict ruleVerdict = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(normalized, protectedTxPaths, _effectivePolicyEnvironment.Value);
         if (ruleVerdict.IsExcluded) return false;
 
         foreach (string normForbidden in _normalizedForbiddenCrossRoots.Value)
@@ -708,7 +862,7 @@ internal sealed partial class CleanupRootPathResolver
 
     private string[] BuildNormalizedForbiddenCrossRoots()
     {
-        SafetyPolicyEnvironment env = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
+        SafetyPolicyEnvironment env = _effectivePolicyEnvironment.Value;
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string forbidden in env.WindowsDirectories
             .Concat(env.ProgramFilesDirectories)

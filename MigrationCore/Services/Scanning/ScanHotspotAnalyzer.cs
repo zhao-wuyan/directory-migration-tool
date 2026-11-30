@@ -65,6 +65,7 @@ public static class ScanHotspotAnalyzer
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         HotspotTraversalOptions opt = options ?? HotspotTraversalOptions.DiskScanUi;
+        SafetyPolicyEnvironment effectiveEnv = opt.PolicyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
         var results = new List<(int NodeId, long Size)>();
 
         long GetSize(in ScanNodeRecord node) =>
@@ -78,7 +79,7 @@ public static class ScanHotspotAnalyzer
                 catalog,
                 SafetyEvaluationContext.ScanPreview,
                 checkFilesystem: false,
-                environment: opt.PolicyEnvironment);
+                environment: effectiveEnv);
 
         void Visit(int nodeId, int depth)
         {

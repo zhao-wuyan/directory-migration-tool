@@ -12,6 +12,9 @@ public static partial class AiPathSanitizer
 {
     public const string UserPlaceholder = "<USER>";
 
+    private static readonly Lazy<string> DefaultUserProfile =
+        new(() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
     private static readonly string[] PreservedSystemUserFolderNames =
     [
         "Public",
@@ -37,7 +40,7 @@ public static partial class AiPathSanitizer
         }
 
         string result = path.Trim();
-        string profile = currentUserProfile ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string profile = currentUserProfile ?? DefaultUserProfile.Value;
         string user = currentUserName ?? Environment.UserName;
 
         if (!string.IsNullOrWhiteSpace(profile))

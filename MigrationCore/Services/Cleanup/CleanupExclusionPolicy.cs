@@ -256,8 +256,10 @@ public static class CleanupExclusionPolicy
             return Exclude(ReasonCodes.InvalidPath, "无效路径", $"路径规范化失败：{ex.Message}");
         }
 
+        string[] segments = GetPathSegments(normalized);
+
         // 1. 工具自身、隔离区与迁移事务/备份目录（即使伪装为 .tmp/.bak 也永久排除）
-        if (IsToolQuarantineOrBackupArtifact(normalized, registeredTransactionPaths, environment))
+        if (IsToolQuarantineOrBackupArtifact(normalized, segments, registeredTransactionPaths, environment))
         {
             return Exclude(
                 ReasonCodes.MigrationBackupOrTransaction,
@@ -275,7 +277,6 @@ public static class CleanupExclusionPolicy
                 $"文件「{fileName}」属于浏览器凭据、Cookies、书签或密钥保护项，永不清理。");
         }
 
-        string[] segments = GetPathSegments(normalized);
         foreach (string seg in segments)
         {
             if (ProtectedCredentialSegments.Contains(seg))
@@ -460,10 +461,16 @@ public static class CleanupExclusionPolicy
     private static bool IsToolQuarantineOrBackupArtifact(
         string normalizedPath,
         IReadOnlyCollection<string>? registeredTransactionPaths,
+        SafetyPolicyEnvironment? environment) =>
+        IsToolQuarantineOrBackupArtifact(normalizedPath, GetPathSegments(normalizedPath), registeredTransactionPaths, environment);
+
+    private static bool IsToolQuarantineOrBackupArtifact(
+        string normalizedPath,
+        string[] segments,
+        IReadOnlyCollection<string>? registeredTransactionPaths,
         SafetyPolicyEnvironment? environment)
     {
         // 1. 任意卷的 .MoveFolderQuarantine 隔离区本身
-        string[] segments = GetPathSegments(normalizedPath);
         if (segments.Length > 0 && segments[0].Equals(".MoveFolderQuarantine", StringComparison.OrdinalIgnoreCase))
         {
             return true;
@@ -486,8 +493,10 @@ public static class CleanupExclusionPolicy
         SafetyPolicyEnvironment env = environment ?? SafetyPolicyEnvironment.CreateDefault();
         foreach (string toolDir in env.ToolAndStateDirectories)
         {
-            if (!string.IsNullOrWhiteSpace(toolDir)
-                && (PathIdentityService.IsWithin(normalizedPath, toolDir) || PathIdentityService.IsWithin(toolDir, normalizedPath)))
+            if (string.IsNullOrWhiteSpace(toolDir)) continue;
+            string normToolDir = toolDir.Length > 3 && toolDir[^1] == '\\' ? toolDir.TrimEnd('\\') : toolDir;
+            if (PathIdentityService.IsWithinNormalized(normalizedPath, normToolDir)
+                || PathIdentityService.IsWithinNormalized(normToolDir, normalizedPath))
             {
                 return true;
             }
@@ -498,8 +507,10 @@ public static class CleanupExclusionPolicy
         {
             foreach (string txPath in registeredTransactionPaths)
             {
-                if (!string.IsNullOrWhiteSpace(txPath)
-                    && (PathIdentityService.IsWithin(normalizedPath, txPath) || PathIdentityService.IsWithin(txPath, normalizedPath)))
+                if (string.IsNullOrWhiteSpace(txPath)) continue;
+                string normTx = txPath.Length > 3 && txPath[^1] == '\\' ? txPath.TrimEnd('\\') : txPath;
+                if (PathIdentityService.IsWithinNormalized(normalizedPath, normTx)
+                    || PathIdentityService.IsWithinNormalized(normTx, normalizedPath))
                 {
                     return true;
                 }

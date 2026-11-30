@@ -240,6 +240,8 @@ public sealed record CleanupRuleScanResult(
     public int ProtectedPackageCount => ProtectedPackageExpectations.Sum(e => e.ExpectedFiles.Count);
     public bool HasProtectedPackages => ProtectedPackageCount > 0;
     public bool IncludesProtectedPackages { get; init; }
+    internal bool UsedMftSnapshot { get; init; }
+    internal long PackageProtectionElapsedMs { get; init; }
 
     /// <summary>仅用于本次明确确认后的清理范围；默认扫描结果保持不变。</summary>
     public CleanupRuleScanResult WithProtectedPackages()
@@ -402,6 +404,30 @@ public sealed record CleanupRuleScanResult(
 }
 
 /// <summary>
+/// 单条清理规则的只读扫描耗时与调度诊断信息。
+/// </summary>
+public sealed record CleanupRuleScanTiming(
+    string RuleId,
+    string DisplayName,
+    string BucketKey,
+    bool IsOfficialApi,
+    long ElapsedMs,
+    long PackageProtectionMs,
+    bool UsedMftSnapshot,
+    int MatchedCount,
+    long TotalBytes);
+
+/// <summary>
+/// 单次垃圾清理只读扫描的并发调度与分项耗时摘要。
+/// </summary>
+public sealed record CleanupScanTimingSummary(
+    long TotalElapsedMs,
+    int MaxConcurrencyConfigured,
+    int ActiveWorkerPeak,
+    int BucketCount,
+    CleanupRuleScanTiming[] RuleTimings);
+
+/// <summary>
 /// 垃圾清理只读扫描总快照（绑定策略与规则版本，用于 UI 预览、执行前复核与 AI 只读分析）。
 /// </summary>
 public sealed record CleanupScanSnapshot(
@@ -413,7 +439,10 @@ public sealed record CleanupScanSnapshot(
     long TotalReclaimableBytes,
     long RecommendedBytes,
     long OnDemandBytes,
-    long CautionBytes);
+    long CautionBytes)
+{
+    public CleanupScanTimingSummary? TimingSummary { get; init; }
+}
 
 /// <summary>
 /// 清理执行单项结果状态：明确区分「已隔离（未释放空间）」「已移入回收站」「官方接口已回收」「已直接删除释放」「跳过」「拦截」「失败」。

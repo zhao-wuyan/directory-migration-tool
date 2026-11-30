@@ -17,10 +17,12 @@ sources:
   - MigrationCore/Services/CopyVerificationService.cs
   - MigrationCore/Services/FileStatsService.cs
   - a1c67cbb-4488-4a69-8e13-cfd2ee206673
+  - MigrationCore/Services/Cleanup/CleanupRootPathResolver.cs
+  - MigrationCore/Services/Cleanup/CleanupScanScheduler.cs
 type: other
 ---
 
-1）清理服务边界：CleanupService 保持薄门面，内部职责拆分为 CleanupRootPathResolver（策略表 + 单次扫描定位缓存）、CleanupRuleScanner（FileSystemName 零分配匹配 + 单次进程快照）、CleanupChannelAExecutor、CleanupOfficialApiHandlers 与 SystemToolRunner；
+1）清理服务边界：CleanupService 保持薄门面，内部职责拆分为 CleanupRootPathResolver（策略表 + 单次扫描定位缓存 + 纯内存主盘符推断）、CleanupScanScheduler（物理盘号分桶并发调度、单调进度上报与分项耗时诊断）、CleanupRuleScanner（FileSystemName 零分配匹配 + 单次进程快照 + MFT 缓存复用）、CleanupChannelAExecutor、CleanupOfficialApiHandlers、CleanupDockerHandlers 与 SystemToolRunner；
 2）底层安全文件操作与回收站单一事实源：跨模块共享并发度策略、只读兼容删文件、防穿链删树与缓存化祖先重解析点核验统一收敛到 MigrationCore.Services.SafeFileOperations；全项目 Shell 回收站 COM（IFileOperation）唯一收口到 MigrationCore.Services.RecycleBinHelper，各上层清理/隔离/备份服务各自保留业务安全边界与确认策略，不重复造底层 I/O 轮子；
 3）共享热点分析：磁盘扫描 UI（DiskScanViewModel）与只读 AI 工具（ReadOnlyAiAnalysisToolset）的不重叠大目录热点采集统一委托 MigrationCore.Services.Scanning.ScanHotspotAnalyzer 单一事实源，禁止各自维护副本；
 4）超大 ViewModel 与 XAML 拆分：采用「独立子模型文件 + 主 ViewModel 按子视图/功能域 partial 拆分」保持 XAML 绑定路径零变更，超大 XAML 按子视图拆为独立 UserControl 或合并样式字典；

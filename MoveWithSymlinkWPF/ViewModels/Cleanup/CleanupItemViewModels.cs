@@ -303,7 +303,7 @@ public partial class CleanupRuleItemViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 仅对当前详情临时包含/排除默认保护项；不自动勾选规则，也不写回原始扫描结果。
+    /// 在当前页面本次扫描结果内临时包含/排除该规则的默认保护项；不自动勾选规则，也不写回原始扫描结果或持久化。
     /// 关闭时若基础结果已无任何可勾选文件，则同步取消已勾选态（执行锁定期间不动已冻结的勾选）。
     /// </summary>
     public void SetProtectedPackagesIncluded(bool include)

@@ -498,6 +498,7 @@ internal sealed class CleanupOfficialApiHandlers
             return CleanupRuleScanner.EmptyRuleResult(rule, blockingProcesses, scannedAt, $"无法读取 Windows\\Installer 目录：{ex.Message}");
         }
 
+        SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
         foreach (string file in files)
         {
             ct.ThrowIfCancellationRequested();
@@ -514,7 +515,7 @@ internal sealed class CleanupOfficialApiHandlers
                 continue;
             }
 
-            if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(normalized, protectedTxPaths, _policyEnvironment).IsExcluded)
+            if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(normalized, protectedTxPaths, effectiveEnv).IsExcluded)
             {
                 continue;
             }

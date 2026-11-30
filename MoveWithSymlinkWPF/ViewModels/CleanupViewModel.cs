@@ -421,27 +421,15 @@ public partial class CleanupViewModel : ObservableObject
     public bool HasSelectedPreviewItems => SelectedRule is { PreviewRows.Count: > 0 };
 
     public bool SelectedRuleHasProtectedPackages => SelectedRule?.HasProtectedPackages == true;
-    public bool SelectedRuleIncludesProtectedPackages => SelectedRule?.HasIncludedProtectedPackages == true;
+    public bool SelectedRuleIncludesProtectedPackages
+    {
+        get => SelectedRule?.HasIncludedProtectedPackages == true;
+        set => SetSelectedRuleProtectedPackagesIncluded(value);
+    }
     public bool CanToggleProtectedPackages => SelectedRuleHasProtectedPackages && !IsBusy;
     public string ProtectedPackageToggleText => SelectedRuleIncludesProtectedPackages ? "移除默认保护项" : "包含默认保护项";
     public string SelectedRuleProtectionStatusText => SelectedRule?.ProtectionStatusText ?? string.Empty;
     public string SelectedRuleProtectionReasonText => SelectedRule?.ProtectedPackageReasonSummary ?? string.Empty;
-
-    partial void OnSelectedRuleChanged(CleanupRuleItemViewModel? oldValue, CleanupRuleItemViewModel? newValue)
-    {
-        if (oldValue is not null && !ReferenceEquals(oldValue, newValue))
-        {
-            oldValue.ResetProtectedPackages();
-        }
-
-        OnPropertyChanged(nameof(HasSelectedPreviewItems));
-        OnPropertyChanged(nameof(SelectedRuleHasProtectedPackages));
-        OnPropertyChanged(nameof(SelectedRuleIncludesProtectedPackages));
-        OnPropertyChanged(nameof(CanToggleProtectedPackages));
-        OnPropertyChanged(nameof(ProtectedPackageToggleText));
-        OnPropertyChanged(nameof(SelectedRuleProtectionStatusText));
-        OnPropertyChanged(nameof(SelectedRuleProtectionReasonText));
-    }
 
     // ---- 底部勾选汇总 ----
     [ObservableProperty]
@@ -725,11 +713,20 @@ public partial class CleanupViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ToggleProtectedPackages()
-    {
-        if (SelectedRule is null || !CanToggleProtectedPackages) return;
+    private void ToggleProtectedPackages() =>
+        SetSelectedRuleProtectedPackagesIncluded(!SelectedRuleIncludesProtectedPackages);
 
-        SelectedRule.SetProtectedPackagesIncluded(!SelectedRule.IsProtectedPackagesIncluded);
+    private void SetSelectedRuleProtectedPackagesIncluded(bool include)
+    {
+        if (SelectedRule is null || !CanToggleProtectedPackages)
+        {
+            OnPropertyChanged(nameof(SelectedRuleIncludesProtectedPackages));
+            return;
+        }
+
+        if (SelectedRule.HasIncludedProtectedPackages == include) return;
+
+        SelectedRule.SetProtectedPackagesIncluded(include);
         RebuildDriveFilterChips();
         OnPropertyChanged(nameof(HasSelectedPreviewItems));
         OnPropertyChanged(nameof(SelectedRuleIsCaution));
@@ -1086,7 +1083,7 @@ public partial class CleanupViewModel : ObservableObject
 
         if (!ShowCautionItems && SelectedCategoryFilter != CleanupCategory.CautionItems)
         {
-            scoped = scoped.Where(r => !r.IsCaution);
+            scoped = scoped.Where(r => !r.IsCaution || r.HasIncludedProtectedPackages);
         }
 
         CleanupRuleItemViewModel[] scopedList = scoped.ToArray();

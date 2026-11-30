@@ -42,6 +42,7 @@ internal sealed class CleanupChannelAExecutor
         CleanupFileAction effectiveAction = ResolveEffectiveAction(rule, requestedAction);
 
         bool isBrowserRule = rule.IsBrowserCacheRule || rule.RuleId.Equals("browser-cache-only", StringComparison.OrdinalIgnoreCase);
+        SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
         DateTimeOffset minCutoffUtc = rule.MinAgeHours > 0
             ? DateTimeOffset.UtcNow.AddHours(-rule.MinAgeHours)
             : DateTimeOffset.MaxValue;
@@ -149,7 +150,7 @@ internal sealed class CleanupChannelAExecutor
                     }
 
                     CleanupExclusionVerdict excl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
-                        exp.FullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);
+                        exp.FullPath, protectedTxPaths, effectiveEnv, isBrowserRule);
                     if (excl.IsExcluded)
                     {
                         checkedFiles++;
@@ -284,7 +285,7 @@ internal sealed class CleanupChannelAExecutor
                         if (currentAudit is not null)
                         {
                             currentAudit.EnumComplete = batchEnumComplete;
-                            if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(parentDir, protectedTxPaths, _policyEnvironment, isBrowserRule).IsExcluded)
+                            if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(parentDir, protectedTxPaths, effectiveEnv, isBrowserRule).IsExcluded)
                             {
                                 currentAudit.HasKeptOrUnsafeLiveEntry = true;
                             }
@@ -743,6 +744,7 @@ internal sealed class CleanupChannelAExecutor
             .ToArray();
 
         var cleanSubtrees = new Dictionary<string, (List<(string FullPath, long SizeBytes, ulong FileId)> Files, long Bytes)>(StringComparer.OrdinalIgnoreCase);
+        SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
 
         foreach (string dir in orderedDirs)
         {
@@ -752,7 +754,7 @@ internal sealed class CleanupChannelAExecutor
             {
                 // 中间目录（本身未在 parentGroups 中直接命中 >=3 文件）：仅做 1 次快速实时枚举确认其无任何额外文件或重解析点
                 audit = new DirFoldAudit();
-                if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(dir, protectedTxPaths, _policyEnvironment, isBrowserRule).IsExcluded)
+                if (CleanupExclusionPolicy.EvaluateFileForRuleCleanup(dir, protectedTxPaths, effectiveEnv, isBrowserRule).IsExcluded)
                 {
                     audit.HasKeptOrUnsafeLiveEntry = true;
                 }

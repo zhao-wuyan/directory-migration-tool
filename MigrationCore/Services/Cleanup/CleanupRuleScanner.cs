@@ -128,6 +128,7 @@ internal sealed class CleanupRuleScanner
         int mftCacheHitSpecs = 0;
         long lastProgressTick = Environment.TickCount64;
         bool isBrowserRule = rule.IsBrowserCacheRule || rule.RuleId.Equals("browser-cache-only", StringComparison.OrdinalIgnoreCase);
+        SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
         var seenTargetDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (CleanupPathRuleSpec spec in rule.TargetSpecs)
@@ -172,6 +173,7 @@ internal sealed class CleanupRuleScanner
                         minCutoffUtc,
                         isBrowserRule,
                         protectedTxPaths,
+                        effectiveEnv,
                         matchedFiles,
                         dirExpectations,
                         ref totalBytes,
@@ -212,6 +214,7 @@ internal sealed class CleanupRuleScanner
                     minCutoffUtc,
                     isBrowserRule,
                     protectedTxPaths,
+                    effectiveEnv,
                     matchedFiles,
                     liveDirExpectations,
                     ref totalBytes,
@@ -254,8 +257,11 @@ internal sealed class CleanupRuleScanner
             RunningBlockingProcesses: blockingProcesses,
             IsAvailable: matchedCount > 0,
             StatusNote: statusNote,
-            ScannedAtUtc: scannedAt);
-        return PackageCacheProtection.Split(result, ct);
+            ScannedAtUtc: scannedAt)
+        {
+            UsedMftSnapshot = mftCacheHitSpecs > 0
+        };
+        return PackageCacheProtection.Split(result, ct, progress);
     }
 
     internal static bool MatchesAnyPattern(string fileName, string[] patterns)
@@ -383,6 +389,7 @@ internal sealed class CleanupRuleScanner
         DateTimeOffset minCutoffUtc,
         bool isBrowserRule,
         IReadOnlyList<string> protectedTxPaths,
+        SafetyPolicyEnvironment effectiveEnv,
         List<CleanupPreviewItem> previewAccumulator,
         List<CleanupFileExpectation> expectations,
         ref long totalBytes,
@@ -433,7 +440,7 @@ internal sealed class CleanupRuleScanner
                     }
 
                     CleanupExclusionVerdict dirExcl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
-                        fullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);
+                        fullPath, protectedTxPaths, effectiveEnv, isBrowserRule);
                     if (dirExcl.IsExcluded)
                     {
                         excludedProtected++;
@@ -452,7 +459,7 @@ internal sealed class CleanupRuleScanner
                 }
 
                 CleanupExclusionVerdict excl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
-                    fullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);
+                    fullPath, protectedTxPaths, effectiveEnv, isBrowserRule);
                 if (excl.IsExcluded)
                 {
                     excludedProtected++;
@@ -502,6 +509,7 @@ internal sealed class CleanupRuleScanner
         DateTimeOffset minCutoffUtc,
         bool isBrowserRule,
         IReadOnlyList<string> protectedTxPaths,
+        SafetyPolicyEnvironment effectiveEnv,
         List<CleanupPreviewItem> previewAccumulator,
         List<CleanupFileExpectation> expectations,
         ref long totalBytes,
@@ -591,7 +599,7 @@ internal sealed class CleanupRuleScanner
                         }
 
                         CleanupExclusionVerdict dirExcl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
-                            entry.FullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);
+                            entry.FullPath, protectedTxPaths, effectiveEnv, isBrowserRule);
                         if (dirExcl.IsExcluded)
                         {
                             excludedProtected++;
@@ -610,7 +618,7 @@ internal sealed class CleanupRuleScanner
                     }
 
                     CleanupExclusionVerdict excl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
-                        entry.FullPath, protectedTxPaths, _policyEnvironment, isBrowserRule);
+                        entry.FullPath, protectedTxPaths, effectiveEnv, isBrowserRule);
                     if (excl.IsExcluded)
                     {
                         excludedProtected++;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MigrationCore.Models.Cleanup;
 using MigrationCore.Models.Scanning;
 
@@ -5,9 +6,14 @@ namespace MigrationCore.Services.Cleanup;
 
 internal static class PackageCacheProtection
 {
-    public static CleanupRuleScanResult Split(CleanupRuleScanResult result, CancellationToken ct)
+    public static CleanupRuleScanResult Split(
+        CleanupRuleScanResult result,
+        CancellationToken ct,
+        IProgress<string>? progress = null)
     {
         if (!PackageCacheProtectionMap.AppliesTo(result.Rule.RuleId)) return result;
+
+        long startTs = Stopwatch.GetTimestamp();
 
         var normal = new List<CleanupDirectoryExpectation>();
         var protectedGroups = new List<CleanupDirectoryExpectation>();
@@ -18,7 +24,7 @@ internal static class PackageCacheProtection
         foreach (CleanupDirectoryExpectation directory in result.VerificationExpectations)
         {
             ct.ThrowIfCancellationRequested();
-            PackageCacheProtectionMap map = PackageCacheProtectionMap.Build(result.Rule.RuleId, directory.RootDirectoryPath, ct);
+            PackageCacheProtectionMap map = PackageCacheProtectionMap.Build(result.Rule.RuleId, directory.RootDirectoryPath, ct, progress);
             var available = new List<CleanupFileExpectation>();
             var protectedFiles = new List<CleanupFileExpectation>();
             foreach (CleanupFileExpectation file in directory.ExpectedFiles)
@@ -53,7 +59,8 @@ internal static class PackageCacheProtection
             IsAvailable = normalCount > 0 || protectedCount > 0,
             StatusNote = note,
             ProtectedPackageExpectations = protectedGroups.ToArray(),
-            ProtectedPackagePreviewItems = protectedPreview.OrderByDescending(p => p.SizeBytes).ToArray()
+            ProtectedPackagePreviewItems = protectedPreview.OrderByDescending(p => p.SizeBytes).ToArray(),
+            PackageProtectionElapsedMs = (long)Stopwatch.GetElapsedTime(startTs).TotalMilliseconds
         };
     }
 

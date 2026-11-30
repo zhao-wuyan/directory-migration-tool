@@ -397,7 +397,8 @@ public partial class DiskScanViewModel
                     fullPath,
                     _catalog,
                     SafetyEvaluationContext.ScanPreview,
-                    checkFilesystem: false);
+                    checkFilesystem: false,
+                    environment: _policyEnvironment);
                 level = preview.Level;
                 isToolSelfProtected = preview.ReasonCodes.Contains(SafetyReasonCodes.L0SelfOrActiveTransaction, StringComparer.OrdinalIgnoreCase);
 
@@ -721,7 +722,8 @@ public partial class DiskScanViewModel
             row.FullPath,
             _catalog,
             SafetyEvaluationContext.NewMigration,
-            checkFilesystem: true);
+            checkFilesystem: true,
+            environment: _policyEnvironment);
 
         SelectedDecision = decision;
         bool isSelfProtected = decision.ReasonCodes.Contains(SafetyReasonCodes.L0SelfOrActiveTransaction, StringComparer.OrdinalIgnoreCase);

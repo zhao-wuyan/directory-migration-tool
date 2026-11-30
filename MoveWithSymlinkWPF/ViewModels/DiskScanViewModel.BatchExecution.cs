@@ -812,7 +812,7 @@ public partial class DiskScanViewModel
         }
 
         SafetyPolicyDecision decision = MigrationSafetyPolicy.EvaluateSource(
-            fullPath, _catalog, SafetyEvaluationContext.ScanPreview, checkFilesystem: false);
+            fullPath, _catalog, SafetyEvaluationContext.ScanPreview, checkFilesystem: false, environment: _policyEnvironment);
 
         if (decision.IsHardDenied)
         {
@@ -983,7 +983,8 @@ public partial class DiskScanViewModel
         foreach (int nodeId in hotspots)
         {
             string fullPath = snapshot.GetFullPath(nodeId);
-            SafetyPolicyDecision d = MigrationSafetyPolicy.EvaluateSource(fullPath, _catalog, SafetyEvaluationContext.ScanPreview, checkFilesystem: false);
+            SafetyPolicyDecision d = MigrationSafetyPolicy.EvaluateSource(
+                fullPath, _catalog, SafetyEvaluationContext.ScanPreview, checkFilesystem: false, environment: _policyEnvironment);
             if (d.Level == MigrationAdmissionLevel.VerifiedEligible)
             {
                 l1Count++;
@@ -1002,7 +1003,7 @@ public partial class DiskScanViewModel
             _catalog,
             minAllocatedBytes,
             maxCount,
-            HotspotTraversalOptions.DiskScanUi);
+            HotspotTraversalOptions.DiskScanUi with { PolicyEnvironment = _policyEnvironment });
 
     private UiLogBatcher? _batchLogBatcher;
     private UiLogBatcher BatchLogBatcher => _batchLogBatcher ??= new UiLogBatcher(BatchLogs);

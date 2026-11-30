@@ -71,7 +71,7 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
         Func<AiSystemEnvironmentResponse>? systemEnvironmentProvider = null)
     {
         _catalog = catalog ?? ApplicationCatalog.Shared;
-        _policyEnvironment = policyEnvironment;
+        _policyEnvironment = policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
         Inbox = inbox ?? new AiProposalInbox();
         _targetCandidatesProvider = targetCandidatesProvider ?? DefaultDiscoverTargetCandidates;
         _systemEnvironmentProvider = systemEnvironmentProvider;

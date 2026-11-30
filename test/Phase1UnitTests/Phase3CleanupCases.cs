@@ -3025,6 +3025,281 @@ internal static class Phase3CleanupCases
             Require(vm.VisibleRuleItems.Count == 3 && vm.VisibleRuleItems.All(r => r.IsCaution),
                 $"CautionItems category must aggregate Docker 3-tier caution rules, got {vm.VisibleRuleItems.Count}");
         });
+
+        await test("Cleanup-scan-bucketed-concurrency-order-progress-and-timing", async () =>
+        {
+            static CleanupRuleDefinition MakeRule(
+                string id,
+                string displayName,
+                string? customRoot = null,
+                CleanupOfficialApiKind apiKind = CleanupOfficialApiKind.None) =>
+                new(
+                    RuleId: id,
+                    Version: "1.0",
+                    DisplayName: displayName,
+                    ShortDescription: "并发调度测试规则",
+                    Category: apiKind == CleanupOfficialApiKind.None
+                        ? CleanupCategory.SoftwareAndDeveloperCache
+                        : CleanupCategory.DockerAndContainer,
+                    Tier: CleanupRecommendationTier.Recommended,
+                    Channel: apiKind == CleanupOfficialApiKind.None
+                        ? CleanupExecutionChannel.FileQuarantine
+                        : CleanupExecutionChannel.OfficialSystemApi,
+                    OfficialApiKind: apiKind,
+                    TargetSpecs: customRoot is null
+                        ? []
+                        : [new CleanupPathRuleSpec(CleanupKnownRootKind.CustomTestRoot, string.Empty, ["*"], true, CustomRootOverride: customRoot)],
+                    RequiredStoppedProcesses: [],
+                    MinAgeHours: 0,
+                    CostAndReclaimNote: "无风险",
+                    ChannelBadgeText: "测试",
+                    IsRebuildable: true);
+
+            static CleanupRuleScanResult FakeResult(CleanupRuleDefinition rule, long bytes) =>
+                new(rule, [], [], bytes, bytes > 0 ? 1 : 0, 0, 0, [], bytes > 0, "ok", DateTimeOffset.UtcNow);
+
+            // 1. 跨桶真并行（通道 B 外部探测 + C 盘 + D 盘同时重叠）+ 顺序保持 + 单调进度 + 耗时统计
+            CleanupRuleDefinition[] crossBucketRules =
+            [
+                MakeRule("rule-c-1", "C盘规则1", @"C:\FakeCacheA"),
+                MakeRule("rule-d-1", "D盘规则1", @"D:\FakeCacheB"),
+                MakeRule("rule-docker-1", "Docker探测", apiKind: CleanupOfficialApiKind.DockerDanglingImages)
+            ];
+
+            var crossScheduler = new CleanupScanScheduler(new CleanupScanConcurrencyOptions(
+                MaxGlobalConcurrency: 3,
+                MaxPerSsdDrive: 1,
+                MaxPerHddDrive: 1,
+                MediaDetectorOverride: _ => StorageMediaKind.Hdd,
+                PhysicalDiskDetectorOverride: root => root.StartsWith("C", StringComparison.OrdinalIgnoreCase) ? 0 : 1));
+
+            using var overlapBarrier = new CountdownEvent(3);
+            var progressReports = new List<CleanupScanProgress>();
+            var syncProgress = new SynchronousProgress<CleanupScanProgress>(p => progressReports.Add(p));
+
+            var (crossResults, crossTiming) = await crossScheduler.ExecuteAsync(
+                crossBucketRules,
+                r => r.TargetSpecs.Length > 0 ? r.TargetSpecs[0].CustomRootOverride![..3] : @"C:\",
+                (rule, _, _, ct) =>
+                {
+                    overlapBarrier.Signal();
+                    Require(overlapBarrier.Wait(TimeSpan.FromSeconds(3), ct),
+                        $"Expected all 3 distinct buckets (external:docker, disk:0, disk:1) to execute concurrently, stuck at {rule.RuleId}");
+                    // 故意让后排规则先完成，验证结果仍严格按原顺序回填，且中途完成提示包含仍在扫描的规则名
+                    if (rule.RuleId == "rule-c-1") Thread.Sleep(40);
+                    return FakeResult(rule, rule.RuleId == "rule-c-1" ? 100 : rule.RuleId == "rule-d-1" ? 200 : 300);
+                },
+                progress: null,
+                detailedProgress: syncProgress,
+                emitLiveHits: true,
+                ct: CancellationToken.None);
+
+            Require(crossResults.Select(r => r.Rule.RuleId).SequenceEqual(["rule-c-1", "rule-d-1", "rule-docker-1"]),
+                $"Snapshot order must stay deterministic regardless of completion order, got [{string.Join(",", crossResults.Select(r => r.Rule.RuleId))}]");
+            Require(crossTiming.ActiveWorkerPeak == 3 && crossTiming.BucketCount == 3 && crossTiming.RuleTimings.Length == 3,
+                $"Expected 3 buckets & peak=3, got buckets={crossTiming.BucketCount}, peak={crossTiming.ActiveWorkerPeak}");
+            Require(crossTiming.RuleTimings.Select(t => t.BucketKey).SequenceEqual(["disk:0", "disk:1", "external:docker"]),
+                $"Unexpected bucket keys: [{string.Join(",", crossTiming.RuleTimings.Select(t => t.BucketKey))}]");
+            Require(progressReports.Any(p => p.Message.Contains("仍在扫描：C盘规则1", StringComparison.Ordinal)),
+                "Completion progress while another slow rule is still active must display the still-running rule name");
+
+            // 1b. 同物理盘多分区（D: 与 E: 均映射到 Disk 1）必须合并为同一桶 disk:1 并串行执行，避免单盘多分区误并发抢盘
+            CleanupRuleDefinition[] samePhysicalDiskRules =
+            [
+                MakeRule("part-d", "D分区", @"D:\PartD"),
+                MakeRule("part-e", "E分区", @"E:\PartE")
+            ];
+            var samePhysicalScheduler = new CleanupScanScheduler(new CleanupScanConcurrencyOptions(
+                MaxGlobalConcurrency: 4,
+                MaxPerSsdDrive: 1,
+                MaxPerHddDrive: 1,
+                MediaDetectorOverride: _ => StorageMediaKind.Ssd,
+                PhysicalDiskDetectorOverride: _ => 1));
+
+            int activeOnDisk1 = 0;
+            int maxActiveOnDisk1 = 0;
+            var (_, sameDiskTiming) = await samePhysicalScheduler.ExecuteAsync(
+                samePhysicalDiskRules,
+                r => r.TargetSpecs[0].CustomRootOverride![..3],
+                (rule, _, _, _) =>
+                {
+                    int cur = Interlocked.Increment(ref activeOnDisk1);
+                    int prevMax = Volatile.Read(ref maxActiveOnDisk1);
+                    while (cur > prevMax && Interlocked.CompareExchange(ref maxActiveOnDisk1, cur, prevMax) != prevMax)
+                    {
+                        prevMax = Volatile.Read(ref maxActiveOnDisk1);
+                    }
+                    Thread.Sleep(25);
+                    Interlocked.Decrement(ref activeOnDisk1);
+                    return FakeResult(rule, 10);
+                },
+                progress: null,
+                detailedProgress: null,
+                emitLiveHits: false,
+                ct: CancellationToken.None);
+
+            Require(sameDiskTiming.BucketCount == 1
+                && sameDiskTiming.RuleTimings.All(t => t.BucketKey == "disk:1")
+                && maxActiveOnDisk1 == 1,
+                $"Partitions D: and E: on the same physical disk must share bucket disk:1 and not overlap, got buckets={sameDiskTiming.BucketCount}, maxActive={maxActiveOnDisk1}");
+
+            Require(progressReports.Count >= 6, $"Expected >=6 progress events (start + complete per rule), got {progressReports.Count}");
+            Require(progressReports[0].CompletedSteps == 0 && progressReports[^1].CompletedSteps == 3 && progressReports[^1].Percent >= 99.9,
+                $"Expected monotonic 0 -> 3 (100%), got {progressReports[0].CompletedSteps} -> {progressReports[^1].CompletedSteps}");
+            for (int i = 1; i < progressReports.Count; i++)
+            {
+                Require(progressReports[i].CompletedSteps >= progressReports[i - 1].CompletedSteps,
+                    $"CompletedSteps regressed from {progressReports[i - 1].CompletedSteps} to {progressReports[i].CompletedSteps}");
+            }
+            Require(progressReports.Count(p => p.CompletedRuleHit is not null) == 3,
+                "Each rule must emit CompletedRuleHit exactly once");
+
+            // 2. 同盘 HDD 严格串行（避免磁头抖动），同时跨盘仍保持并行
+            CleanupRuleDefinition[] hddRules =
+            [
+                MakeRule("hdd-c-1", "HDD-C-1", @"C:\Hdd1"),
+                MakeRule("hdd-c-2", "HDD-C-2", @"C:\Hdd2"),
+                MakeRule("hdd-c-3", "HDD-C-3", @"C:\Hdd3")
+            ];
+            var hddScheduler = new CleanupScanScheduler(new CleanupScanConcurrencyOptions(
+                MaxGlobalConcurrency: 4,
+                MaxPerSsdDrive: 2,
+                MaxPerHddDrive: 1,
+                MediaDetectorOverride: _ => StorageMediaKind.Hdd));
+
+            int activeOnC = 0;
+            int maxActiveOnC = 0;
+            var (_, hddTiming) = await hddScheduler.ExecuteAsync(
+                hddRules,
+                _ => @"C:\",
+                (rule, _, _, _) =>
+                {
+                    int cur = Interlocked.Increment(ref activeOnC);
+                    int prevMax = Volatile.Read(ref maxActiveOnC);
+                    while (cur > prevMax && Interlocked.CompareExchange(ref maxActiveOnC, cur, prevMax) != prevMax)
+                    {
+                        prevMax = Volatile.Read(ref maxActiveOnC);
+                    }
+                    Thread.Sleep(25);
+                    Interlocked.Decrement(ref activeOnC);
+                    return FakeResult(rule, 10);
+                },
+                progress: null,
+                detailedProgress: null,
+                emitLiveHits: false,
+                ct: CancellationToken.None);
+
+            Require(maxActiveOnC == 1 && hddTiming.ActiveWorkerPeak == 1,
+                $"Same-drive HDD rules must serialize strictly (max=1), got maxActiveOnC={maxActiveOnC}, peak={hddTiming.ActiveWorkerPeak}");
+
+            // 3. 同盘 SSD 限流 <= 2 且全局并发 <= 3
+            CleanupRuleDefinition[] ssdRules =
+            [
+                MakeRule("ssd-c-1", "SSD-C-1", @"C:\Ssd1"),
+                MakeRule("ssd-c-2", "SSD-C-2", @"C:\Ssd2"),
+                MakeRule("ssd-c-3", "SSD-C-3", @"C:\Ssd3"),
+                MakeRule("ssd-c-4", "SSD-C-4", @"C:\Ssd4"),
+                MakeRule("ssd-d-1", "SSD-D-1", @"D:\Ssd1"),
+                MakeRule("ssd-d-2", "SSD-D-2", @"D:\Ssd2")
+            ];
+            var ssdScheduler = new CleanupScanScheduler(new CleanupScanConcurrencyOptions(
+                MaxGlobalConcurrency: 3,
+                MaxPerSsdDrive: 2,
+                MaxPerHddDrive: 1,
+                MediaDetectorOverride: _ => StorageMediaKind.Ssd,
+                PhysicalDiskDetectorOverride: root => root.StartsWith("C", StringComparison.OrdinalIgnoreCase) ? 0 : 1));
+
+            int ssdActiveC = 0;
+            int ssdPeakC = 0;
+            var (_, ssdTiming) = await ssdScheduler.ExecuteAsync(
+                ssdRules,
+                r => r.TargetSpecs[0].CustomRootOverride![..3],
+                (rule, _, _, _) =>
+                {
+                    bool isC = rule.RuleId.StartsWith("ssd-c-", StringComparison.Ordinal);
+                    if (isC)
+                    {
+                        int cur = Interlocked.Increment(ref ssdActiveC);
+                        int prevMax = Volatile.Read(ref ssdPeakC);
+                        while (cur > prevMax && Interlocked.CompareExchange(ref ssdPeakC, cur, prevMax) != prevMax)
+                        {
+                            prevMax = Volatile.Read(ref ssdPeakC);
+                        }
+                    }
+                    Thread.Sleep(30);
+                    if (isC) Interlocked.Decrement(ref ssdActiveC);
+                    return FakeResult(rule, 10);
+                },
+                progress: null,
+                detailedProgress: null,
+                emitLiveHits: false,
+                ct: CancellationToken.None);
+
+            Require(ssdPeakC <= 2 && ssdTiming.ActiveWorkerPeak <= 3 && ssdTiming.ActiveWorkerPeak >= 2,
+                $"SSD per-drive peak must be <=2 and global peak in [2,3], got ssdPeakC={ssdPeakC}, globalPeak={ssdTiming.ActiveWorkerPeak}");
+
+            // 4. 取消令牌传播：扫描中途取消必须抛出 OperationCanceledException
+            using var cts = new CancellationTokenSource();
+            bool cancelThrown = false;
+            try
+            {
+                await hddScheduler.ExecuteAsync(
+                    hddRules,
+                    _ => @"C:\",
+                    (rule, _, _, token) =>
+                    {
+                        cts.Cancel();
+                        token.ThrowIfCancellationRequested();
+                        return FakeResult(rule, 0);
+                    },
+                    progress: null,
+                    detailedProgress: null,
+                    emitLiveHits: false,
+                    ct: cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelThrown = true;
+            }
+            Require(cancelThrown, "Scheduler must propagate OperationCanceledException when cancelled mid-scan");
+
+            // 5. 端到端 CleanupService.ScanAsync 与局部复扫均写入 TimingSummary 且保序
+            string tempRoot = Path.Combine(Path.GetTempPath(), $"cleanup-conc-test-{Guid.NewGuid():N}");
+            string dirA = Path.Combine(tempRoot, "a");
+            string dirB = Path.Combine(tempRoot, "b");
+            Directory.CreateDirectory(dirA);
+            Directory.CreateDirectory(dirB);
+            try
+            {
+                File.WriteAllBytes(Path.Combine(dirA, "a.tmp"), new byte[1024]);
+                File.WriteAllBytes(Path.Combine(dirB, "b.tmp"), new byte[2048]);
+                DateTime oldUtc = DateTime.UtcNow.AddDays(-3);
+                File.SetLastWriteTimeUtc(Path.Combine(dirA, "a.tmp"), oldUtc);
+                File.SetLastWriteTimeUtc(Path.Combine(dirB, "b.tmp"), oldUtc);
+
+                CleanupRuleDefinition rA = MakeRule("e2e-a", "规则A", dirA);
+                CleanupRuleDefinition rB = MakeRule("e2e-b", "规则B", dirB);
+                var svc = new CleanupService();
+                CleanupScanSnapshot snap = await svc.ScanAsync([rA, rB]);
+                Require(snap.Rules.Select(r => r.Rule.RuleId).SequenceEqual(["e2e-a", "e2e-b"]),
+                    "End-to-end ScanAsync must preserve rule order");
+                Require(snap.TimingSummary is not null && snap.TimingSummary.RuleTimings.Length == 2
+                    && snap.TimingSummary.RuleTimings[0].RuleId == "e2e-a"
+                    && snap.TimingSummary.RuleTimings[1].RuleId == "e2e-b"
+                    && snap.TimingSummary.ActiveWorkerPeak >= 1,
+                    "End-to-end ScanAsync must attach complete TimingSummary");
+
+                File.Delete(Path.Combine(dirA, "a.tmp"));
+                CleanupScanSnapshot rescanned = await svc.RescanRulesAndMergeSnapshotAsync(snap, ["e2e-a"]);
+                Require(rescanned.Rules[0].TotalBytes == 0 && rescanned.Rules[1].TotalBytes == 2048
+                    && rescanned.TimingSummary is not null && rescanned.TimingSummary.RuleTimings.Length == 1,
+                    "RescanRulesAndMergeSnapshotAsync must merge rescanned rule in place and record rescan timing");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+        });
     }
 
     private sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>

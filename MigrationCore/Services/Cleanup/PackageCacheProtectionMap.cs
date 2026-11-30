@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -59,15 +60,20 @@ internal sealed class PackageCacheProtectionMap
         string.Equals(ruleId, MavenRuleId, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(ruleId, NpmRuleId, StringComparison.OrdinalIgnoreCase);
 
-    public static PackageCacheProtectionMap Build(string ruleId, string root, CancellationToken ct) =>
-        Build(ruleId, root, null, ct);
+    public static PackageCacheProtectionMap Build(
+        string ruleId,
+        string root,
+        CancellationToken ct,
+        IProgress<string>? progress = null) =>
+        Build(ruleId, root, null, ct, progress);
 
-    /// <summary>测试接缝：可注入 settings.xml 路径；生产调用走公开三参数重载。</summary>
+    /// <summary>测试接缝：可注入 settings.xml 路径；生产调用走公开重载。</summary>
     internal static PackageCacheProtectionMap Build(
         string ruleId,
         string root,
         string? settingsPath,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProgress<string>? progress = null)
     {
         ct.ThrowIfCancellationRequested();
         string? normalizedRoot = Normalize(root);
@@ -83,8 +89,8 @@ internal sealed class PackageCacheProtectionMap
 
         try
         {
-            if (maven) map.BuildMaven(ct, settingsPath);
-            else if (npm) map.BuildNpm(ct);
+            if (maven) map.BuildMaven(ct, settingsPath, progress);
+            else if (npm) map.BuildNpm(ct, progress);
             else map.ProtectPrefix(normalizedRoot, "不支持的包缓存规则，默认保护全部文件。");
         }
         catch (OperationCanceledException)
@@ -127,7 +133,7 @@ internal sealed class PackageCacheProtectionMap
         return _defaultProtectReason;
     }
 
-    private void BuildMaven(CancellationToken ct, string? settingsPath)
+    private void BuildMaven(CancellationToken ct, string? settingsPath, IProgress<string>? progress)
     {
         if (!Directory.Exists(_root) || IsReparsePoint(_root))
         {
@@ -136,6 +142,7 @@ internal sealed class PackageCacheProtectionMap
         }
 
         MavenSettingsPublicIds settings = MavenSettingsPublicIds.Load(ct, settingsPath);
+        var versionDirs = new List<(string Dir, List<SafeEntry> Entries, bool HasReparse)>();
         var pending = new Stack<(string Path, int Depth)>();
         pending.Push((_root, 0));
 
@@ -160,13 +167,60 @@ internal sealed class PackageCacheProtectionMap
             // 根目录永远是仓库根，不能因误放的 _remote.repositories 被当作可整体删除的版本目录。
             if (isVersionDirectory && depth > 0)
             {
-                ClassifyMavenVersionDirectory(dir, entries, hasReparse, settings, ct);
+                versionDirs.Add((dir, entries, hasReparse));
                 continue;
             }
 
             ProtectMavenLooseMetadata(entries);
             QueueMavenChildren(depth, entries, pending);
         }
+
+        if (versionDirs.Count == 0) return;
+
+        MavenVersionVerdict[] verdicts = EvaluateMavenVersionDirsBounded(versionDirs, settings, progress, ct);
+        for (int i = 0; i < versionDirs.Count; i++)
+        {
+            MavenVersionVerdict verdict = verdicts[i];
+            if (verdict.IsPublic) AllowPrefix(versionDirs[i].Dir);
+            else ProtectPrefix(versionDirs[i].Dir, verdict.Reason ?? DefaultMavenProtectReason);
+        }
+    }
+
+    private MavenVersionVerdict[] EvaluateMavenVersionDirsBounded(
+        List<(string Dir, List<SafeEntry> Entries, bool HasReparse)> versionDirs,
+        MavenSettingsPublicIds settings,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+        var verdicts = new MavenVersionVerdict[versionDirs.Count];
+        int workers = SafeFileOperations.ResolveIoWorkerCount(
+            _root,
+            versionDirs.Count,
+            minBatchForParallel: 32,
+            maxNtfsSsdWorkers: 6,
+            maxOtherSsdWorkers: 4,
+            hddWorkers: 1);
+
+        int done = 0;
+        void EvalOne(int idx)
+        {
+            var item = versionDirs[idx];
+            verdicts[idx] = EvaluateMavenVersionDirectory(item.Entries, item.HasReparse, settings, ct);
+            int cur = Interlocked.Increment(ref done);
+            if (progress is not null && (cur & 0x7F) == 0)
+            {
+                progress.Report($"正在核验 Maven 构件来源保护（已检查 {cur:N0} / {versionDirs.Count:N0} 个版本目录）…");
+            }
+        }
+
+        if (workers <= 1)
+        {
+            for (int i = 0; i < versionDirs.Count; i++) EvalOne(i);
+            return verdicts;
+        }
+
+        Parallel.For(0, versionDirs.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, EvalOne);
+        return verdicts;
     }
 
     private static (bool IsVersionDirectory, bool HasReparse) ScanMavenDirectory(List<SafeEntry> entries)
@@ -204,18 +258,6 @@ internal sealed class PackageCacheProtectionMap
         {
             if (entry.IsDirectory && !entry.IsReparse) pending.Push((entry.FullPath, depth + 1));
         }
-    }
-
-    private void ClassifyMavenVersionDirectory(
-        string dir,
-        List<SafeEntry> entries,
-        bool hasReparse,
-        MavenSettingsPublicIds settings,
-        CancellationToken ct)
-    {
-        MavenVersionVerdict verdict = EvaluateMavenVersionDirectory(entries, hasReparse, settings, ct);
-        if (verdict.IsPublic) AllowPrefix(dir);
-        else ProtectPrefix(dir, verdict.Reason ?? DefaultMavenProtectReason);
     }
 
     private static MavenVersionVerdict EvaluateMavenVersionDirectory(
@@ -353,7 +395,7 @@ internal sealed class PackageCacheProtectionMap
 
     private static MavenVersionVerdict ProtectedMaven(string reason) => new(false, reason);
 
-    private void BuildNpm(CancellationToken ct)
+    private void BuildNpm(CancellationToken ct, IProgress<string>? progress)
     {
         if (!Directory.Exists(_root) || IsReparsePoint(_root))
         {
@@ -391,7 +433,7 @@ internal sealed class PackageCacheProtectionMap
             return;
         }
 
-        var buckets = new List<NpmBucket>();
+        var bucketPaths = new List<string>();
         var pending = new Stack<string>();
         pending.Push(indexRoot);
         bool contentFailClosed = false;
@@ -423,16 +465,23 @@ internal sealed class PackageCacheProtectionMap
                     continue;
                 }
 
-                NpmBucket? bucket = ReadNpmBucket(entry.FullPath, ct);
-                if (bucket is null)
-                {
-                    contentFailClosed = true;
-                    ProtectExact(entry.FullPath, "npm 索引桶无法验证，默认保护。");
-                    continue;
-                }
-
-                buckets.Add(bucket);
+                bucketPaths.Add(entry.FullPath);
             }
+        }
+
+        NpmBucket?[] parsedBuckets = ReadNpmBucketsBounded(bucketPaths, progress, ct);
+        var buckets = new List<NpmBucket>(bucketPaths.Count);
+        for (int i = 0; i < bucketPaths.Count; i++)
+        {
+            NpmBucket? bucket = parsedBuckets[i];
+            if (bucket is null)
+            {
+                contentFailClosed = true;
+                ProtectExact(bucketPaths[i], "npm 索引桶无法验证，默认保护。");
+                continue;
+            }
+
+            buckets.Add(bucket);
         }
 
         if (contentFailClosed)
@@ -442,6 +491,43 @@ internal sealed class PackageCacheProtectionMap
         }
 
         ClassifyNpmBuckets(buckets, ct);
+    }
+
+    private NpmBucket?[] ReadNpmBucketsBounded(
+        List<string> bucketPaths,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+        var parsed = new NpmBucket?[bucketPaths.Count];
+        if (bucketPaths.Count == 0) return parsed;
+
+        int workers = SafeFileOperations.ResolveIoWorkerCount(
+            _root,
+            bucketPaths.Count,
+            minBatchForParallel: 32,
+            maxNtfsSsdWorkers: 6,
+            maxOtherSsdWorkers: 4,
+            hddWorkers: 1);
+
+        int done = 0;
+        void ReadOne(int idx)
+        {
+            parsed[idx] = ReadNpmBucket(bucketPaths[idx], ct);
+            int cur = Interlocked.Increment(ref done);
+            if (progress is not null && (cur & 0xFF) == 0)
+            {
+                progress.Report($"正在核验 npm 缓存来源保护（已读取 {cur:N0} / {bucketPaths.Count:N0} 个索引桶）…");
+            }
+        }
+
+        if (workers <= 1)
+        {
+            for (int i = 0; i < bucketPaths.Count; i++) ReadOne(i);
+            return parsed;
+        }
+
+        Parallel.For(0, bucketPaths.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, ReadOne);
+        return parsed;
     }
 
     private static NpmBucket? ReadNpmBucket(string path, CancellationToken ct)
@@ -757,17 +843,21 @@ internal sealed class PackageCacheProtectionMap
                 MatchType = MatchType.Simple
             };
 
+            var enumerable = new FileSystemEnumerable<SafeEntry>(
+                dir,
+                static (ref FileSystemEntry entry) => new SafeEntry(
+                    entry.ToFullPath(),
+                    entry.FileName.ToString(),
+                    entry.IsDirectory,
+                    (entry.Attributes & FileAttributes.ReparsePoint) != 0),
+                options);
+
             var entries = new List<SafeEntry>();
             int count = 0;
-            foreach (FileSystemInfo info in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", options))
+            foreach (SafeEntry entry in enumerable)
             {
                 if ((++count & 0xFF) == 0) ct.ThrowIfCancellationRequested();
-                FileAttributes attributes = info.Attributes;
-                entries.Add(new SafeEntry(
-                    info.FullName,
-                    info.Name,
-                    (attributes & FileAttributes.Directory) != 0,
-                    (attributes & FileAttributes.ReparsePoint) != 0));
+                entries.Add(entry);
             }
 
             return entries;
@@ -794,7 +884,7 @@ internal sealed class PackageCacheProtectionMap
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete,
-                64 * 1024,
+                4096,
                 FileOptions.SequentialScan);
 
             long length = stream.Length;

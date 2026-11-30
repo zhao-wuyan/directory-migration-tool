@@ -1099,7 +1099,7 @@
                             <ScrollViewer Grid.Row="1" MaxHeight="210" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                           Visibility="{Binding HasSelectedRule, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <StackPanel>
-                                    <!-- 默认保护依赖缓存：默认关闭，仅本详情临时显式包含；不持久化 -->
+                                    <!-- 默认保护依赖缓存：默认关闭，在本次扫描结果内按规则临时暂存；不持久化 -->
                                     <Border Background="#EBF5FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,0,0,8"
                                             Visibility="{Binding SelectedRuleHasProtectedPackages, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
@@ -1109,15 +1109,14 @@
                                                 <TextBlock Text="默认保护依赖缓存" FontSize="12" FontWeight="Bold" Foreground="#1D4ED8" VerticalAlignment="Center"/>
                                             </StackPanel>
                                             <CheckBox x:Name="ProtectedPackagesSwitch"
-                                                      IsChecked="{Binding SelectedRuleIncludesProtectedPackages, Mode=OneWay}"
-                                                      Command="{Binding ToggleProtectedPackagesCommand}"
+                                                      IsChecked="{Binding SelectedRuleIncludesProtectedPackages, Mode=TwoWay}"
                                                       IsEnabled="{Binding CanToggleProtectedPackages}"
                                                       Content="{Binding ProtectedPackageToggleText}"
                                                       Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                                       FontSize="12" FontWeight="SemiBold" Foreground="#1D4ED8"
                                                       Padding="0,6" Margin="0,0,0,5"
                                                       AutomationProperties.Name="本次包含默认保护项"
-                                                      ToolTip="仅对当前详情生效；切换详情、重新扫描或执行后自动复位，不会记住此选择。"/>
+                                                      ToolTip="在本次扫描结果内按规则暂存（可同时为多个清理项开启）；重新扫描、离开页面或执行清理后自动复位，不会持久化保存。"/>
                                             <TextBlock Text="{Binding SelectedRuleProtectionStatusText}" FontSize="10.8" FontWeight="SemiBold"
                                                        Foreground="#1E40AF" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,4"/>
                                             <TextBlock Text="{Binding SelectedRuleProtectionReasonText}" FontSize="10.5" Foreground="#334155"

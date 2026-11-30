@@ -39,7 +39,6 @@ public partial class CleanupViewModel
 
         if (dialog.ShowDialog() != true)
         {
-            ResetProtectedPackageSelections();
             return;
         }
 

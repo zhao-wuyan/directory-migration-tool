@@ -839,10 +839,68 @@ internal static class Win32DirectoryEnumerator
 internal static class StorageMediaDetector
 {
     private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+    private const uint IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080;
     private const uint StorageDeviceSeekPenaltyProperty = 7;
     private const uint PropertyStandardQuery = 0;
     private const uint FILE_SHARE_ALL = 0x00000007;
     private const uint OPEN_EXISTING = 3;
+
+    private static readonly ConcurrentDictionary<string, int?> PhysicalDiskCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 免管理员权限查询盘符所属的物理磁盘编号（IOCTL_STORAGE_GET_DEVICE_NUMBER），
+    /// 用于识别同一块物理盘上的多分区（如单盘分出的 C:/D: 或同盘 D:/E:），避免按盘符误判成独立磁盘导致同盘抢 I/O。
+    /// </summary>
+    public static int? GetPhysicalDiskNumber(string driveRoot)
+    {
+        if (string.IsNullOrWhiteSpace(driveRoot) || driveRoot.Length < 2 || driveRoot[1] != ':')
+        {
+            return null;
+        }
+
+        string driveKey = $"{char.ToUpperInvariant(driveRoot[0])}:";
+        return PhysicalDiskCache.GetOrAdd(driveKey, QueryPhysicalDiskNumberCore);
+    }
+
+    private static int? QueryPhysicalDiskNumberCore(string driveKey)
+    {
+        string volumeDevicePath = $@"\\.\{driveKey}";
+        try
+        {
+            using SafeFileHandle handle = CreateFileW(
+                volumeDevicePath,
+                0,
+                FILE_SHARE_ALL,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                0,
+                IntPtr.Zero);
+
+            if (handle.IsInvalid)
+            {
+                return null;
+            }
+
+            if (!DeviceIoControlDeviceNumber(
+                    handle,
+                    IOCTL_STORAGE_GET_DEVICE_NUMBER,
+                    IntPtr.Zero,
+                    0,
+                    out StorageDeviceNumber number,
+                    (uint)Marshal.SizeOf<StorageDeviceNumber>(),
+                    out _,
+                    IntPtr.Zero))
+            {
+                return null;
+            }
+
+            return unchecked((int)number.DeviceNumber);
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public static StorageMediaKind Detect(string driveRoot)
     {
@@ -914,6 +972,14 @@ internal static class StorageMediaDetector
         public byte IncursSeekPenalty;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StorageDeviceNumber
+    {
+        public uint DeviceType;
+        public uint DeviceNumber;
+        public uint PartitionNumber;
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(
         string lpFileName,
@@ -932,6 +998,18 @@ internal static class StorageMediaDetector
         ref StoragePropertyQuery lpInBuffer,
         uint nInBufferSize,
         out DeviceSeekPenaltyDescriptor lpOutBuffer,
+        uint nOutBufferSize,
+        out uint lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControlDeviceNumber(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        IntPtr lpInBuffer,
+        uint nInBufferSize,
+        out StorageDeviceNumber lpOutBuffer,
         uint nOutBufferSize,
         out uint lpBytesReturned,
         IntPtr lpOverlapped);

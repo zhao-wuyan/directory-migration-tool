@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,33 +9,91 @@ namespace MigrationCore.Services;
 
 public sealed class PathIdentityService
 {
+    private static readonly SearchValues<char> InvalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
+    private static readonly SearchValues<char> DosPortDigits = SearchValues.Create("0123456789¹²³");
+
     public static string Normalize(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (path.Length < 3 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\'
             || path.Contains('/') || path.Length > 32760)
             throw new IOException($"需要本地绝对 DOS 路径：{path}");
+
         string result = path.Length == 3 ? path : path.TrimEnd('\\');
-        foreach (string component in result[3..].Split('\\', StringSplitOptions.None))
+        if (result.Length == 3) return result;
+
+        ReadOnlySpan<char> remaining = result.AsSpan(3);
+        while (true)
         {
-            if (result.Length == 3) break;
-            if (string.IsNullOrWhiteSpace(component) || component is "." or ".." || component.EndsWith('.')
-                || component.EndsWith(' ') || component.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                throw new IOException($"无效路径分量：{path}");
-            string stem = component.Split('.')[0].ToUpperInvariant();
-            if (stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
-                || (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal)
-                    || stem.StartsWith("LPT", StringComparison.Ordinal)) && "0123456789¹²³".Contains(stem[3])))
-                throw new IOException($"保留的 DOS 名称：{path}");
+            int sep = remaining.IndexOf('\\');
+            ReadOnlySpan<char> component = sep >= 0 ? remaining[..sep] : remaining;
+            ValidatePathComponent(component, path);
+            if (sep < 0) break;
+            remaining = remaining[(sep + 1)..];
         }
+
         return result;
     }
 
+    private static void ValidatePathComponent(ReadOnlySpan<char> component, string fullPath)
+    {
+        if (component.IsEmpty
+            || component.IsWhiteSpace()
+            || component.SequenceEqual(".")
+            || component.SequenceEqual("..")
+            || component[^1] == '.'
+            || component[^1] == ' '
+            || component.IndexOfAny(InvalidFileNameChars) >= 0)
+        {
+            throw new IOException($"无效路径分量：{fullPath}");
+        }
+
+        int dot = component.IndexOf('.');
+        ReadOnlySpan<char> stem = dot >= 0 ? component[..dot] : component;
+        if (IsReservedDosDeviceName(stem))
+        {
+            throw new IOException($"保留的 DOS 名称：{fullPath}");
+        }
+    }
+
+    private static bool IsReservedDosDeviceName(ReadOnlySpan<char> stem) =>
+        stem.Length switch
+        {
+            3 => stem.Equals("CON", StringComparison.OrdinalIgnoreCase)
+                || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
+                || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase)
+                || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase),
+            4 => (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
+                  || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+                 && DosPortDigits.Contains(stem[3]),
+            6 => stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase),
+            7 => stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
     public static bool IsWithin(string path, string root)
     {
-        path = Normalize(path); root = Normalize(root);
-        return path.Equals(root, StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith(root.EndsWith('\\') ? root : root + "\\", StringComparison.OrdinalIgnoreCase);
+        path = Normalize(path);
+        root = Normalize(root);
+        return IsWithinNormalized(path, root);
+    }
+
+    /// <summary>
+    /// 零分配前缀包含判断（要求调用方保证入参均已通过 Normalize 规范化），用于高频文件过滤热路径。
+    /// </summary>
+    internal static bool IsWithinNormalized(string normalizedPath, string normalizedRoot)
+    {
+        if (normalizedPath.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase)) return true;
+        int rootLen = normalizedRoot.Length;
+        if (rootLen == 0) return false;
+        if (normalizedRoot[^1] == '\\')
+        {
+            return normalizedPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return normalizedPath.Length > rootLen
+            && normalizedPath[rootLen] == '\\'
+            && normalizedPath.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
     }
 
     public DirectoryIdentity ReadDirectory(string path, bool followLink)
