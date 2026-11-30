@@ -12,6 +12,7 @@ using MigrationCore.Services;
 using MigrationCore.Services.Safety;
 using MigrationCore.Services.Scanning;
 using MoveWithSymlinkWPF.Helpers;
+using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.Views;
 
 namespace MoveWithSymlinkWPF.ViewModels;
@@ -125,15 +126,18 @@ public partial class DiskScanViewModel
     }
 
     [RelayCommand]
-    private void CopyNativeGuidance()
+    private async Task CopyNativeGuidanceAsync()
     {
         if (string.IsNullOrWhiteSpace(SelectedNativeGuidance)) return;
-        try
+        SafeClipboardHelper.ClipboardWriteResult result = await SafeClipboardHelper.TrySetTextAsync(SelectedNativeGuidance);
+        if (result.Succeeded)
         {
-            Clipboard.SetText(SelectedNativeGuidance);
             CustomMessageBox.ShowSuccess("官方原生迁移步骤已复制到剪贴板。", "已复制");
         }
-        catch { }
+        else
+        {
+            CustomMessageBox.ShowWarning($"复制失败：{result.ErrorMessage}", "复制失败");
+        }
     }
 
     [RelayCommand]

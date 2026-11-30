@@ -10,7 +10,8 @@ public sealed record McpSettings(
     bool AllowScanTrigger = true,
     bool AllowQueueStaging = true,
     bool AllowUiNavigation = true,
-    bool AllowBringToFront = false);
+    bool AllowBringToFront = false,
+    bool AllowLaunchHost = true);
 
 /// <summary>
 /// 运行时有效权限快照（供能力宣告与调用鉴权使用）。
@@ -21,7 +22,8 @@ public sealed record McpPermissionsSnapshot(
     bool AllowQueueStaging,
     bool AllowUiNavigation,
     bool AllowBringToFront,
-    bool CanExecuteDestructiveOperations = false);
+    bool CanExecuteDestructiveOperations = false,
+    bool AllowLaunchHost = true);
 
 /// <summary>
 /// 外部 MCP 能力宣告（包含共享只读底座能力、当前 MCP 权限开关与永久锁定黑名单）。
@@ -36,7 +38,9 @@ public sealed record McpCapabilitiesResponse(
     string[] AuthorizedScopes,
     string[] AvailableTools,
     string[] LockedForbiddenOperations,
-    string Disclaimer);
+    string Disclaimer,
+    string[]? AnalysisPlaybook = null,
+    string[]? AvailableGuideResources = null);
 
 // ---- L2：受控只读扫描响应 ----
 
@@ -79,7 +83,8 @@ public sealed record McpStageMigrationResponse(
     bool? PreflightCanStart,
     string PreflightSummary,
     McpStageMigrationItemOutcome[] Items,
-    string Disclaimer);
+    string Disclaimer,
+    string? NextStepHint = null);
 
 public sealed record McpStagedQueueItemDto(
     Guid? ScanId,

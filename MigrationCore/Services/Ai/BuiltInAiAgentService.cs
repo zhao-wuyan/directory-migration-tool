@@ -1315,49 +1315,17 @@ public sealed class BuiltInAiAgentService
                - `get_scan_summary` 已返回顶层大目录（含 `nodeId` 与 `canDrillDown`）。当某个顶层或容器大目录占用很高时，请调用 `list_directory_children(scanId, nodeId, pageSize=12, minSizeMb=50)` 按需向 `canDrillDown=true` 的容器大目录逐层钻入，命中具体游戏根目录或明确业务数据目录后即停止。
                - 调用 `list_migration_candidates` 时仅需拉取第 1 页头部候选（`pageSize=12`），或传入 `parentNodeId` 聚焦特定大分支；切勿为了取全量反复翻页。
                - 严禁编造 nodeId、路径或磁盘大小；提交建议前必须使用工具返回的真实 nodeId。{stepBudgetHint}
-            6. 语言与输出格式要求：
+            6. 决策清单与结论先行规范（与外部 MCP 共用单一真相源）：
+               - 只把存在「清理 / 迁移 / 厂商原生瘦身 / 回收已有备份与隔离区」决策价值的项列入行动清单，操作系统核心（WinSxS/hiberfil/pagefile）与零碎小文件归入“系统及其他”或长期优化建议；严禁将代码项目、`.git`（含 worktree 指针文件）或开发工具安装根目录当作缓存清理；涉及可释放空间一律标注为「估算值」。
+               - 回复开头先用一段话给结论摘要（总可释放/可腾出估算、最优先 2~3 项、风险最高的一项），随后再按“现状 → 诊断 → 处方 → 预防”清晰展开。
+            7. 语言与输出格式要求：
             {languageDirective}
             {scanHint}{cleanupHint}{sceneFocusHint}
             """;
     }
 
-    private static string BuildEnvironmentPremiseHint(AiSystemEnvironmentResponse? env)
-    {
-        if (env is null || env.Drives.Length == 0)
-        {
-            return string.Empty;
-        }
-
-        string drivesSummary = string.Join("；", env.Drives.Select(d =>
-            $"{d.DriveLetter} ({d.FileSystem}, {d.DriveType}, 剩余 {FileStatsService.FormatBytes(d.FreeBytes)} / 总 {FileStatsService.FormatBytes(d.TotalBytes)}, 已用 {d.UsedPercent:F0}%{(d.IsSystemDrive ? ", 系统盘" : string.Empty)})"));
-
-        string reclaimNote = env.StorageReclaimSummary is { } reclaim
-            && (reclaim.UnverifiedBackupCount > 0 || reclaim.QuarantineBatchCount > 0 || reclaim.RecoveryRequiredCount > 0)
-            ? $"\n【已有备份与清理隔离区可释放提醒】{reclaim.SummaryNote}"
-            : string.Empty;
-
-        AiDiskVolumeInfoDto[] validTargets = env.Drives
-            .Where(d => d.SupportsSymlinkMigrationTarget)
-            .ToArray();
-
-        if (validTargets.Length == 0)
-        {
-            return $"""
-                【重要本机磁盘前提（必须优先告知用户）】
-                - 当前已检测到的磁盘：{drivesSummary}。
-                - 结论：本机目前**没有其他可用的本地固定 NTFS 目标盘**（例如仅单分区系统盘 {env.SystemDrive}），因此**暂不具备跨盘符号链接迁移条件**。
-                - 交互要求：请在**本轮回复开头第一段**就明确、温和地告知用户这一现状（说明当前暂无可迁往的其他 NTFS 盘，若要跨盘迁移需先新增分区或挂载本地 NTFS 硬盘）；同时**不要中断分析**，若用户需要或已提出空间分析请求，请直接继续分析 {env.SystemDrive} 盘的大目录分布、疑似旧缓存/重复副本、软件原生瘦身清理方案，以及未来加盘后的优先迁移规划。{reclaimNote}
-                """;
-        }
-
-        string targetList = string.Join("、", validTargets.Select(t => $"{t.DriveLetter}（剩余 {FileStatsService.FormatBytes(t.FreeBytes)}）"));
-        string symlinkPremise = env.IsAdministrator
-            ? "已以管理员身份运行（符号链接创建与 MFT 扫描权限均已完全满足，无需开启开发者模式）"
-            : env.CanCreateSymlinks
-                ? "已具备符号链接创建权限"
-                : "当前未以管理员身份运行，执行符号链接迁移与 MFT 扫描前需提醒用户以管理员身份启动";
-        return $"【当前本机磁盘前提】已检测到可用跨盘 NTFS 目标卷：{targetList}；全机卷概况：{drivesSummary}；{symlinkPremise}。{reclaimNote}";
-    }
+    private static string BuildEnvironmentPremiseHint(AiSystemEnvironmentResponse? env) =>
+        AiAnalysisGuidanceCatalog.BuildEnvironmentPremisePromptSection(env);
 
     private static string FormatArgumentsSummary(IDictionary<string, object?>? args)
     {

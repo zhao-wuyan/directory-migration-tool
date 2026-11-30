@@ -264,6 +264,7 @@ internal static class Phase4McpCases
             Require(!string.IsNullOrWhiteSpace(bridgeExe) && File.Exists(bridgeExe),
                 $"未找到已编译的 ShiftSpace.McpBridge.exe（请先构建 MoveFolder.McpBridge）");
 
+            // ---- A. 默认渐进式 3 工具路由代理模式 + Prompts + Resources + 中文免转义 + 报错自愈 ----
             var psi = new ProcessStartInfo
             {
                 FileName = bridgeExe!,
@@ -276,70 +277,413 @@ internal static class Phase4McpCases
                 StandardOutputEncoding = new UTF8Encoding(false)
             };
 
-            using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 ShiftSpace.McpBridge.exe");
-            try
+            using (Process proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 ShiftSpace.McpBridge.exe"))
             {
-                // 1. MCP initialize 握手
-                string initJson = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"phase4-test","version":"1.0"}}}""";
-                await proc.StandardInput.WriteLineAsync(initJson);
-                await proc.StandardInput.FlushAsync();
-
-                string? initReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
-                Require(!string.IsNullOrWhiteSpace(initReply), "Bridge 未返回 initialize 响应");
-                using JsonDocument initDoc = JsonDocument.Parse(initReply!);
-                Require(initDoc.RootElement.TryGetProperty("result", out JsonElement initRes)
-                    && initRes.GetProperty("serverInfo").GetProperty("name").GetString() == "shiftspace",
-                    $"initialize 响应异常：{initReply}");
-
-                // 2. notifications/initialized + tools/list
-                await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-                await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
-                await proc.StandardInput.FlushAsync();
-
-                string? listReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
-                Require(!string.IsNullOrWhiteSpace(listReply), "Bridge 未返回 tools/list 响应");
-                using JsonDocument listDoc = JsonDocument.Parse(listReply!);
-                JsonElement tools = listDoc.RootElement.GetProperty("result").GetProperty("tools");
-                var toolNames = new HashSet<string>(StringComparer.Ordinal);
-                foreach (JsonElement t in tools.EnumerateArray())
+                try
                 {
-                    string name = t.GetProperty("name").GetString() ?? string.Empty;
-                    toolNames.Add(name);
-                    if (t.TryGetProperty("annotations", out JsonElement ann)
-                        && ann.TryGetProperty("destructiveHint", out JsonElement dest))
+                    // 1. MCP initialize 握手：验证三项能力宣告、超薄 instructions 与中文原样输出
+                    string initJson = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"phase4-test","version":"1.0"}}}""";
+                    await proc.StandardInput.WriteLineAsync(initJson);
+                    await proc.StandardInput.FlushAsync();
+
+                    string? initReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(initReply), "Bridge 未返回 initialize 响应");
+                    Require(!initReply!.Contains("\\u6E05", StringComparison.OrdinalIgnoreCase),
+                        "initialize 响应应输出原样 UTF-8 中文而非 \\uXXXX 转义");
+
+                    using JsonDocument initDoc = JsonDocument.Parse(initReply);
+                    Require(initDoc.RootElement.TryGetProperty("result", out JsonElement initRes)
+                        && initRes.GetProperty("serverInfo").GetProperty("name").GetString() == "shiftspace",
+                        $"initialize 响应异常：{initReply}");
+                    JsonElement caps = initRes.GetProperty("capabilities");
+                    Require(caps.TryGetProperty("tools", out _)
+                        && caps.TryGetProperty("prompts", out _)
+                        && caps.TryGetProperty("resources", out _),
+                        $"initialize 必须同时宣告 tools / prompts / resources 能力：{initReply}");
+                    string? instructions = initRes.GetProperty("instructions").GetString();
+                    Require(!string.IsNullOrWhiteSpace(instructions)
+                        && instructions!.Length < 450
+                        && instructions.Contains("shiftspace_init", StringComparison.Ordinal),
+                        $"超薄 initialize.instructions 长度应 < 450 字符并引导调用 shiftspace_init，实际长度：{instructions?.Length}");
+
+                    // 2. notifications/initialized + tools/list（默认仅暴露 3 个路由工具）
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
+                    await proc.StandardInput.FlushAsync();
+
+                    string? listReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(listReply), "Bridge 未返回 tools/list 响应");
+                    Require(listReply!.Length < 2600, $"默认 3 工具路由模式 tools/list 应保持轻量化（<2600 字符），实际：{listReply.Length}");
+                    using JsonDocument listDoc = JsonDocument.Parse(listReply);
+                    JsonElement tools = listDoc.RootElement.GetProperty("result").GetProperty("tools");
+                    var toolNames = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (JsonElement t in tools.EnumerateArray())
                     {
-                        Require(!dest.GetBoolean(), $"工具 {name} 严禁标记 destructiveHint=true");
+                        string name = t.GetProperty("name").GetString() ?? string.Empty;
+                        toolNames.Add(name);
+                        if (t.TryGetProperty("annotations", out JsonElement ann)
+                            && ann.TryGetProperty("destructiveHint", out JsonElement dest))
+                        {
+                            Require(!dest.GetBoolean(), $"工具 {name} 严禁标记 destructiveHint=true");
+                        }
+                    }
+
+                    Require(toolNames.Count == 3
+                        && toolNames.Contains("shiftspace_init")
+                        && toolNames.Contains("shiftspace_query")
+                        && toolNames.Contains("shiftspace_propose"),
+                        $"默认模式应仅暴露 3 个路由工具，实际：{string.Join(", ", toolNames)}");
+
+                    // 3. prompts/list + prompts/get（含可选 drive 参数与未知名称报错）
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":3,"method":"prompts/list","params":{}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? promptsListReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(promptsListReply), "Bridge 未返回 prompts/list 响应");
+                    using JsonDocument promptsListDoc = JsonDocument.Parse(promptsListReply!);
+                    var promptNames = promptsListDoc.RootElement.GetProperty("result").GetProperty("prompts")
+                        .EnumerateArray().Select(p => p.GetProperty("name").GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal);
+                    Require(promptNames.Count == 4
+                        && promptNames.Contains("shiftspace_holistic_plan")
+                        && promptNames.Contains("shiftspace_migration_plan")
+                        && promptNames.Contains("shiftspace_cleanup_diagnosis")
+                        && promptNames.Contains("shiftspace_storage_report"),
+                        $"prompts/list 应包含 4 个 shiftspace_* 提示词，实际：{string.Join(", ", promptNames)}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"shiftspace_storage_report","arguments":{"drive":"D:\\"}}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? promptGetReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(promptGetReply), "Bridge 未返回 prompts/get 响应");
+                    using JsonDocument promptGetDoc = JsonDocument.Parse(promptGetReply!);
+                    string promptMsgText = promptGetDoc.RootElement.GetProperty("result").GetProperty("messages")[0].GetProperty("content").GetProperty("text").GetString() ?? string.Empty;
+                    Require(promptMsgText.Contains("D:", StringComparison.Ordinal)
+                        && promptMsgText.Contains("shiftspace MCP", StringComparison.Ordinal)
+                        && promptMsgText.Contains("严禁调用", StringComparison.Ordinal),
+                        $"prompts/get 渲染内容异常：{promptMsgText}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"unknown_prompt"}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? badPromptReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument badPromptDoc = JsonDocument.Parse(badPromptReply!);
+                    Require(badPromptDoc.RootElement.GetProperty("error").GetProperty("code").GetInt32() == -32602,
+                        $"未知 prompt 应返回 -32602，实际：{badPromptReply}");
+
+                    // 4. resources/list + resources/read（3 份按需 Markdown 手册 + 未知 URI 报错）
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":6,"method":"resources/list","params":{}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? resListReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument resListDoc = JsonDocument.Parse(resListReply!);
+                    var resUris = resListDoc.RootElement.GetProperty("result").GetProperty("resources")
+                        .EnumerateArray().Select(r => r.GetProperty("uri").GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal);
+                    Require(resUris.Count == 3
+                        && resUris.Contains(AiAnalysisGuidanceCatalog.AnalysisPlaybookUri)
+                        && resUris.Contains(AiAnalysisGuidanceCatalog.WindowsStorageMapUri)
+                        && resUris.Contains(AiAnalysisGuidanceCatalog.ReportTemplateUri),
+                        $"resources/list 应包含 3 份手册 URI，实际：{string.Join(", ", resUris)}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":7,"method":"resources/read","params":{"uri":"shiftspace://guides/windows-storage-map"}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? resReadReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument resReadDoc = JsonDocument.Parse(resReadReply!);
+                    JsonElement resContent = resReadDoc.RootElement.GetProperty("result").GetProperty("contents")[0];
+                    Require(resContent.GetProperty("mimeType").GetString() == "text/markdown"
+                        && (resContent.GetProperty("text").GetString() ?? string.Empty).Contains("WinSxS", StringComparison.Ordinal),
+                        $"resources/read 返回内容异常：{resReadReply}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":8,"method":"resources/read","params":{"uri":"shiftspace://guides/not-exist"}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? badResReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument badResDoc = JsonDocument.Parse(badResReply!);
+                    Require(badResDoc.RootElement.GetProperty("error").GetProperty("code").GetInt32() == -32602,
+                        $"未知 resource URI 应返回 -32602，实际：{badResReply}");
+
+                    // 5. 路由白名单拒绝破坏性动作 + 分桶错位/参数错误自愈 Schema + 中文免转义
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"shiftspace_query","arguments":{"action":"execute_migration"}}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? forbiddenActionReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument forbiddenDoc = JsonDocument.Parse(forbiddenActionReply!);
+                    string forbiddenText = forbiddenDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() ?? string.Empty;
+                    Require(!forbiddenText.Contains("\\u", StringComparison.Ordinal)
+                        && forbiddenText.Contains("\"errorCode\": \"UnsupportedMethod\"", StringComparison.Ordinal)
+                        && forbiddenText.Contains("\"validActions\"", StringComparison.Ordinal),
+                        $"禁止动作应返回原样中文 UnsupportedMethod + validActions，实际：{forbiddenText}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"shiftspace_query","arguments":{"action":"submit_cleanup_proposal"}}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? wrongBucketReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument wrongBucketDoc = JsonDocument.Parse(wrongBucketReply!);
+                    string wrongBucketText = wrongBucketDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() ?? string.Empty;
+                    Require(wrongBucketText.Contains("shiftspace_propose", StringComparison.Ordinal)
+                        && wrongBucketText.Contains("\"expectedSchema\"", StringComparison.Ordinal),
+                        $"分桶错位应返回引导至 shiftspace_propose 与 expectedSchema，实际：{wrongBucketText}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"shiftspace_propose","arguments":{"action":"stage_migration_items","params":{"scanId":"bad-guid","items":[]}}}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? badParamReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    using JsonDocument badParamDoc = JsonDocument.Parse(badParamReply!);
+                    string badParamText = badParamDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() ?? string.Empty;
+                    Require(badParamText.Contains("\"errorCode\": \"InvalidArgument\"", StringComparison.Ordinal)
+                        && badParamText.Contains("\"expectedSchema\"", StringComparison.Ordinal),
+                        $"参数错误应自动附带 expectedSchema 实现 1 轮自愈，实际：{badParamText}");
+
+                    await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"shiftspace_init","arguments":{"section":"report"}}}""");
+                    await proc.StandardInput.FlushAsync();
+                    string? initCallReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(initCallReply), "Bridge 未返回 shiftspace_init 响应");
+                    using JsonDocument initCallDoc = JsonDocument.Parse(initCallReply!);
+                    string initCallText = initCallDoc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString() ?? string.Empty;
+                    Require(!System.Text.RegularExpressions.Regex.IsMatch(initCallText, @"\\u[4-9][0-9a-fA-F]{3}")
+                        && !initCallText.Contains("\\u2192", StringComparison.OrdinalIgnoreCase)
+                        && !initCallText.Contains("\\u0060", StringComparison.OrdinalIgnoreCase),
+                        $"shiftspace_init 响应文本严禁包含中文/常用符号 \\uXXXX 转义：{initCallText}");
+                }
+                finally
+                {
+                    try { proc.StandardInput.Close(); } catch { }
+                    if (!proc.WaitForExit(1500))
+                    {
+                        try { proc.Kill(entireProcessTree: true); } catch { }
                     }
                 }
+            }
 
-                Require(toolNames.Count == McpControlPlaneDispatcher.AllWhitelistedTools.Length,
-                    $"Bridge 暴露工具数应为 {McpControlPlaneDispatcher.AllWhitelistedTools.Length}，实际为 {toolNames.Count}");
-                Require(toolNames.Contains("start_disk_scan")
-                    && toolNames.Contains("start_cleanup_scan")
-                    && toolNames.Contains("stage_migration_items")
-                    && toolNames.Contains("open_proposal_review")
-                    && toolNames.Contains("navigate_to_confirmation"),
-                    "Bridge 缺少四期核心受控工具");
-                Require(!toolNames.Contains("execute_migration")
-                    && !toolNames.Contains("execute_cleanup")
-                    && !toolNames.Contains("delete_files"),
-                    "Bridge 严禁注册任何破坏性执行工具");
+            // ---- B. 兼容模式 --tools=full（暴露全部 24 个强 Schema 独立工具） ----
+            var fullPsi = new ProcessStartInfo
+            {
+                FileName = bridgeExe!,
+                Arguments = "--tools=full",
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardInputEncoding = new UTF8Encoding(false),
+                StandardOutputEncoding = new UTF8Encoding(false)
+            };
 
-                // 3. 调用 get_capabilities（未开启或开启宿主均须返回合法 JSON 文本且不崩溃）
-                await proc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_capabilities","arguments":{}}}""");
-                await proc.StandardInput.FlushAsync();
-                string? callReply = await ReadLineWithTimeoutAsync(proc.StandardOutput, TimeSpan.FromSeconds(8));
-                Require(!string.IsNullOrWhiteSpace(callReply), "Bridge 未返回 tools/call 响应");
-                using JsonDocument callDoc = JsonDocument.Parse(callReply!);
-                Require(callDoc.RootElement.TryGetProperty("result", out _), $"tools/call 响应格式错误：{callReply}");
+            using (Process fullProc = Process.Start(fullPsi) ?? throw new InvalidOperationException("无法以 --tools=full 启动 ShiftSpace.McpBridge.exe"))
+            {
+                try
+                {
+                    await fullProc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""");
+                    await fullProc.StandardInput.FlushAsync();
+                    string? fullListReply = await ReadLineWithTimeoutAsync(fullProc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(fullListReply), "--tools=full 未返回 tools/list");
+                    using JsonDocument fullListDoc = JsonDocument.Parse(fullListReply!);
+                    var fullToolNames = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (JsonElement t in fullListDoc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray())
+                    {
+                        fullToolNames.Add(t.GetProperty("name").GetString() ?? string.Empty);
+                        Require(!t.GetProperty("annotations").GetProperty("destructiveHint").GetBoolean(), "全量模式所有工具 destructiveHint 必须为 false");
+                    }
+
+                    Require(fullToolNames.Count == McpControlPlaneDispatcher.AllWhitelistedTools.Length + 1,
+                        $"--tools=full 暴露工具数应为 {McpControlPlaneDispatcher.AllWhitelistedTools.Length + 1}（24 个宿主方法 + 1 个受控唤醒 launch_host_app），实际为 {fullToolNames.Count}");
+                    Require(fullToolNames.Contains("start_disk_scan")
+                        && fullToolNames.Contains("start_cleanup_scan")
+                        && fullToolNames.Contains("stage_migration_items")
+                        && fullToolNames.Contains("open_proposal_review")
+                        && fullToolNames.Contains("navigate_to_confirmation")
+                        && fullToolNames.Contains("launch_host_app"),
+                        "--tools=full 缺少四期核心受控工具或 launch_host_app");
+                    Require(!fullToolNames.Contains("execute_migration")
+                        && !fullToolNames.Contains("execute_cleanup")
+                        && !fullToolNames.Contains("delete_files"),
+                        "--tools=full 严禁注册任何破坏性执行工具");
+
+                    await fullProc.StandardInput.WriteLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_capabilities","arguments":{}}}""");
+                    await fullProc.StandardInput.FlushAsync();
+                    string? fullCallReply = await ReadLineWithTimeoutAsync(fullProc.StandardOutput, TimeSpan.FromSeconds(8));
+                    Require(!string.IsNullOrWhiteSpace(fullCallReply), "--tools=full 未返回 get_capabilities 响应");
+                    using JsonDocument fullCallDoc = JsonDocument.Parse(fullCallReply!);
+                    Require(fullCallDoc.RootElement.TryGetProperty("result", out _), $"--tools=full tools/call 响应异常：{fullCallReply}");
+                }
+                finally
+                {
+                    try { fullProc.StandardInput.Close(); } catch { }
+                    if (!fullProc.WaitForExit(1500))
+                    {
+                        try { fullProc.Kill(entireProcessTree: true); } catch { }
+                    }
+                }
+            }
+        });
+
+        await test("mcp-jit-guidance-and-single-source-of-truth-parity", async () =>
+        {
+            var singleCDriveEnv = new AiSystemEnvironmentResponse(
+                OsDescription: "Microsoft Windows 11",
+                OsVersion: "10.0.26100.0",
+                OsArchitecture: "X64",
+                SystemDrive: "C:",
+                IsAdministrator: true,
+                IsDeveloperModeEnabled: false,
+                CanCreateSymlinks: true,
+                CanUseRawNtfsMftScan: true,
+                AuthorizedScanCount: 1,
+                Drives:
+                [
+                    new AiDiskVolumeInfoDto("C:", "Windows", "Fixed", "NTFS", 500L << 30, 420L << 30, 80L << 30, 84.0, true, false, null, "系统盘")
+                ],
+                SpecialFolders: [],
+                PrivacyNotice: "test",
+                StorageReclaimSummary: new AiBackupAndQuarantineSummaryDto(1, 5L << 30, true, 0, 1, 2L << 30, "存在 1 处待验证迁移备份与 1 批隔离区文件可核实释放。"));
+
+            var toolset = new ReadOnlyAiAnalysisToolset(systemEnvironmentProvider: () => singleCDriveEnv);
+            ScanSnapshot snapC = BuildSyntheticDiskSnapshot(@"C:\", "Users", "Demo", "MyMediaArchive");
+            CleanupScanSnapshot cleanupSnap = BuildSyntheticCleanupSnapshot();
+            toolset.AuthorizeSnapshot(snapC);
+            toolset.AuthorizeCleanupSnapshot(cleanupSnap);
+
+            var stub = new StubMcpCoordinator();
+            var dispatcher = new McpControlPlaneDispatcher(toolset, stub);
+
+            // 1. get_capabilities 自动下发核心分析准则与手册资源 URI，且物理零执行权不变
+            McpIpcResponse capResp = await dispatcher.DispatchAsync(new McpIpcRequest("g1", "tok", "get_capabilities"));
+            Require(capResp.Ok && capResp.Result.HasValue, "get_capabilities 应成功");
+            McpCapabilitiesResponse? caps = JsonSerializer.Deserialize<McpCapabilitiesResponse>(capResp.Result!.Value.GetRawText(), McpControlPlaneDispatcher.JsonOptions);
+            Require(caps is not null && !caps.CanExecuteOperations, "CanExecuteOperations 必须恒为 false");
+            Require(caps!.AnalysisPlaybook is { Length: >= 6 }
+                && caps.AvailableGuideResources is { Length: 3 },
+                "get_capabilities 应下发核心分析准则与 3 个手册资源 URI");
+
+            // 2. get_migration_policy 返回完整规则、官方命令库与五段式报告规范
+            AiMigrationPolicyResponse policy = toolset.GetMigrationPolicy();
+            Require(policy.GradingAndGranularityRules is { Length: >= 6 }
+                && policy.OfficialNativeCommands is { Length: >= 4 }
+                && !string.IsNullOrWhiteSpace(policy.ReportStructureGuide),
+                "get_migration_policy 应下发完整按需规则、官方命令与报告结构规范");
+
+            // 3. get_system_environment 自动填充单盘前提、管理员免开发者模式与已有备份提示
+            AiSystemEnvironmentResponse env = toolset.GetSystemEnvironment();
+            Require(env.EnvironmentHints is { Length: >= 3 }
+                && env.EnvironmentHints.Any(h => h.Contains("暂不具备跨盘符号链接迁移条件", StringComparison.Ordinal))
+                && env.EnvironmentHints.Any(h => h.Contains("管理员身份运行", StringComparison.Ordinal))
+                && env.EnvironmentHints.Any(h => h.Contains("待验证迁移备份", StringComparison.Ordinal)),
+                $"get_system_environment 应生成完整动态 EnvironmentHints，实际：{string.Join(" | ", env.EnvironmentHints ?? [])}");
+
+            // 4. 扫描摘要与元数据画像携带场景微护栏
+            AiScanSummaryResponse scanSummary = toolset.GetScanSummary(snapC.ScanId);
+            Require(!string.IsNullOrWhiteSpace(scanSummary.AnalysisHint), "get_scan_summary 应携带 AnalysisHint");
+            AiUnknownDirectoryMetadataResponse unknownMeta = toolset.InspectUnknownDirectoryMetadata(snapC.ScanId, 3);
+            Require(!string.IsNullOrWhiteSpace(unknownMeta.AnalysisHint)
+                && unknownMeta.AnalysisHint!.Contains("latestFileLastWriteUtc", StringComparison.Ordinal),
+                "inspect_unknown_directory_metadata 应提醒以 latestFileLastWriteUtc 判断活跃度");
+            AiCleanupScanSummaryResponse cleanupSummary = toolset.GetCleanupScanSummary(cleanupSnap.CleanupScanId);
+            Require(!string.IsNullOrWhiteSpace(cleanupSummary.AnalysisHint), "get_cleanup_scan_summary 应携带 AnalysisHint");
+
+            // 5. 清理建议提交携带下一步审阅窗引导
+            AiCleanupProposalReceipt cleanupReceipt = toolset.SubmitCleanupProposal(new AiCleanupProposalRequest(
+                SchemaVersion: 1,
+                ClientRequestId: "jit-hint-check-1",
+                ScanId: snapC.ScanId,
+                CleanupScanId: cleanupSnap.CleanupScanId,
+                PolicyVersion: MigrationSafetyPolicy.CurrentPolicyVersion,
+                Items: [new AiCleanupProposalItemInput("RuleMatched", "sys-temp-24h", null, "QuarantineSameVolume", 1, "临时文件可安全清理", null)]));
+            Require(!string.IsNullOrWhiteSpace(cleanupReceipt.NextStepHint)
+                && cleanupReceipt.NextStepHint!.Contains("open_proposal_review", StringComparison.Ordinal),
+                "submit_cleanup_proposal 应携带 open_proposal_review 下一步引导");
+        });
+
+        await test("mcp-host-launch-registry-security-cooldown-and-polling", async () =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ShiftSpaceHostLaunchTest_" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string regPath = Path.Combine(tempDir, "mcp-host.json");
+                string sessionPath = Path.Combine(tempDir, "mcp-session.dat");
+                string fakeExe = Path.Combine(tempDir, "清移空间助手-test.exe");
+                File.WriteAllText(fakeExe, "stub", Encoding.UTF8);
+
+                var tokenStore = new McpSessionTokenStore(sessionPath);
+                var pipeClient = new McpNamedPipeClient(tokenStore, connectTimeoutMs: 500);
+
+                // 1. 未登记时禁止启动
+                var registry = new McpHostLaunchRegistry(regPath);
+                McpHostLaunchCheckResult missingCheck = registry.CheckLaunchEligibility();
+                Require(!missingCheck.CanLaunch && missingCheck.ReasonCode == McpErrorCodes.AppUnavailable,
+                    $"未登记时应返回 AppUnavailable，实际：{missingCheck}");
+
+                // 2. Enabled=false 或 AllowLaunchHost=false 必须拒绝
+                registry.WriteRegistration(enabled: false, allowLaunchHost: true, executablePathOverride: fakeExe);
+                McpHostLaunchCheckResult disabledCheck = registry.CheckLaunchEligibility();
+                Require(!disabledCheck.CanLaunch && disabledCheck.ReasonCode == McpErrorCodes.McpDisabled,
+                    $"Enabled=false 必须返回 McpDisabled，实际：{disabledCheck}");
+
+                registry.WriteRegistration(enabled: true, allowLaunchHost: false, executablePathOverride: fakeExe);
+                McpHostLaunchCheckResult deniedCheck = registry.CheckLaunchEligibility();
+                Require(!deniedCheck.CanLaunch && deniedCheck.ReasonCode == McpErrorCodes.PermissionDenied,
+                    $"AllowLaunchHost=false 必须返回 PermissionDenied，实际：{deniedCheck}");
+
+                // 3. Shell / 脚本宿主程序（cmd.exe）必须被硬拦截
+                string fakeCmd = Path.Combine(tempDir, "cmd.exe");
+                File.WriteAllText(fakeCmd, "stub", Encoding.UTF8);
+                registry.WriteRegistration(enabled: true, allowLaunchHost: true, executablePathOverride: fakeCmd);
+                McpHostLaunchCheckResult shellCheck = registry.CheckLaunchEligibility();
+                Require(!shellCheck.CanLaunch && shellCheck.ReasonCode == McpErrorCodes.PermissionDenied,
+                    $"cmd.exe 必须命中安全排除清单被拦截，实际：{shellCheck}");
+
+                // 4. 便携版 exe 被移动/删除时应友好返回 NotFound
+                registry.WriteRegistration(enabled: true, allowLaunchHost: true, executablePathOverride: Path.Combine(tempDir, "MovedApp.exe"));
+                McpHostLaunchCheckResult movedCheck = registry.CheckLaunchEligibility();
+                Require(!movedCheck.CanLaunch && movedCheck.ReasonCode == McpErrorCodes.NotFound,
+                    $"不存在的主程序路径应返回 NotFound，实际：{movedCheck}");
+
+                // 5. 合法登记校验通过 + UAC 取消 + 30 秒冷却保护
+                registry.WriteRegistration(enabled: true, allowLaunchHost: true, executablePathOverride: fakeExe);
+                McpHostLaunchCheckResult validCheck = registry.CheckLaunchEligibility();
+                Require(validCheck.CanLaunch && string.Equals(validCheck.ExecutablePath, fakeExe, StringComparison.OrdinalIgnoreCase),
+                    $"合法登记应校验通过，实际：{validCheck}");
+
+                int launchCalls = 0;
+                var cancelRegistry = new McpHostLaunchRegistry(
+                    regPath,
+                    cooldown: TimeSpan.FromSeconds(30),
+                    launcherOverride: _ =>
+                    {
+                        launchCalls++;
+                        return new McpHostLaunchRegistry.McpHostLaunchTriggerResult(Started: false, CancelledByUser: true);
+                    });
+
+                McpHostLaunchOutcome cancelOutcome = await cancelRegistry.LaunchAndWaitAsync(pipeClient, waitSeconds: 3);
+                Require(!cancelOutcome.Ok && cancelOutcome.Status == "uac_cancelled" && launchCalls == 1,
+                    $"用户取消 UAC 应返回 uac_cancelled，实际：{cancelOutcome}");
+
+                McpHostLaunchOutcome cooldownOutcome = await cancelRegistry.LaunchAndWaitAsync(pipeClient, waitSeconds: 3);
+                Require(!cooldownOutcome.Ok && cooldownOutcome.Status == "cooldown" && launchCalls == 1,
+                    $"30 秒冷却期内再次请求应返回 cooldown 且不重复拉起，实际：{cooldownOutcome}");
+
+                // 6. 模拟成功拉起后宿主管道上线 -> 轮询检测到 launched_and_ready；再次调用直接返回 already_running 不弹 UAC
+                var toolset = new ReadOnlyAiAnalysisToolset();
+                var stub = new StubMcpCoordinator();
+                var dispatcher = new McpControlPlaneDispatcher(toolset, stub);
+                using var server = new McpNamedPipeServer(dispatcher, tokenStore);
+                int realLaunchCalls = 0;
+                var pollingRegistry = new McpHostLaunchRegistry(
+                    regPath,
+                    cooldown: TimeSpan.FromSeconds(30),
+                    launcherOverride: exePath =>
+                    {
+                        realLaunchCalls++;
+                        _ = Task.Run(async () =>
+                        {
+                            await Task.Delay(200);
+                            server.Start();
+                        });
+                        return new McpHostLaunchRegistry.McpHostLaunchTriggerResult(Started: true, CancelledByUser: false);
+                    });
+
+                McpHostLaunchOutcome launched = await pollingRegistry.LaunchAndWaitAsync(pipeClient, waitSeconds: 6);
+                Require(launched.Ok && launched.Status == "launched_and_ready" && launched.HostReady && realLaunchCalls == 1,
+                    $"拉起后管道上线应返回 launched_and_ready，实际：{launched}");
+
+                McpHostLaunchOutcome already = await pollingRegistry.LaunchAndWaitAsync(pipeClient, waitSeconds: 3);
+                Require(already.Ok && already.Status == "already_running" && already.AlreadyRunning && realLaunchCalls == 1,
+                    $"主程序已在运行时应直接返回 already_running 且不触发新启动，实际：{already}");
             }
             finally
             {
-                try { proc.StandardInput.Close(); } catch { }
-                if (!proc.WaitForExit(1500))
-                {
-                    try { proc.Kill(entireProcessTree: true); } catch { }
-                }
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
         });
 

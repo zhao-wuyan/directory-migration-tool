@@ -20,7 +20,8 @@ public sealed record McpStarterPromptItem(
     string Title,
     string Badge,
     string Summary,
-    string PromptText);
+    string PromptText,
+    string PromptName = "");
 
 public partial class AiAssistantViewModel
 {
@@ -31,6 +32,7 @@ public partial class AiAssistantViewModel
 
     private readonly McpSettingsStore _mcpSettingsStore = new();
     private readonly McpSessionTokenStore _mcpSessionTokenStore = new();
+    private readonly McpHostLaunchRegistry _mcpHostLaunchRegistry = new();
     private McpNamedPipeServer? _mcpServer;
     private IMcpHostCoordinator? _mcpCoordinator;
     private AiProposalReviewWindow? _mcpReviewWindow;
@@ -77,6 +79,9 @@ public partial class AiAssistantViewModel
     private bool _mcpAllowBringToFront;
 
     [ObservableProperty]
+    private bool _mcpAllowLaunchHost = true;
+
+    [ObservableProperty]
     private string _mcpStatusDetailText = "本地 MCP 服务未开启。开启后仅通过受限本机 Named Pipe 通信，不监听任何网络端口。";
 
     [ObservableProperty]
@@ -95,66 +100,34 @@ public partial class AiAssistantViewModel
     [NotifyPropertyChangedFor(nameof(HasMcpCopyFeedback))]
     private string _mcpCopyFeedbackMessage = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(McpCopyFeedbackFg))]
+    private bool _isMcpCopyFeedbackError;
+
     public bool HasMcpCopyFeedback => !string.IsNullOrWhiteSpace(McpCopyFeedbackMessage);
+    public string McpCopyFeedbackFg => IsMcpCopyFeedbackError ? "#B91C1C" : "#0F7B4B";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasMcpPromptCopyFeedback))]
     private string _mcpPromptCopyFeedbackMessage = string.Empty;
 
-    public bool HasMcpPromptCopyFeedback => !string.IsNullOrWhiteSpace(McpPromptCopyFeedbackMessage);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(McpPromptCopyFeedbackFg))]
+    private bool _isMcpPromptCopyFeedbackError;
 
-    private const string McpStarterPromptSafetyFooter =
-        "安全红线：本次磁盘空间诊断/清理/迁移任务仅允许使用 shiftspace MCP 工具，严禁调用 PowerShell / CMD / Bash 或其他本地工具自行清理、删除、移动磁盘文件或创建符号链接，也严禁读取磁盘文件内容（此约束仅针对本次磁盘清理与迁移任务，不影响我在当前项目工作区的正常开发与文件操作）；若 shiftspace MCP 暂时不可用，请直接告知原因并等待我处理。";
+    public bool HasMcpPromptCopyFeedback => !string.IsNullOrWhiteSpace(McpPromptCopyFeedbackMessage);
+    public string McpPromptCopyFeedbackFg => IsMcpPromptCopyFeedbackError ? "#B91C1C" : "#0F7B4B";
 
     public IReadOnlyList<McpStarterPromptItem> McpStarterPrompts { get; } =
-    [
-        new(
-            Key: "holistic",
-            Title: "综合腾空间（推荐）",
-            Badge: "清理 + 迁移",
-            Summary: "先盘点磁盘与备份，再扫 C 盘和垃圾清理，汇总方案并弹出审阅窗",
-            PromptText:
-                "请调用 shiftspace MCP 帮我做一次完整的空间诊断与腾空间规划：\n" +
-                "1. 先检查能力边界与本机磁盘环境（包含已有备份与隔离区可回收空间）；\n" +
-                "2. 对 C 盘执行只读磁盘扫描，并同步触发全盘垃圾清理扫描；\n" +
-                "3. 结合结果区分「适合直接清理的 1/2/3 档及疑似残留」与「适合无感迁移到数据盘的 L1/L2/L3 大目录」；\n" +
-                "4. 将稳妥的清理与迁移建议提交到审阅收件箱，然后调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口由我逐项勾选确认。\n" +
-                McpStarterPromptSafetyFooter),
-        new(
-            Key: "migration",
-            Title: "C 盘大目录无感迁移",
-            Badge: "迁移规划",
-            Summary: "找出 C 盘安全可迁移大目录，暂存到待迁移清单并跑安全预检",
-            PromptText:
-                "请调用 shiftspace MCP 帮我规划 C 盘大目录无感迁移：\n" +
-                "1. 查看本机磁盘环境，推荐空间充足的 NTFS 数据盘作为目标卷；\n" +
-                "2. 对 C 盘执行只读扫描，钻取占用最大的热点目录与 L1/L2/L3 安全迁移候选；\n" +
-                "3. 给出按优先级排序的迁移方案和需提前关闭的进程提醒；\n" +
-                "4. 将稳妥的候选目录通过 stage_migration_items 暂存到待迁移清单并自动运行只读安全预检，最后调用 navigate_to_confirmation(target='migration_queue') 引导我到待迁移清单核对确认。\n" +
-                McpStarterPromptSafetyFooter),
-        new(
-            Key: "cleanup",
-            Title: "全盘垃圾清理诊断",
-            Badge: "安全清理",
-            Summary: "按 1/2/3 档和疑似残留分类梳理可释放空间，弹出统一审阅窗",
-            PromptText:
-                "请调用 shiftspace MCP 触发全盘只读垃圾清理扫描：\n" +
-                "1. 按 1 档建议 / 2 档按需 / 3 档谨慎汇总可释放空间、进程占用与清理代价说明；\n" +
-                "2. 如发现可疑的大体积缓存或残留目录，一并结合元数据画像核实（不读取文件内容）；\n" +
-                "3. 通过 submit_cleanup_proposal 提交清理建议，并调用 open_proposal_review 弹出「AI 建议统一审阅与添加」窗口让我勾选确认。\n" +
-                McpStarterPromptSafetyFooter),
-        new(
-            Key: "readonly-audit",
-            Title: "纯只读空间盘点报告",
-            Badge: "只看不改",
-            Summary: "仅输出磁盘占用结构与优化建议，不修改清单也不弹窗",
-            PromptText:
-                "请调用 shiftspace MCP 仅执行只读空间盘点（不要修改待迁移清单，也不要弹窗或跳转页面）：\n" +
-                "1. 汇总各磁盘容量余量、常用系统文件夹所在盘符以及已有备份/隔离区占用；\n" +
-                "2. 对 C 盘执行只读扫描并逐层钻取前几大热点目录；\n" +
-                "3. 输出一份清晰的空间占用结构报告，以及按风险等级（L1/L2/L3）分类的清理与迁移建议清单供我参考。\n" +
-                McpStarterPromptSafetyFooter)
-    ];
+        MigrationCore.Services.Ai.AiAnalysisGuidanceCatalog.McpPrompts
+            .Select(p => new McpStarterPromptItem(
+                Key: p.StarterKey,
+                Title: p.Title,
+                Badge: p.Badge,
+                Summary: p.Summary,
+                PromptText: MigrationCore.Services.Ai.AiAnalysisGuidanceCatalog.RenderPromptText(p),
+                PromptName: p.Name))
+            .ToArray();
 
     public string McpStatusBadgeText => IsMcpEnabled && _mcpServer?.IsRunning == true ? "已开启 · 本机受限管道" : "已关闭";
     public string McpStatusBadgeBg => IsMcpEnabled && _mcpServer?.IsRunning == true ? "#ECFDF5" : "#F8FAFC";
@@ -179,12 +152,15 @@ public partial class AiAssistantViewModel
             McpAllowQueueStaging = saved.AllowQueueStaging;
             McpAllowUiNavigation = saved.AllowUiNavigation;
             McpAllowBringToFront = saved.AllowBringToFront;
+            McpAllowLaunchHost = saved.AllowLaunchHost;
             IsMcpEnabled = saved.Enabled;
         }
         finally
         {
             _suppressMcpSettingsSave = false;
         }
+
+        SyncHostLaunchRegistration(saved.Enabled, saved.AllowLaunchHost);
 
         if (saved.Enabled)
         {
@@ -203,7 +179,8 @@ public partial class AiAssistantViewModel
         AllowQueueStaging: McpAllowQueueStaging,
         AllowUiNavigation: McpAllowUiNavigation,
         AllowBringToFront: McpAllowBringToFront,
-        CanExecuteDestructiveOperations: false);
+        CanExecuteDestructiveOperations: false,
+        AllowLaunchHost: McpAllowLaunchHost);
 
     partial void OnIsMcpEnabledChanged(bool value)
     {
@@ -224,6 +201,7 @@ public partial class AiAssistantViewModel
     partial void OnMcpAllowQueueStagingChanged(bool value) { if (!_suppressMcpSettingsSave) PersistMcpSettings(); }
     partial void OnMcpAllowUiNavigationChanged(bool value) { if (!_suppressMcpSettingsSave) PersistMcpSettings(); }
     partial void OnMcpAllowBringToFrontChanged(bool value) { if (!_suppressMcpSettingsSave) PersistMcpSettings(); }
+    partial void OnMcpAllowLaunchHostChanged(bool value) { if (!_suppressMcpSettingsSave) PersistMcpSettings(); }
 
     private void PersistMcpSettings()
     {
@@ -234,7 +212,21 @@ public partial class AiAssistantViewModel
                 AllowScanTrigger: McpAllowScanTrigger,
                 AllowQueueStaging: McpAllowQueueStaging,
                 AllowUiNavigation: McpAllowUiNavigation,
-                AllowBringToFront: McpAllowBringToFront));
+                AllowBringToFront: McpAllowBringToFront,
+                AllowLaunchHost: McpAllowLaunchHost));
+            SyncHostLaunchRegistration(IsMcpEnabled, McpAllowLaunchHost);
+        }
+        catch
+        {
+        }
+    }
+
+    private void SyncHostLaunchRegistration(bool enabled, bool allowLaunchHost)
+    {
+        if (SuppressAutoInitializeMcpHostForTests) return;
+        try
+        {
+            _mcpHostLaunchRegistry.WriteRegistration(enabled, allowLaunchHost);
         }
         catch
         {
@@ -386,45 +378,50 @@ public partial class AiAssistantViewModel
     }
 
     [RelayCommand]
-    private void CopyMcpConfigJson()
+    private async Task CopyMcpConfigJsonAsync()
     {
         if (!IsMcpEnabled || !IsMcpBridgeReady || string.IsNullOrWhiteSpace(McpConfigJsonPreview))
         {
+            IsMcpCopyFeedbackError = false;
             McpCopyFeedbackMessage = string.Empty;
             McpFeedbackMessage = "请先开启上方的「本地 MCP 服务」开关并等待 ShiftSpace.McpBridge.exe 释放就绪后再复制配置。";
             return;
         }
 
-        try
+        SafeClipboardHelper.ClipboardWriteResult result = await SafeClipboardHelper.TrySetTextAsync(McpConfigJsonPreview);
+        if (result.Succeeded)
         {
-            Clipboard.SetText(McpConfigJsonPreview);
+            IsMcpCopyFeedbackError = false;
             McpCopyFeedbackMessage = "✓ 已复制到剪贴板";
             McpFeedbackMessage = "已复制外部 Agent MCP 配置 JSON 到剪贴板（支持 Claude Desktop / Cursor / Codex / Antigravity）。";
         }
-        catch (Exception ex)
+        else
         {
-            McpCopyFeedbackMessage = $"复制失败：{ex.Message}";
+            IsMcpCopyFeedbackError = true;
+            McpCopyFeedbackMessage = $"复制失败：{result.ErrorMessage}";
             McpFeedbackMessage = McpCopyFeedbackMessage;
         }
     }
 
     [RelayCommand]
-    private void CopyMcpStarterPrompt(McpStarterPromptItem? item)
+    private async Task CopyMcpStarterPromptAsync(McpStarterPromptItem? item)
     {
         if (item is null || string.IsNullOrWhiteSpace(item.PromptText))
         {
             return;
         }
 
-        try
+        SafeClipboardHelper.ClipboardWriteResult result = await SafeClipboardHelper.TrySetTextAsync(item.PromptText);
+        if (result.Succeeded)
         {
-            Clipboard.SetText(item.PromptText);
+            IsMcpPromptCopyFeedbackError = false;
             McpPromptCopyFeedbackMessage = $"✓ 已复制「{item.Title}」提示词，直接粘贴给外部 AI 即可触发";
             McpFeedbackMessage = McpPromptCopyFeedbackMessage;
         }
-        catch (Exception ex)
+        else
         {
-            McpPromptCopyFeedbackMessage = $"复制提示词失败：{ex.Message}";
+            IsMcpPromptCopyFeedbackError = true;
+            McpPromptCopyFeedbackMessage = $"复制提示词失败：{result.ErrorMessage}";
             McpFeedbackMessage = McpPromptCopyFeedbackMessage;
         }
     }

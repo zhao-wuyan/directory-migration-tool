@@ -22,6 +22,7 @@ public partial class McpWireJsonContext : JsonSerializerContext;
     WriteIndented = true,
     PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(McpSessionDescriptor))]
+[JsonSerializable(typeof(McpHostLaunchRegistration))]
 public partial class McpSessionJsonContext : JsonSerializerContext;
 
 /// <summary>
@@ -47,6 +48,16 @@ public sealed record McpSessionDescriptor(
     string UserSid,
     DateTimeOffset CreatedAtUtc,
     string? HostExecutablePath = null);
+
+/// <summary>
+/// 持久化受当前用户 ACL 保护的主程序路径登记（仅用于外部 MCP 显式调用 launch_host_app 时发起 UAC 启动请求）。
+/// </summary>
+public sealed record McpHostLaunchRegistration(
+    bool Enabled,
+    bool AllowLaunchHost,
+    string HostExecutablePath,
+    string UserSid,
+    DateTimeOffset UpdatedAtUtc);
 
 /// <summary>
 /// 本地 Named Pipe JSON-RPC 请求帧。

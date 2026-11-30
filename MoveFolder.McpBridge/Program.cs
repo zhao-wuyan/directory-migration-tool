@@ -2,19 +2,27 @@ using System.Buffers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using MigrationCore.Services.Ai;
 using MigrationCore.Services.Mcp;
 using MoveFolder.McpBridge;
 
 // 零反射 NativeAOT 本地 stdio MCP JSON-RPC 2.0 桥接进程：
-// - stdout 严格仅输出单行 UTF-8 MCP JSON-RPC 帧；
+// - stdout 严格仅输出单行 UTF-8 MCP JSON-RPC 帧（启用 CJK 免转义编码，避免 \uXXXX 膨胀）；
 // - 所有异常与诊断仅输出至 stderr；
+// - 默认启用渐进式 3 工具路由代理模式（shiftspace_init / shiftspace_query / shiftspace_propose），
+//   并支持 --tools=full 启动参数兼容 24 个独立工具直出；
+// - 同步实现 MCP Prompts（4 个 shiftspace_*）与 MCP Resources（3 份按需手册）；
 // - 通过受限 Named Pipe + DPAPI 会话令牌转发至高完整性宿主，物理零执行权。
+bool fullToolsMode = args.Any(a =>
+    a.Equals("--tools=full", StringComparison.OrdinalIgnoreCase)
+    || a.Equals("--full-tools", StringComparison.OrdinalIgnoreCase));
+
 string serverVersion = typeof(DirectoryMigrationMcpTools).Assembly
     .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?
     .Split('+')[0] ?? "2.0.0";
 
 var client = new McpNamedPipeClient();
-var tools = new DirectoryMigrationMcpTools(client);
+var tools = new DirectoryMigrationMcpTools(client, fullToolsMode);
 
 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 using var stdin = new StreamReader(Console.OpenStandardInput(), utf8NoBom, detectEncodingFromByteOrderMarks: true, bufferSize: 16384);
@@ -137,6 +145,15 @@ static async Task<string?> ProcessLineAsync(
                         w.WriteStartObject();
                         w.WriteBoolean("listChanged", false);
                         w.WriteEndObject();
+                        w.WritePropertyName("prompts");
+                        w.WriteStartObject();
+                        w.WriteBoolean("listChanged", false);
+                        w.WriteEndObject();
+                        w.WritePropertyName("resources");
+                        w.WriteStartObject();
+                        w.WriteBoolean("subscribe", false);
+                        w.WriteBoolean("listChanged", false);
+                        w.WriteEndObject();
                         w.WriteEndObject();
                         w.WritePropertyName("serverInfo");
                         w.WriteStartObject();
@@ -156,27 +173,67 @@ static async Task<string?> ProcessLineAsync(
                     });
 
                 case "tools/list":
-                    return BuildResultResponse(requestId, DirectoryMigrationMcpTools.WriteToolsListResult);
+                    return BuildResultResponse(requestId, tools.WriteToolsListResult);
 
                 case "resources/list":
-                    return BuildResultResponse(requestId, w =>
+                    return BuildResultResponse(requestId, DirectoryMigrationMcpTools.WriteResourcesListResult);
+
+                case "resources/read":
+                {
+                    if (paramsEl is not { ValueKind: JsonValueKind.Object } readParams
+                        || !readParams.TryGetProperty("uri", out JsonElement uriEl)
+                        || uriEl.ValueKind != JsonValueKind.String)
                     {
-                        w.WriteStartObject();
-                        w.WritePropertyName("resources");
-                        w.WriteStartArray();
-                        w.WriteEndArray();
-                        w.WriteEndObject();
-                    });
+                        return BuildErrorResponse(requestId, -32602, "Invalid params: missing resource uri.");
+                    }
+
+                    string uri = uriEl.GetString() ?? string.Empty;
+                    McpGuideResourceSpec? resource = AiAnalysisGuidanceCatalog.FindResourceByUri(uri);
+                    if (resource is null)
+                    {
+                        return BuildErrorResponse(
+                            requestId,
+                            -32602,
+                            $"Unknown resource uri: {uri}. Available: {string.Join(", ", AiAnalysisGuidanceCatalog.AvailableGuideResourceUris)}");
+                    }
+
+                    return BuildResultResponse(requestId, w => DirectoryMigrationMcpTools.WriteResourceReadResult(w, resource));
+                }
 
                 case "prompts/list":
-                    return BuildResultResponse(requestId, w =>
+                    return BuildResultResponse(requestId, DirectoryMigrationMcpTools.WritePromptsListResult);
+
+                case "prompts/get":
+                {
+                    if (paramsEl is not { ValueKind: JsonValueKind.Object } promptParams
+                        || !promptParams.TryGetProperty("name", out JsonElement nameEl)
+                        || nameEl.ValueKind != JsonValueKind.String)
                     {
-                        w.WriteStartObject();
-                        w.WritePropertyName("prompts");
-                        w.WriteStartArray();
-                        w.WriteEndArray();
-                        w.WriteEndObject();
-                    });
+                        return BuildErrorResponse(requestId, -32602, "Invalid params: missing prompt name.");
+                    }
+
+                    string promptName = nameEl.GetString() ?? string.Empty;
+                    McpPromptSpec? prompt = AiAnalysisGuidanceCatalog.FindPromptByName(promptName);
+                    if (prompt is null)
+                    {
+                        string availableNames = string.Join(", ", AiAnalysisGuidanceCatalog.McpPrompts.Select(x => x.Name));
+                        return BuildErrorResponse(
+                            requestId,
+                            -32602,
+                            $"Unknown prompt name: {promptName}. Available: {availableNames}");
+                    }
+
+                    string? driveArg = null;
+                    if (promptParams.TryGetProperty("arguments", out JsonElement promptArgs)
+                        && promptArgs.ValueKind == JsonValueKind.Object
+                        && promptArgs.TryGetProperty("drive", out JsonElement driveEl)
+                        && driveEl.ValueKind == JsonValueKind.String)
+                    {
+                        driveArg = driveEl.GetString();
+                    }
+
+                    return BuildResultResponse(requestId, w => DirectoryMigrationMcpTools.WritePromptGetResult(w, prompt, driveArg));
+                }
 
                 case "tools/call":
                 {
@@ -188,7 +245,7 @@ static async Task<string?> ProcessLineAsync(
                     }
 
                     string toolName = nameEl.GetString() ?? string.Empty;
-                    if (!DirectoryMigrationMcpTools.IsWhitelisted(toolName))
+                    if (!tools.IsExposedTool(toolName))
                     {
                         return BuildErrorResponse(requestId, -32602, $"Unknown or forbidden tool: {toolName}");
                     }
@@ -226,7 +283,7 @@ static async Task<string?> ProcessLineAsync(
 static string BuildResultResponse(JsonElement? id, Action<Utf8JsonWriter> writeResult)
 {
     var buffer = new ArrayBufferWriter<byte>();
-    using (var writer = new Utf8JsonWriter(buffer))
+    using (var writer = new Utf8JsonWriter(buffer, DirectoryMigrationMcpTools.CompactWriterOptions))
     {
         writer.WriteStartObject();
         writer.WriteString("jsonrpc", "2.0");
@@ -241,7 +298,7 @@ static string BuildResultResponse(JsonElement? id, Action<Utf8JsonWriter> writeR
 static string BuildErrorResponse(JsonElement? id, int code, string message)
 {
     var buffer = new ArrayBufferWriter<byte>();
-    using (var writer = new Utf8JsonWriter(buffer))
+    using (var writer = new Utf8JsonWriter(buffer, DirectoryMigrationMcpTools.CompactWriterOptions))
     {
         writer.WriteStartObject();
         writer.WriteString("jsonrpc", "2.0");

@@ -235,7 +235,9 @@ public sealed class McpControlPlaneDispatcher
             AuthorizedScopes: baseCaps.AuthorizedScopes,
             AvailableTools: activeTools.ToArray(),
             LockedForbiddenOperations: LockedForbiddenOperations,
-            Disclaimer: baseCaps.Disclaimer + " 外部 MCP 仅允许触发只读扫描、提交建议/暂存待迁移清单及引导至待确认页面，绝无任何执行迁移、清理或删除权限。");
+            Disclaimer: baseCaps.Disclaimer + " 外部 MCP 仅允许触发只读扫描、提交建议/暂存待迁移清单及引导至待确认页面，绝无任何执行迁移、清理或删除权限。",
+            AnalysisPlaybook: AiAnalysisGuidanceCatalog.CorePlaybookRules,
+            AvailableGuideResources: AiAnalysisGuidanceCatalog.AvailableGuideResourceUris);
     }
 
     private async Task<McpScanJobResult> HandleStartDiskScanAsync(JsonElement? args, McpPermissionsSnapshot perms, CancellationToken ct)

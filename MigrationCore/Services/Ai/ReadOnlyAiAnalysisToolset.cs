@@ -269,7 +269,10 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
     {
         if (_systemEnvironmentProvider is not null)
         {
-            return _systemEnvironmentProvider();
+            AiSystemEnvironmentResponse provided = _systemEnvironmentProvider();
+            return provided.EnvironmentHints is { Length: > 0 }
+                ? provided
+                : provided with { EnvironmentHints = AiAnalysisGuidanceCatalog.BuildEnvironmentGuidanceHints(provided) };
         }
 
         int authorizedCount;
@@ -352,7 +355,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
             TargetCandidates: targets,
             Disclaimer: MandatoryDisclaimer,
             RootNodeId: snapshot.RootNodeId,
-            TopLevelDirectories: topLevelDirs);
+            TopLevelDirectories: topLevelDirs,
+            AnalysisHint: AiAnalysisGuidanceCatalog.DiskScanAnalysisHint);
     }
 
     public AiDirectoryChildrenResponse ListDirectoryChildren(Guid scanId, int nodeId, string? cursor = null, int pageSize = 30, long minSizeMb = 0)
@@ -815,7 +819,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
             DirectoryPurpose: exp?.Purpose,
             ReadOnlyNotice: "仅基于内存扫描快照元数据聚合，绝未读取任何文件内容；结论仅供参考，请自行在资源管理器核实。",
             DirectoryLastWriteUtc: ToUtcDateTimeOffsetOrNull(root.LastWriteUtcTicks),
-            LatestFileLastWriteUtc: ToUtcDateTimeOffsetOrNull(latestFileWriteTicks));
+            LatestFileLastWriteUtc: ToUtcDateTimeOffsetOrNull(latestFileWriteTicks),
+            AnalysisHint: AiAnalysisGuidanceCatalog.UnknownDirectoryAnalysisHint);
     }
 
     private static DateTimeOffset? ToUtcDateTimeOffsetOrNull(long utcTicks) =>
@@ -865,7 +870,10 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
                 SafetyReasonCodes.L1VerifiedAppRule,
                 SafetyReasonCodes.L2VendorNativeGuidance,
                 SafetyReasonCodes.L3PersonalOrUnlistedConfirm
-            ]);
+            ],
+            GradingAndGranularityRules: AiAnalysisGuidanceCatalog.CorePlaybookRules,
+            OfficialNativeCommands: AiAnalysisGuidanceCatalog.OfficialNativeCommands,
+            ReportStructureGuide: AiAnalysisGuidanceCatalog.ReportTemplateMarkdown);
     }
 
     public AiMigrationProposalReceipt SubmitMigrationProposal(AiMigrationProposalRequest request)
@@ -1176,7 +1184,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset : IAiAnalysisToolset
             BlockedByPolicyCount: blockedByPolicyCount,
             RejectedCount: rejectedCount,
             Items: evaluatedItems.ToArray(),
-            Disclaimer: MandatoryDisclaimer);
+            Disclaimer: MandatoryDisclaimer,
+            NextStepHint: acceptedCount > 0 ? AiAnalysisGuidanceCatalog.MigrationProposalNextStepHint : null);
 
         Inbox.Record(receipt, digest);
         return receipt;

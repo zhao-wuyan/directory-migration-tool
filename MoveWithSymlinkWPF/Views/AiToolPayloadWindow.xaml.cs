@@ -4,6 +4,7 @@ using System.Text.Unicode;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.ViewModels;
 
 namespace MoveWithSymlinkWPF.Views;
@@ -80,17 +81,12 @@ public partial class AiToolPayloadWindow : Window
         StatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(fgHex));
     }
 
-    private void CopyPayloadButton_OnClick(object sender, RoutedEventArgs e)
+    private async void CopyPayloadButton_OnClick(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            Clipboard.SetText(_formattedPayload);
-            CopyFeedbackText.Text = "✓ 已复制到剪贴板";
-        }
-        catch
-        {
-            CopyFeedbackText.Text = "复制失败，请手动选中文本框内容复制";
-        }
+        SafeClipboardHelper.ClipboardWriteResult result = await SafeClipboardHelper.TrySetTextAsync(_formattedPayload);
+        CopyFeedbackText.Text = result.Succeeded
+            ? "✓ 已复制到剪贴板"
+            : "复制失败，请手动选中文本框内容复制";
     }
 
     private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Close();

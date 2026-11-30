@@ -27,7 +27,8 @@ public sealed partial class ReadOnlyAiAnalysisToolset
             OnDemandRuleCount: snapshot.Rules.Count(r => r.Rule.Tier == CleanupRecommendationTier.OnDemand),
             CautionRuleCount: snapshot.Rules.Count(r => r.Rule.Tier == CleanupRecommendationTier.Caution),
             AvailableRuleCount: snapshot.Rules.Count(r => r.IsAvailable),
-            Disclaimer: MandatoryDisclaimer);
+            Disclaimer: MandatoryDisclaimer,
+            AnalysisHint: AiAnalysisGuidanceCatalog.CleanupScanAnalysisHint);
     }
 
     public AiCleanupItemsResponse ListCleanupItems(Guid cleanupScanId, string? tier = null, string? cursor = null, int pageSize = 30)
@@ -370,7 +371,10 @@ public sealed partial class ReadOnlyAiAnalysisToolset
             HardBlockedCount: hardBlockedCount,
             RejectedCount: rejectedCount,
             Items: evaluated.ToArray(),
-            Disclaimer: MandatoryDisclaimer);
+            Disclaimer: MandatoryDisclaimer,
+            NextStepHint: (acceptedRuleCount + acceptedResidualCount) > 0
+                ? AiAnalysisGuidanceCatalog.CleanupProposalNextStepHint
+                : null);
 
         Inbox.RecordCleanupProposal(receipt, digest);
         return receipt;

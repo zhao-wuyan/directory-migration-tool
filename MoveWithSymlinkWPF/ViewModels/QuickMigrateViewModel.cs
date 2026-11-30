@@ -8,6 +8,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Windows;
+using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.Views;
 
 namespace MoveWithSymlinkWPF.ViewModels;
@@ -1337,39 +1338,15 @@ public partial class QuickMigrateViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 在 WPF STA 线程设置剪贴板内容（含短暂重试避免剪贴板瞬时占用）
+    /// 使用非阻塞 Win32 剪贴板原语设置剪贴板内容（避免 WPF OleFlushClipboard 同步卡顿与二次抢锁）
     /// </summary>
     private static async Task<bool> TrySetClipboardAsync(string text)
     {
         if (string.IsNullOrEmpty(text))
             return false;
 
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            bool copied = await Application.Current.Dispatcher.InvokeAsync(() =>
-            {
-                try
-                {
-                    Clipboard.SetDataObject(text, true);
-                    return true;
-                }
-                catch
-                {
-                    try
-                    {
-                        Clipboard.SetText(text);
-                        return true;
-                    }
-                    catch
-                    {
-                        return false;
-                    }
-                }
-            });
-            if (copied) return true;
-            await Task.Delay(50);
-        }
-        return false;
+        SafeClipboardHelper.ClipboardWriteResult result = await SafeClipboardHelper.TrySetTextAsync(text);
+        return result.Succeeded;
     }
 }
 

@@ -136,7 +136,7 @@ public sealed partial class ReadOnlyAiAnalysisToolset
         bool hasCleanupScan = GetLatestAuthorizedCleanupSnapshot() is not null;
         AiBackupAndQuarantineSummaryDto reclaimSummary = BuildStorageReclaimSummary(shared);
 
-        return new AiSystemEnvironmentResponse(
+        var env = new AiSystemEnvironmentResponse(
             OsDescription: RuntimeInformation.OSDescription,
             OsVersion: Environment.OSVersion.Version.ToString(),
             OsArchitecture: RuntimeInformation.OSArchitecture.ToString(),
@@ -152,6 +152,11 @@ public sealed partial class ReadOnlyAiAnalysisToolset
             StorageReclaimSummary: reclaimSummary,
             AuthorizedScanDrives: authorizedScanDrives,
             HasCleanupScanSnapshot: hasCleanupScan);
+
+        return env with
+        {
+            EnvironmentHints = AiAnalysisGuidanceCatalog.BuildEnvironmentGuidanceHints(env)
+        };
     }
 
     private static AiBackupAndQuarantineSummaryDto BuildStorageReclaimSummary(WorkspaceStateSnapshot shared)

@@ -4,6 +4,21 @@
 
 ---
 
+## [2.0.1] - 2026-11-30
+
+### 🤖 外部 MCP 渐进式披露与受控唤醒升级
+- **3 工具渐进式路由代理（常驻 Token 直降 ~85%）**：`ShiftSpace.McpBridge.exe` 默认切换为 `shiftspace_init` / `shiftspace_query` / `shiftspace_propose` 三工具路由模式，并将 `initialize.instructions` 精简为超薄握手壳（常驻总开销由 ~5,430~7,340 tokens 降至 ~811~1,113 tokens）；保留 `--tools=full` 启动参数兼容原有全量独立工具直出。
+- **补齐 MCP Prompts 与 Resources 协议**：新增 4 个原生斜杠提示词（`shiftspace_holistic_plan`、`shiftspace_migration_plan`、`shiftspace_cleanup_diagnosis`、`shiftspace_storage_report`）与 3 份按需只读 Markdown 手册（`shiftspace://guides/analysis-playbook`、`windows-storage-map`、`report-template`），并与内置 AI 及 WPF 配置页引导词统一收敛至单一真相源。
+- **按需 JIT 护栏与报错 1 轮自愈**：能力宣告、策略查询、系统环境与扫描/提交回执自动附带精炼分析准则、单盘/备份前提与下一步引导；路由动作传参有误或分桶错位时自动附带精确 `expectedSchema` 与 `validActions`。
+- **受控显式唤醒主程序（`launch_host_app`）**：主程序未运行时，`shiftspace_init` 返回 `canLaunchHost` 探测指引；在用户开启「允许外部 MCP 在未运行时请求启动主程序」开关后，外部 AI 可经显式动作 `launch_host_app` 请求通过 Windows UAC 拉起已登记的本机主程序并等待管道就绪（严格校验证件 SID、排除 Shell 程序、30 秒冷却防打扰）。
+- **修复 MCP 响应中文 `\uXXXX` 膨胀**：Bridge 全链路启用 `UnsafeRelaxedJsonEscaping`，中文、箭头与常用符号原样 UTF-8 输出，调用期中文响应 Token 消耗下降约 65%。
+
+### 🛠️ 体验与稳定性修复
+- **根治剪贴板首次复制失败与 UI 卡顿**：新增基于 Win32 `OpenClipboard` / `SetClipboardData(CF_UNICODETEXT)` + 异步退避重试的 `SafeClipboardHelper`，绕开 WPF `OleFlushClipboard` 二次抢锁竞态导致的 `0x800401D0 (CLIPBRD_E_CANT_OPEN)` 报错与 ~1 秒主线程阻塞，并统一收口全项目 6 处剪贴板复制。
+- **修复 MCP 配置页复制反馈条排版**：反馈提示改为独立换行并区分成功绿 / 失败红，不再挤压标题文本；快捷提示词卡片补充展示对应 `MCP Prompt: shiftspace_*` 名称。
+
+---
+
 ## [2.0.0] - 2026-11-29
 
 相较于 `v1.1.5` 主分支，v2.0.0 完成了从单一目录迁移工具向「**空间扫描 · 安全清理 · 无感迁移 · AI/MCP 智能诊断**」一体化空间治理平台的全面升级。

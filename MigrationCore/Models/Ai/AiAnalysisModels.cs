@@ -79,7 +79,8 @@ public sealed record AiScanSummaryResponse(
     AiTargetCandidateDto[] TargetCandidates,
     string Disclaimer,
     int RootNodeId = 0,
-    AiDirectoryNodeDto[]? TopLevelDirectories = null);
+    AiDirectoryNodeDto[]? TopLevelDirectories = null,
+    string? AnalysisHint = null);
 
 /// <summary>
 /// 服务端颁发的合法迁移目标候选卷（AI 只能引用 targetCandidateId，不得自行编造任意绝对路径）。
@@ -236,7 +237,8 @@ public sealed record AiUnknownDirectoryMetadataResponse(
     string? DirectoryPurpose,
     string ReadOnlyNotice,
     DateTimeOffset? DirectoryLastWriteUtc = null,
-    DateTimeOffset? LatestFileLastWriteUtc = null);
+    DateTimeOffset? LatestFileLastWriteUtc = null,
+    string? AnalysisHint = null);
 
 /// <summary>
 /// 只读公开策略说明（不可修改）。
@@ -246,7 +248,10 @@ public sealed record AiMigrationPolicyResponse(
     bool IsReadOnly,
     AiPolicyLevelDescription[] Levels,
     string[] HardDeniedCategories,
-    string[] StableReasonCodes);
+    string[] StableReasonCodes,
+    string[]? GradingAndGranularityRules = null,
+    string[]? OfficialNativeCommands = null,
+    string? ReportStructureGuide = null);
 
 /// <summary>
 /// 单块逻辑卷的只读摘要信息（不含底层敏感凭据，卷标已防注入清洗）。
@@ -305,7 +310,8 @@ public sealed record AiSystemEnvironmentResponse(
     string PrivacyNotice,
     AiBackupAndQuarantineSummaryDto? StorageReclaimSummary = null,
     string[]? AuthorizedScanDrives = null,
-    bool HasCleanupScanSnapshot = false);
+    bool HasCleanupScanSnapshot = false,
+    string[]? EnvironmentHints = null);
 
 public sealed record AiPolicyLevelDescription(
     string Code,
@@ -355,7 +361,8 @@ public sealed record AiMigrationProposalReceipt(
     int RejectedCount,
     AiMigrationProposalItemRecord[] Items,
     string Disclaimer,
-    string? RejectionMessage = null);
+    string? RejectionMessage = null,
+    string? NextStepHint = null);
 
 /// <summary>
 /// 建议状态查询响应（只读，不授权执行）。

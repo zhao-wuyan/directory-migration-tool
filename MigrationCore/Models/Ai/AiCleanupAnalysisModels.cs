@@ -32,7 +32,8 @@ public sealed record AiCleanupScanSummaryResponse(
     int OnDemandRuleCount,
     int CautionRuleCount,
     int AvailableRuleCount,
-    string Disclaimer);
+    string Disclaimer,
+    string? AnalysisHint = null);
 
 /// <summary>
 /// list_cleanup_items 单个内置规则摘要项（只读，不含执行能力）。
@@ -131,4 +132,5 @@ public sealed record AiCleanupProposalReceipt(
     int RejectedCount,
     AiCleanupProposalItemRecord[] Items,
     string Disclaimer,
-    string? RejectionMessage = null);
+    string? RejectionMessage = null,
+    string? NextStepHint = null);

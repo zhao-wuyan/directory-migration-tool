@@ -365,7 +365,10 @@ public sealed class WpfMcpHostCoordinator : IMcpHostCoordinator
             PreflightCanStart: preflightCanStart,
             PreflightSummary: preflightSummary,
             Items: outcomes.ToArray(),
-            Disclaimer: ReadOnlyAiAnalysisToolset.MandatoryDisclaimer);
+            Disclaimer: ReadOnlyAiAnalysisToolset.MandatoryDisclaimer,
+            NextStepHint: (addedCount + alreadyCount) > 0
+                ? MigrationCore.Services.Ai.AiAnalysisGuidanceCatalog.StageMigrationNextStepHint
+                : null);
     }
 
     public async Task<McpStagedQueueResponse> GetStagedMigrationQueueAsync(CancellationToken ct = default)

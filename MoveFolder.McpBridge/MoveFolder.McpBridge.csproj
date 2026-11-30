@@ -11,9 +11,9 @@
     <RootNamespace>MoveFolder.McpBridge</RootNamespace>
     <Product>清移空间助手 MCP Bridge</Product>
     <Description>普通权限本地 stdio MCP 桥接进程（NativeAOT 零运行时依赖，受限 Named Pipe 通信，物理零执行权）</Description>
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.0.1</Version>
+    <AssemblyVersion>2.0.1.0</AssemblyVersion>
+    <FileVersion>2.0.1.0</FileVersion>
     <DefineConstants>$(DefineConstants);MCP_BRIDGE_STANDALONE</DefineConstants>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
 
@@ -32,11 +32,13 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
-  <!-- 仅链接共享的轻量 MCP IPC 客户端与基础帧契约（零反射源生成 JSON，单真相源） -->
+  <!-- 仅链接共享的轻量 MCP IPC 客户端、基础帧契约与单一真相源指南目录（零反射，NativeAOT 兼容） -->
   <ItemGroup>
     <Compile Include="..\MigrationCore\Models\Mcp\McpWireContracts.cs" Link="Contracts\McpWireContracts.cs" />
     <Compile Include="..\MigrationCore\Services\Mcp\McpSessionTokenStore.cs" Link="Ipc\McpSessionTokenStore.cs" />
     <Compile Include="..\MigrationCore\Services\Mcp\McpNamedPipeClient.cs" Link="Ipc\McpNamedPipeClient.cs" />
+    <Compile Include="..\MigrationCore\Services\Mcp\McpHostLaunchRegistry.cs" Link="Ipc\McpHostLaunchRegistry.cs" />
+    <Compile Include="..\MigrationCore\Services\Ai\AiAnalysisGuidanceCatalog.cs" Link="Guidance\AiAnalysisGuidanceCatalog.cs" />
   </ItemGroup>
 
   <ItemGroup>

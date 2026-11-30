@@ -714,10 +714,21 @@
                             <CheckBox IsChecked="{Binding McpAllowBringToFront, Mode=TwoWay}"
                                       Style="{StaticResource FluentSettingToggleSwitchStyle}"
                                       AutomationProperties.AutomationId="McpAllowBringToFrontCheck"
-                                      Padding="4,6" Margin="0,0,0,8">
+                                      Padding="4,6">
                                 <StackPanel>
                                     <TextBlock Text="引导跳转或弹窗时允许将主窗口置顶前台" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
                                     <TextBlock Text="关闭时仅温和闪烁任务栏提醒，不抢占当前输入焦点" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Border Height="1" Background="#F1F5F9" Margin="4,1"/>
+
+                            <CheckBox IsChecked="{Binding McpAllowLaunchHost, Mode=TwoWay}"
+                                      Style="{StaticResource FluentSettingToggleSwitchStyle}"
+                                      AutomationProperties.AutomationId="McpAllowLaunchHostCheck"
+                                      Padding="4,6" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="允许外部 MCP 在未运行时请求启动主程序" FontSize="12" FontWeight="Medium" Foreground="#0F172A"/>
+                                    <TextBlock Text="仅通过显式动作 launch_host_app 唤醒已登记的本机主程序，仍须您通过 Windows UAC 确认（30 秒冷却防打扰）" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,1,0,0"/>
                                 </StackPanel>
                             </CheckBox>
 
@@ -734,20 +745,19 @@
                     <!-- 卡片 3：客户端配置 JSON 一键复制 -->
                     <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,10">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding McpCopyFeedbackMessage}" FontSize="11" FontWeight="SemiBold" Foreground="#0F7B4B"
-                                               VerticalAlignment="Center" Margin="0,0,8,0"
-                                               Visibility="{Binding HasMcpCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                    <Button Command="{Binding CopyMcpConfigJsonCommand}"
-                                            AutomationProperties.AutomationId="McpCopyConfigButton"
-                                            Style="{StaticResource FluentPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11"
-                                            Visibility="{Binding ShowMcpConfigPreview, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <TextBlock Text="复制 MCP 配置"/>
-                                    </Button>
-                                </StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right"
+                                        Command="{Binding CopyMcpConfigJsonCommand}"
+                                        AutomationProperties.AutomationId="McpCopyConfigButton"
+                                        Style="{StaticResource FluentPrimaryButtonStyle}" Height="26" Padding="11,0" FontSize="11"
+                                        Visibility="{Binding ShowMcpConfigPreview, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="复制 MCP 配置"/>
+                                </Button>
                                 <TextBlock Text="外部 Agent 接入配置（stdio）" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
                             </DockPanel>
+                            <TextBlock Text="{Binding McpCopyFeedbackMessage}" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{Binding McpCopyFeedbackFg}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                       Visibility="{Binding HasMcpCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
                             <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10"
                                     Visibility="{Binding ShowMcpConfigPlaceholder, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock Text="{Binding McpConfigPlaceholderText}" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"/>
@@ -760,13 +770,12 @@
 
                                 <!-- 接入后快速触发提示词（一键复制发给外部 AI） -->
                                 <Border Height="1" Background="#F1F5F9" Margin="0,12,0,10"/>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding McpPromptCopyFeedbackMessage}"
-                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#0F7B4B" VerticalAlignment="Center"
-                                               Visibility="{Binding HasMcpPromptCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
-                                    <TextBlock Text="接入后怎么触发？一键复制提示词发给外部 AI" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <TextBlock Text="配置好客户端并重启连接后，点击下方任意场景即可复制对应提示词，粘贴到 Claude / Cursor / Codex / Antigravity 对话框即可自动调用 shiftspace MCP。"
+                                <TextBlock Text="接入后怎么触发？一键复制提示词发给外部 AI" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding McpPromptCopyFeedbackMessage}"
+                                           FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding McpPromptCopyFeedbackFg}"
+                                           TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Visibility="{Binding HasMcpPromptCopyFeedback, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                <TextBlock Text="配置好客户端并重启连接后，可直接用自然语言提问，或在支持 MCP Prompts 的客户端输入下方 shiftspace_* 指令；也可一键复制对应提示词粘贴到对话框触发（默认采用 3 工具渐进式加载，省常驻 Token）。"
                                            FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                 <ItemsControl ItemsSource="{Binding McpStarterPrompts}">
                                     <ItemsControl.ItemsPanel>
@@ -795,6 +804,7 @@
                                                             </Border>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding Summary}" FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                        <TextBlock Text="{Binding PromptName, StringFormat='MCP Prompt: {0}'}" FontSize="9.5" FontFamily="Consolas" Foreground="#94A3B8" Margin="0,3,0,0"/>
                                                     </StackPanel>
                                                 </DockPanel>
                                             </Border>

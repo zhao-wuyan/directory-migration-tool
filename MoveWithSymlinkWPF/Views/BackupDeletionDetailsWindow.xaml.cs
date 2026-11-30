@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using MigrationCore.Models;
+using MoveWithSymlinkWPF.Services;
 
 namespace MoveWithSymlinkWPF.Views;
 
@@ -154,7 +155,7 @@ public partial class BackupDeletionDetailsWindow : Window
             : $"当前显示 {_filteredRows.Count} / {_allRows.Count} 项";
     }
 
-    private void CopyButton_Click(object sender, RoutedEventArgs e)
+    private async void CopyButton_Click(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -180,8 +181,8 @@ public partial class BackupDeletionDetailsWindow : Window
             if (_filteredRows.Count > MaxCopyLines)
                 sb.AppendLine($"...（超出 {MaxCopyLines} 行已截断，请按筛选条件缩小范围后复制）");
 
-            Clipboard.SetDataObject(sb.ToString(), true);
-            CopyButton.Content = "已复制";
+            SafeClipboardHelper.ClipboardWriteResult copyResult = await SafeClipboardHelper.TrySetTextAsync(sb.ToString());
+            CopyButton.Content = copyResult.Succeeded ? "已复制" : "复制失败";
         }
         catch
         {
