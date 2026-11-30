@@ -98,7 +98,7 @@
       <!-- Interactive Video-Like Product Cinema -->
       <div class="cinema-wrap">
         <div class="cinema-window" id="cinemaWindow" role="region" aria-label="清移空间助手交互式功能剧场">
-          <!-- Simulated ShiftSpace Native Top Bar -->
+          <!-- Simulated ShiftSpace Native Top Bar (Mirrors MainWindow.xaml) -->
           <div class="app-chrome">
             <div class="app-chrome-brand">
               <img src="assets/app-icon.svg" alt="" width="22" height="22">
@@ -107,38 +107,35 @@
             </div>
 
             <div class="app-chrome-nav" role="tablist" aria-label="功能演示场景">
-              <button type="button" class="app-nav-tab is-active" data-scene="0" role="tab" aria-selected="true">
+              <button type="button" class="app-nav-tab is-active" id="chromeTabOverview" data-scene="0" role="tab" aria-selected="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                 <span>概览</span>
               </button>
-              <button type="button" class="app-nav-tab" data-scene="1" role="tab" aria-selected="false">
+              <button type="button" class="app-nav-tab" id="chromeTabScan" data-scene="1" data-scenes="1,2" role="tab" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="12" x2="18.4" y2="5.6"/></svg>
                 <span>磁盘扫描</span>
               </button>
-              <button type="button" class="app-nav-tab" data-scene="2" role="tab" aria-selected="false">
+              <button type="button" class="app-nav-tab" id="chromeTabCleanup" data-scene="3" role="tab" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
                 <span>垃圾清理</span>
               </button>
-              <button type="button" class="app-nav-tab" data-scene="3" role="tab" aria-selected="false">
+              <button type="button" class="app-nav-tab" id="chromeTabManual" data-scene="4" role="tab" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="M9 10l3 3-3 3"/></svg>
-                <span>无感迁移</span>
-              </button>
-              <button type="button" class="app-nav-tab" data-scene="4" role="tab" aria-selected="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-                <span>AI / MCP</span>
-              </button>
-              <button type="button" class="app-nav-tab" data-scene="5" role="tab" aria-selected="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
-                <span>备份管理</span>
+                <span>手动模式</span>
               </button>
             </div>
 
             <div class="app-chrome-right">
               <span class="demo-data-chip">交互剧场 · 演示数据</span>
-              <span class="app-backup-chip">
-                <span>待核验</span>
+              <button type="button" class="app-ai-chip" id="chromeBtnAi" data-scene="5" data-scenes="5,6" aria-label="切换到 AI 助手演示">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                <span>AI 助手</span>
+              </button>
+              <button type="button" class="app-backup-chip" id="chromeBtnBackup" data-scene="7" aria-label="切换到备份管理演示">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                <span>备份管理</span>
                 <span class="app-backup-count tabular" id="chromeBackupBadge">2</span>
-              </span>
+              </button>
             </div>
           </div>
 
@@ -317,8 +314,66 @@
               </div>
             </div>
 
-            <!-- Scene 2: 3-Tier Safe Cleanup (Default visual parity with approved comp) -->
+            <!-- Scene 2: Disk Scan Sub-view — Migration Queue & Batch Execution -->
             <div class="cinema-scene" data-scene-panel="2">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="scene-crumb">磁盘扫描 › <strong>待迁移清单与批量执行 (2 项 · 88.40 GB)</strong></span>
+                  <span class="sc-pill blue">WeChat Files + Ollama</span>
+                  <span class="sc-pill green">硬链接闭环 · &gt;260 超长路径</span>
+                </div>
+                <span class="mono tabular" style="font-size: 11.5px; color: var(--ink-muted);">PlanDigest: 8f3a…c91e</span>
+              </div>
+
+              <div class="migrate-board">
+                <div class="migrate-stages" id="migrateStages">
+                  <div class="m-stage is-done">1. 计划冻结</div>
+                  <div class="m-stage is-done">2. 占用预检</div>
+                  <div class="m-stage is-active">3. 镜像复制</div>
+                  <div class="m-stage">4. ACL 核对</div>
+                  <div class="m-stage">5. 原路径建链</div>
+                  <div class="m-stage">6. 保留备份</div>
+                </div>
+
+                <div class="migrate-transfer">
+                  <div class="m-box">
+                    <div class="m-box-title">
+                      <span>源路径（原盘）</span>
+                      <span class="sc-pill blue" id="migrateSourceTag">复制镜像中</span>
+                    </div>
+                    <div class="m-box-path">C:\Users\Demo\Documents\WeChat Files</div>
+                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-amber);" id="migrateBakNote">
+                      原目录改名留存为 WeChat Files.bak_20261130（绝不自动删）
+                    </div>
+                  </div>
+
+                  <div class="m-pipe">
+                    <span class="tabular" id="migrateSpeedText">642 MB/s · 68%</span>
+                    <div class="m-pipe-track"><div class="m-pipe-fill" id="migratePipeFill"></div></div>
+                    <span style="color: var(--ink-muted); font-weight: 500;" id="migrateLinkLabel">Robocopy 8 线程</span>
+                  </div>
+
+                  <div class="m-box">
+                    <div class="m-box-title">
+                      <span>目标盘实体数据</span>
+                      <span class="sc-pill green">D: 本地固定 NTFS</span>
+                    </div>
+                    <div class="m-box-path">D:\ShiftSpaceMigrated\WeChat Files</div>
+                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-green);">
+                      Owner / ACL / 内部硬链接拓扑完整一致（下一项：Ollama 31.6 GB）
+                    </div>
+                  </div>
+                </div>
+
+                <div class="migrate-foot">
+                  <span>软件仍按原 C 盘路径读写，<strong>完全无感</strong>；异常自动回滚，源备份安全留在原盘待核验。</span>
+                  <span class="sc-pill green" id="migrateFinalBadge">事务身份绑定中</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 3: 3-Tier Safe Cleanup (Independent Cleanup & Quarantine Flow) -->
+            <div class="cinema-scene" data-scene-panel="3">
               <div class="sc-bar">
                 <div class="sc-title-group">
                   <span class="sc-title">独立垃圾清理与系统空间回收</span>
@@ -405,91 +460,148 @@
               </div>
             </div>
 
-            <!-- Scene 3: Symlink Seamless Migration -->
-            <div class="cinema-scene" data-scene-panel="3">
+            <!-- Scene 4: Manual Mode (Custom Migration, Reversible Restore & Broken-Link Repair) -->
+            <div class="cinema-scene" data-scene-panel="4">
               <div class="sc-bar">
                 <div class="sc-title-group">
-                  <span class="sc-title">批量无感迁移队列 · 事务执行中</span>
-                  <span class="sc-pill blue">硬链接闭环无损重建</span>
-                  <span class="sc-pill green">&gt;260 字符超长路径就绪</span>
+                  <span class="sc-title">手动模式 · 自定义迁移、可逆还原与断链修复</span>
+                  <span class="sc-pill amber" id="mqModeBadge">自动识别：橙色还原模式</span>
                 </div>
-                <span class="mono tabular" style="font-size: 11.5px; color: var(--ink-muted);">PlanDigest: 8f3a…c91e</span>
+                <span class="sc-pill green">搬过去也能无损搬回来</span>
               </div>
 
-              <div class="migrate-board">
-                <div class="migrate-stages" id="migrateStages">
-                  <div class="m-stage is-done">1. 计划冻结</div>
-                  <div class="m-stage is-done">2. 占用预检</div>
-                  <div class="m-stage is-active">3. 镜像复制</div>
-                  <div class="m-stage">4. ACL 核对</div>
-                  <div class="m-stage">5. 原路径建链</div>
-                  <div class="m-stage">6. 保留备份</div>
-                </div>
-
-                <div class="migrate-transfer">
-                  <div class="m-box">
-                    <div class="m-box-title">
-                      <span>源路径（原盘）</span>
-                      <span class="sc-pill blue" id="migrateSourceTag">复制镜像中</span>
-                    </div>
-                    <div class="m-box-path">C:\Users\Demo\Documents\WeChat Files</div>
-                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-amber);" id="migrateBakNote">
-                      原目录改名留存为 WeChat Files.bak_20261130
-                    </div>
-                  </div>
-
-                  <div class="m-pipe">
-                    <span class="tabular" id="migrateSpeedText">642 MB/s · 68%</span>
-                    <div class="m-pipe-track"><div class="m-pipe-fill" id="migratePipeFill"></div></div>
-                    <span style="color: var(--ink-muted); font-weight: 500;" id="migrateLinkLabel">Robocopy 8 线程</span>
-                  </div>
-
-                  <div class="m-box">
-                    <div class="m-box-title">
-                      <span>目标盘实体数据</span>
-                      <span class="sc-pill green">D: 本地固定 NTFS</span>
-                    </div>
-                    <div class="m-box-path">D:\ShiftSpaceMigrated\WeChat Files</div>
-                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-green);">
-                      Owner / ACL / 内部硬链接拓扑完整一致
+              <div class="manual-quick-grid">
+                <div class="mq-card">
+                  <div>
+                    <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary); margin-bottom: 8px;">步骤 1：选择目录后智能切换模式</div>
+                    <div style="display: flex; flex-direction: column; gap: 7px;">
+                      <div class="mq-preset-row is-active" id="mqPreset1">
+                        <div>
+                          <strong style="color: var(--ink-primary);">选中已迁移符号链接</strong>
+                          <div style="font-size: 11px; color: var(--ink-muted);">自动切入橙色「还原模式」，原盘反向迁回</div>
+                        </div>
+                        <span class="sc-pill amber">可逆还原</span>
+                      </div>
+                      <div class="mq-preset-row" id="mqPreset2">
+                        <div>
+                          <strong style="color: var(--ink-primary);">检测到链接丢失且目标完好</strong>
+                          <div style="font-size: 11px; color: var(--ink-muted);">不重复拷贝数据，直接原地重建符号链接</div>
+                        </div>
+                        <span class="sc-pill green">修复链接</span>
+                      </div>
+                      <div class="mq-preset-row">
+                        <div>
+                          <strong style="color: var(--ink-primary);">普通本地 NTFS 目录</strong>
+                          <div style="font-size: 11px; color: var(--ink-muted);">支持自定义复制线程数与完整 SHA-256 核对</div>
+                        </div>
+                        <span class="sc-pill blue">自定义迁移</span>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div class="migrate-foot">
-                  <span>软件仍按原 C 盘路径读写，<strong>完全无感</strong>；异常自动回滚，源备份绝不自动删除。</span>
-                  <span class="sc-pill green" id="migrateFinalBadge">事务身份绑定中</span>
+                <div class="mq-card">
+                  <div>
+                    <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary); margin-bottom: 8px;">当前识别状态与安全兜底</div>
+                    <div class="mq-mode-box" id="mqModeBox">
+                      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px;">
+                        <strong style="font-size: 12.5px; color: var(--ink-primary);" id="mqModeTitle">橙色还原模式（独立安全事务）</strong>
+                        <span class="sc-pill amber" id="mqModePill">检测到符号链接</span>
+                      </div>
+                      <div class="mono" style="font-size: 11px; color: var(--ink-body);" id="mqModePath">C:\Users\Demo\Documents\WeChat Files ⇢ D:\ShiftSpaceMigrated\WeChat Files</div>
+                      <div style="margin-top: 6px; font-size: 11.5px; color: var(--ink-body);" id="mqModeDesc">
+                        将数据镜像复制回原路径并移除软链，原目标改名保留为 .bak_ 还原备份，核验后再双确认处理。
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                    <span style="font-size: 11px; color: var(--ink-muted);">还原同样受 L0–L3 安全准入与 ACL 保留保护</span>
+                    <span class="sc-btn primary" id="mqActionBtn">开始安全还原</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Scene 4: Built-in AI & External MCP Zero-Exec Review -->
-            <div class="cinema-scene" data-scene-panel="4">
+            <!-- Scene 5: Built-in AI Space Diagnosis Chat -->
+            <div class="cinema-scene" data-scene-panel="5">
               <div class="sc-bar">
                 <div class="sc-title-group">
-                  <span class="sc-title">AI 空间诊断与外部 MCP 统一审阅</span>
-                  <span class="sc-pill red">物理零执行权 · 不可开启</span>
+                  <span class="sc-title">AI 空间诊断中心 · 内置对话</span>
+                  <span class="sc-pill blue">综合诊断 / 扫盘 / 清理三会话隔离</span>
+                  <span class="sc-pill green">BYOK / 本地 Ollama</span>
                 </div>
-                <span class="sc-pill blue">用户名已脱敏为 &lt;USER&gt;</span>
+                <span class="sc-pill red">物理零执行权</span>
+              </div>
+
+              <div class="ai-chat-grid">
+                <div class="ai-ctx-col">
+                  <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary);">双快照只读脱敏授权</div>
+                  <div class="ai-ctx-pill">
+                    <strong style="color: var(--sem-green); display: block; margin-bottom: 2px;">已共享 C: MFT 扫描快照</strong>
+                    <span>448.6 GB · 61.2 万文件（用户名已脱敏为 &lt;USER&gt;）</span>
+                  </div>
+                  <div class="ai-ctx-pill">
+                    <strong style="color: var(--brand-ink); display: block; margin-bottom: 2px;">已共享垃圾清理快照</strong>
+                    <span>可清理 34.80 GB（14 项规则命中）</span>
+                  </div>
+                  <div style="margin-top: auto; font-size: 11px; color: var(--ink-muted); padding-top: 6px; border-top: 1px solid var(--border-subtle);">
+                    API Key 经 Windows DPAPI 本机加密；接入 Ollama / LM Studio 数据完全不出本机。
+                  </div>
+                </div>
+
+                <div class="ai-dialog-col">
+                  <div class="ai-user-bubble" id="aiUserBubble">我：C 盘只剩 59 GB 了，帮我结合扫盘和清理结果定一套最稳妥的腾空间方案。</div>
+
+                  <div class="ai-tool-trace" id="aiToolTrace">
+                    <span>AI 只读分析 · 已调用 4 次只读工具（环境 / 扫盘概览 / 清理规则 / 提交建议）</span>
+                    <span class="tabular" style="font-weight: 700;">6.8 s</span>
+                  </div>
+
+                  <div class="ai-reply-card" id="aiReplyCard">
+                    <strong style="color: var(--ink-primary); display: block; margin-bottom: 3px;">建议按「先隔离清理 → 再无感迁移」释放 100+ GB：</strong>
+                    <div>• 1/2 档隔离清理（15.8 GB）：系统临时、Docker 缓存与公开包缓存；</div>
+                    <div>• 无感迁移（88.4 GB）：WeChat Files (L1) + Ollama Models (L3) 迁往 D:；</div>
+                    <div>• Docker VHDX（42.3 GB · L2）：保留原生入口指引，不直接建软链。</div>
+                  </div>
+
+                  <div class="ai-chat-footer">
+                    <span class="mini-effort-pill">
+                      <span class="mini-effort-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                      <span>思考 · 高</span>
+                    </span>
+                    <span class="sc-btn primary" id="aiOpenReviewBtn">统一查看与添加 (4 项)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 6: External MCP & Unified Proposal Review -->
+            <div class="cinema-scene" data-scene-panel="6">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="scene-crumb">AI 助手 › <strong>外部 MCP 接入 &amp; AI 建议统一审阅弹窗</strong></span>
+                  <span class="sc-pill red">物理零执行权 · 默认全不勾选</span>
+                </div>
+                <span class="sc-pill blue">NativeAOT stdio · 不开放端口</span>
               </div>
 
               <div class="ai-scene-grid">
                 <div class="ai-audit-col">
-                  <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary);">MCP 3 工具渐进式只读审计</div>
+                  <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary);">外部 Agent MCP 3 工具渐进式只读审计</div>
                   <div class="ai-log-line is-live" id="mcpLog1">
                     <span>shiftspace_init()</span>
-                    <span style="color: var(--sem-green);">只读握手 · ~811 tok</span>
+                    <span style="color: var(--sem-green);">只读握手 · 省 85% Token</span>
                   </div>
                   <div class="ai-log-line" id="mcpLog2">
                     <span>shiftspace_query(scan_top)</span>
-                    <span style="color: var(--brand-ink);">返回脱敏目录树</span>
+                    <span style="color: var(--brand-ink);">返回 &lt;USER&gt; 脱敏目录树</span>
                   </div>
                   <div class="ai-log-line" id="mcpLog3">
                     <span>shiftspace_propose(items: 4)</span>
-                    <span style="color: var(--sem-amber);">推送至审阅弹窗</span>
+                    <span style="color: var(--sem-amber);">推送至统一审阅弹窗</span>
                   </div>
-                  <div style="margin-top: auto; padding: 9px 10px; border-radius: 8px; background: var(--sem-red-soft); border: 1px solid var(--sem-red-border); font-size: 11px; color: var(--sem-red);">
-                    严禁 AI / MCP 读取文件内容、删除文件或直接执行迁移；不开放任何网络端口。
+                  <div style="margin-top: auto; padding: 8px 10px; border-radius: 8px; background: var(--sem-red-soft); border: 1px solid var(--sem-red-border); font-size: 11px; color: var(--sem-red);">
+                    一键接入 Claude / Cursor / Codex / Antigravity；严禁读文件内容、删除或执行迁移。
                   </div>
                 </div>
 
@@ -528,8 +640,8 @@
               </div>
             </div>
 
-            <!-- Scene 5: Backup Verification & Space Reclaimed -->
-            <div class="cinema-scene" data-scene-panel="5">
+            <!-- Scene 7: Backup Verification & Space Reclaimed -->
+            <div class="cinema-scene" data-scene-panel="7">
               <div class="sc-bar">
                 <div class="sc-title-group">
                   <span class="sc-title">全局备份管理与使用核验中心</span>
@@ -591,19 +703,19 @@
               <span class="screenshot-badge" id="cinemaScreenshotBadge">真实软件截图 · 点击放大查看</span>
             </div>
 
-            <!-- Virtual Animated Pointer -->
-            <div class="cinema-cursor" id="cinemaCursor" aria-hidden="true">
-              <div class="cursor-ripple"></div>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-                <path d="M5 3.5L19.5 11.2L12.6 13.1L9.8 19.8L5 3.5Z" fill="#0078D4" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
-              </svg>
-            </div>
-
             <!-- Bottom Narrator Subtitle Pill -->
             <div class="cinema-subtitle" aria-live="polite">
-              <span class="subtitle-step" id="cinemaStepCode">01 / 06</span>
+              <span class="subtitle-step" id="cinemaStepCode">01 / 08</span>
               <span id="cinemaSubtitleText">启动一屏看清 C 盘占用与可用 NTFS 目标盘，定位空间紧张来源</span>
             </div>
+          </div>
+
+          <!-- Virtual Animated Pointer (Window-level so it glides seamlessly onto top nav tabs too) -->
+          <div class="cinema-cursor" id="cinemaCursor" aria-hidden="true">
+            <div class="cursor-ripple"></div>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M5 3.5L19.5 11.2L12.6 13.1L9.8 19.8L5 3.5Z" fill="#0078D4" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
           </div>
         </div>
 
@@ -623,27 +735,31 @@
             <div class="timeline-rail" id="timelineRail" role="slider" tabindex="0" aria-label="演示时间轴进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <div class="timeline-fill" id="timelineFill"></div>
               <div class="timeline-nodes" id="timelineNodes" aria-hidden="true">
-                <span class="timeline-node is-passed" style="left: 8.33%;"></span>
-                <span class="timeline-node" style="left: 25%;"></span>
-                <span class="timeline-node" style="left: 41.66%;"></span>
-                <span class="timeline-node" style="left: 58.33%;"></span>
-                <span class="timeline-node" style="left: 75%;"></span>
-                <span class="timeline-node" style="left: 91.66%;"></span>
+                <span class="timeline-node is-passed" style="left: 6.25%;"></span>
+                <span class="timeline-node" style="left: 18.75%;"></span>
+                <span class="timeline-node" style="left: 31.25%;"></span>
+                <span class="timeline-node" style="left: 43.75%;"></span>
+                <span class="timeline-node" style="left: 56.25%;"></span>
+                <span class="timeline-node" style="left: 68.75%;"></span>
+                <span class="timeline-node" style="left: 81.25%;"></span>
+                <span class="timeline-node" style="left: 93.75%;"></span>
               </div>
               <div class="timeline-thumb" id="timelineThumb"></div>
             </div>
             <div class="chapter-dots">
               <button type="button" class="chapter-btn is-active" data-chapter="0">概览</button>
-              <button type="button" class="chapter-btn" data-chapter="1">MFT 扫盘</button>
-              <button type="button" class="chapter-btn" data-chapter="2">安全清理</button>
-              <button type="button" class="chapter-btn" data-chapter="3">无感迁移</button>
-              <button type="button" class="chapter-btn" data-chapter="4">AI &amp; MCP</button>
-              <button type="button" class="chapter-btn" data-chapter="5">备份核验</button>
+              <button type="button" class="chapter-btn" data-chapter="1">MFT扫盘</button>
+              <button type="button" class="chapter-btn" data-chapter="2">批量迁移</button>
+              <button type="button" class="chapter-btn" data-chapter="3">垃圾清理</button>
+              <button type="button" class="chapter-btn" data-chapter="4">手动模式</button>
+              <button type="button" class="chapter-btn" data-chapter="5">AI对话</button>
+              <button type="button" class="chapter-btn" data-chapter="6">MCP审阅</button>
+              <button type="button" class="chapter-btn" data-chapter="7">备份核验</button>
             </div>
           </div>
 
           <div class="capsule-right">
-            <span class="timecode tabular" id="timecodeDisplay">00:00 / 01:12</span>
+            <span class="timecode tabular" id="timecodeDisplay">00:00 / 01:20</span>
             <div class="mode-switch" role="group" aria-label="切换演示模式">
               <button type="button" class="is-active" id="modeAnimBtn" aria-pressed="true">动态演示</button>
               <button type="button" id="modeShotBtn" aria-pressed="false">真实截图</button>

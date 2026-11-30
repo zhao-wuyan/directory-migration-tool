@@ -130,6 +130,59 @@
   border: 1px solid var(--border-subtle);
   padding: 4px 10px;
   border-radius: 7px;
+  transition: all var(--dur-fast) var(--ease-standard);
+}
+
+.app-backup-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-track);
+}
+
+.app-backup-chip.is-active {
+  background: var(--brand-soft);
+  border-color: var(--brand-primary);
+  color: var(--brand-ink);
+}
+
+.app-ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  padding: 4px 10px;
+  border-radius: 7px;
+  transition: all var(--dur-fast) var(--ease-standard);
+}
+
+.app-ai-chip:hover {
+  background: #DBEAFE;
+}
+
+.app-ai-chip.is-active {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #FFFFFF;
+}
+
+.app-ai-chip svg,
+.app-backup-chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.scene-crumb {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.scene-crumb strong {
+  color: var(--ink-primary);
+  font-weight: 700;
 }
 
 .app-backup-count {
@@ -849,7 +902,164 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-/* Scene 5: AI & MCP Zero-Exec Review */
+/* Scene 4 (Act 5): Manual Restore/Repair & One-Click Presets */
+.manual-quick-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 12px;
+  flex: 1;
+}
+
+.mq-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mq-preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  transition: border-color 220ms ease, background 220ms ease;
+}
+
+.mq-preset-row.is-active {
+  border-color: var(--brand-primary);
+  background: var(--brand-soft);
+}
+
+.mq-mode-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--sem-amber-border);
+  background: var(--sem-amber-soft);
+  transition: all 260ms ease;
+}
+
+.mq-mode-box.is-repair {
+  border-color: var(--sem-green-border);
+  background: var(--sem-green-soft);
+}
+
+/* Scene 5 (Act 6): Built-in AI Space Diagnosis Chat */
+.ai-chat-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 12px;
+  flex: 1;
+}
+
+.ai-ctx-col,
+.ai-dialog-col {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-ctx-pill {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--ink-body);
+}
+
+.ai-user-bubble {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 7px 11px;
+  border-radius: 10px 10px 3px 10px;
+  background: var(--bg-track);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-tool-trace {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-border);
+  font-size: 11px;
+  color: var(--brand-ink);
+  opacity: 0.35;
+  transition: opacity 260ms ease;
+}
+
+.ai-tool-trace.is-live {
+  opacity: 1;
+}
+
+.ai-reply-card {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--ink-body);
+  line-height: 1.5;
+  opacity: 0.25;
+  transition: opacity 320ms ease, border-color 260ms ease;
+}
+
+.ai-reply-card.is-live {
+  opacity: 1;
+  border-color: var(--brand-border);
+}
+
+.ai-chat-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-effort-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  background: #0F172A;
+  color: #F8FAFC;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mini-effort-dots {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.mini-effort-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: #F59E0B;
+}
+
+/* Scene 6 (Act 7): External MCP & Unified Proposal Review */
 .ai-scene-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
@@ -1082,16 +1292,16 @@
 
 .chapter-dots {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
 }
 
 .chapter-btn {
   border: none;
   background: transparent;
-  padding: 2px 4px;
+  padding: 2px 2px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 550;
   color: var(--ink-muted);
   text-align: center;
@@ -1169,6 +1379,8 @@
   .ov-actions,
   .scan-layout,
   .cleanup-layout,
+  .manual-quick-grid,
+  .ai-chat-grid,
   .ai-scene-grid,
   .backup-scene-grid,
   .migrate-transfer {
@@ -1189,7 +1401,7 @@
     flex-basis: 100%;
   }
   .chapter-dots {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 
@@ -1200,7 +1412,8 @@
   .cinema-scene {
     padding: 14px 12px 58px;
   }
-  .app-backup-chip {
+  .app-backup-chip,
+  .app-ai-chip {
     display: none;
   }
   .demo-data-chip {
