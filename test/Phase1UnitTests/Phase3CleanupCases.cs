@@ -2934,6 +2934,10 @@ internal static class Phase3CleanupCases
                     {
                         return (0, $"{anonVolName}|com.docker.volume.anonymous=\n{namedVolName}|com.docker.compose.volume=postgres_data\n", string.Empty);
                     }
+                    if (joined.StartsWith("images --filter dangling=true", StringComparison.Ordinal))
+                    {
+                        return (0, $"{danglingImgId}\n", string.Empty);
+                    }
                     return (1, string.Empty, "unexpected query: " + joined);
                 },
                 execRunnerOverride: (args, _, _) =>
@@ -3024,6 +3028,101 @@ internal static class Phase3CleanupCases
             vm.SelectCategoryCommand.Execute(cautionNav);
             Require(vm.VisibleRuleItems.Count == 3 && vm.VisibleRuleItems.All(r => r.IsCaution),
                 $"CautionItems category must aggregate Docker 3-tier caution rules, got {vm.VisibleRuleItems.Count}");
+        });
+
+        await test("Docker-digest-pinned-none-image-and-zero-reclaim-prune", async () =>
+        {
+            const string digestPinnedId = "sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284";
+            string verboseJson = $$"""
+            {
+              "Images": [
+                { "ID": "{{digestPinnedId}}", "Repository": "<none>", "Tag": "<none>", "Size": "74.5MB", "UniqueSize": "74.55MB", "Containers": "0" }
+              ],
+              "Containers": [],
+              "Volumes": [],
+              "BuildCache": []
+            }
+            """;
+
+            var execCalls = new List<string>();
+            var handlers = new CleanupDockerHandlers(
+                readOnlyRunnerOverride: (args, _, _) =>
+                {
+                    string joined = string.Join(" ", args);
+                    if (joined.StartsWith("info ", StringComparison.Ordinal)) return (0, "28.0.0\n", string.Empty);
+                    if (joined.StartsWith("system df --format", StringComparison.Ordinal)) return (0, "Images|74.5MB|74.55MB (100%)\n", string.Empty);
+                    if (joined.StartsWith("system df -v --format json", StringComparison.Ordinal)) return (0, verboseJson, string.Empty);
+                    if (joined.StartsWith("volume ls --filter dangling=true", StringComparison.Ordinal)) return (0, string.Empty, string.Empty);
+                    if (joined.StartsWith("images --filter dangling=true", StringComparison.Ordinal)) return (0, string.Empty, string.Empty);
+                    if (joined.StartsWith("images --no-trunc --format", StringComparison.Ordinal)) return (0, $"{digestPinnedId}|nginx|<none>\n", string.Empty);
+                    return (1, string.Empty, "unexpected: " + joined);
+                },
+                execRunnerOverride: (args, _, _) =>
+                {
+                    string joined = string.Join(" ", args);
+                    execCalls.Add(joined);
+                    return Task.FromResult((0, "Untagged: nginx@sha256:30f1c0d7\nDeleted: " + digestPinnedId + "\n"));
+                },
+                vhdxProbeOverride: () => null,
+                dockerExeResolverOverride: () => @"C:\Program Files\Docker\Docker\resources\bin\docker.exe");
+
+            CleanupRuleDefinition danglingRule = BuiltInCleanupRules.FindById("docker-dangling-images")!;
+            CleanupRuleDefinition unusedRule = BuiltInCleanupRules.FindById("docker-unused-images")!;
+            var svc = new CleanupService(null, null, null, null, null, null, null, null, handlers);
+
+            // 1. 按摘要引用的镜像（system df -v 误报为 <none>:<none>，但 dangling=true 为空）不能归入悬空镜像，应还原仓库名并归入其他未使用镜像
+            CleanupScanSnapshot snap = await svc.ScanAsync([danglingRule, unusedRule]);
+            CleanupRuleScanResult danglingScan = snap.Rules.Single(r => r.Rule.RuleId == "docker-dangling-images");
+            CleanupRuleScanResult unusedScan = snap.Rules.Single(r => r.Rule.RuleId == "docker-unused-images");
+
+            Require(!danglingScan.IsAvailable && danglingScan.MatchedCount == 0 && danglingScan.TotalBytes == 0,
+                $"Digest-pinned nginx:<none> must NOT be classified as dangling, got count={danglingScan.MatchedCount}, bytes={danglingScan.TotalBytes}");
+            Require(unusedScan.IsAvailable && unusedScan.MatchedCount == 1 && unusedScan.TotalBytes == 74_550_000L,
+                $"Digest-pinned nginx:<none> must be classified into docker-unused-images, got count={unusedScan.MatchedCount}, bytes={unusedScan.TotalBytes}");
+            Require(unusedScan.PreviewItems.Single().DisplayName.Contains("nginx:<none>", StringComparison.Ordinal)
+                && unusedScan.PreviewItems.Single().DisplayName.Contains("按摘要引用", StringComparison.Ordinal),
+                $"Expected enriched nginx:<none> display name, got '{unusedScan.PreviewItems.Single().DisplayName}'");
+
+            CleanupExecutionResult unusedExec = await svc.ExecuteRuleCleanupAsync(snap, ["docker-unused-images"]);
+            Require(unusedExec.Items.Single().Status == CleanupItemExecutionStatus.ReclaimedByOfficialApi
+                && execCalls.Contains($"image rm {digestPinnedId}"),
+                $"Expected docker image rm on digest-pinned image, got status={unusedExec.Items.Single().Status}, calls=[{string.Join("; ", execCalls)}]");
+
+            // 2. docker image prune -f 返回 Total reclaimed space: 0B 且无 deleted 行时，必须标为 Skipped，且回执不能误报绿色“全部完成”
+            var zeroPruneHandlers = new CleanupDockerHandlers(
+                readOnlyRunnerOverride: (args, _, _) =>
+                    string.Join(" ", args).StartsWith("info ", StringComparison.Ordinal) ? (0, "28.0.0\n", string.Empty) : (0, string.Empty, string.Empty),
+                execRunnerOverride: (_, _, _) => Task.FromResult((0, "Total reclaimed space: 0B\n")),
+                vhdxProbeOverride: () => null,
+                dockerExeResolverOverride: () => @"C:\Program Files\Docker\Docker\resources\bin\docker.exe");
+            var fakeDanglingScan = new CleanupRuleScanResult(
+                danglingRule,
+                [new CleanupPreviewItem(digestPinnedId, "<none>:<none> (30f1c0d78e0a)", "docker://images/dangling", 74_550_000L, 0, 0, false, "悬空镜像", digestPinnedId)],
+                [], 74_550_000L, 1, 0, 0, [], true, "mock", DateTimeOffset.UtcNow);
+            var fakeSnap = new CleanupScanSnapshot(
+                Guid.NewGuid(), DateTimeOffset.UtcNow, "1.0", "1.0",
+                [fakeDanglingScan], 74_550_000L, 74_550_000L, 0, 0);
+
+            var zeroPruneSvc = new CleanupService(null, null, null, null, null, null, null, null, zeroPruneHandlers);
+            CleanupExecutionResult zeroExec = await zeroPruneSvc.ExecuteRuleCleanupAsync(fakeSnap, ["docker-dangling-images"]);
+            CleanupExecutionItemResult zeroItem = zeroExec.Items.Single();
+            Require(zeroItem.Status == CleanupItemExecutionStatus.Skipped && zeroItem.ProcessedCount == 0 && zeroItem.SkippedCount == 1 && zeroItem.ProcessedBytes == 0,
+                $"Zero-reclaim prune without deleted entries must report Skipped, got status={zeroItem.Status}, processed={zeroItem.ProcessedCount}, skipped={zeroItem.SkippedCount}, bytes={zeroItem.ProcessedBytes}");
+
+            var receiptVm = new CleanupExecutionReceiptViewModel(zeroExec);
+            Require(receiptVm.IsWarningHeader && receiptVm.StatusChipText == "全部跳过",
+                $"All-skipped receipt must show amber warning chip '全部跳过', got warning={receiptVm.IsWarningHeader}, chip='{receiptVm.StatusChipText}'");
+
+            // 3. 共享层悬空镜像被真实删除（输出含 deleted: 行且 Total reclaimed space: 0B）仍应记为 ReclaimedByOfficialApi
+            var sharedLayerHandlers = new CleanupDockerHandlers(
+                readOnlyRunnerOverride: (args, _, _) =>
+                    string.Join(" ", args).StartsWith("info ", StringComparison.Ordinal) ? (0, "28.0.0\n", string.Empty) : (0, string.Empty, string.Empty),
+                execRunnerOverride: (_, _, _) => Task.FromResult((0, "Deleted Images:\ndeleted: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\nTotal reclaimed space: 0B\n")),
+                vhdxProbeOverride: () => null,
+                dockerExeResolverOverride: () => @"C:\Program Files\Docker\Docker\resources\bin\docker.exe");
+            CleanupExecutionItemResult sharedItem = await sharedLayerHandlers.ExecuteDockerRuleAsync(fakeDanglingScan, null, CancellationToken.None);
+            Require(sharedItem.Status == CleanupItemExecutionStatus.ReclaimedByOfficialApi && sharedItem.ProcessedCount == 1,
+                $"Shared-layer prune with explicit deleted line must remain ReclaimedByOfficialApi, got status={sharedItem.Status}, processed={sharedItem.ProcessedCount}");
         });
 
         await test("Cleanup-scan-bucketed-concurrency-order-progress-and-timing", async () =>

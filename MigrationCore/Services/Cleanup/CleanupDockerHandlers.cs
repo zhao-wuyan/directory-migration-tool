@@ -47,7 +47,9 @@ internal sealed record DockerImageEntry(
 
     public string DisplayName => IsDangling
         ? $"<none>:<none> ({ShortId})"
-        : $"{Repository}:{Tag} ({ShortId})";
+        : string.Equals(Tag, "<none>", StringComparison.OrdinalIgnoreCase)
+            ? $"{Repository}:<none>（按摘要引用 · {ShortId}）"
+            : $"{Repository}:{Tag} ({ShortId})";
 
     public string ShortId => Id.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
         ? (Id.Length > 19 ? Id[7..19] : Id[7..])
@@ -239,7 +241,22 @@ internal sealed partial class CleanupDockerHandlers
                 SystemToolRunner.SplitLines(output, 15));
         }
 
-        long reclaimed = TryParseReclaimedSpace(output, out long parsed) ? parsed : fallbackBytes;
+        bool parsedReclaimed = TryParseReclaimedSpace(output, out long parsed);
+        bool hasPrunedEntries = HasPrunedEntries(output, rule.OfficialApiKind);
+        if (parsedReclaimed && parsed == 0 && !hasPrunedEntries)
+        {
+            string skipMsg = rule.OfficialApiKind == CleanupOfficialApiKind.DockerDanglingImages
+                ? "Docker CLI 未回收任何悬空镜像（可能已被清理、正被容器引用，或仅存在按摘要引用的非悬空镜像）。"
+                : "Docker CLI 未回收任何可清理对象（可能已被清理或正被占用）。";
+            return new CleanupExecutionItemResult(
+                rule.RuleId, rule.DisplayName, rule.Channel,
+                CleanupItemExecutionStatus.Skipped,
+                0, 0, expectedCount, 0, null,
+                skipMsg,
+                BuildDetailLines(output, vhdx));
+        }
+
+        long reclaimed = parsedReclaimed ? parsed : fallbackBytes;
         string suffix = BuildPostCleanupVhdxHint(vhdx);
         string[] details = BuildDetailLines(output, vhdx);
         return new CleanupExecutionItemResult(
@@ -356,17 +373,25 @@ internal sealed partial class CleanupDockerHandlers
 
         var summary = QuerySystemDfSummary(dockerExe, ct);
         Dictionary<string, string> volumeLabels = QueryDanglingVolumeLabels(dockerExe, ct);
+        HashSet<string>? authoritativeDanglingIds = TryQueryDanglingImageIds(dockerExe, ct, out var danglingIds)
+            ? danglingIds
+            : null;
 
         if (TryQueryVerboseSystemDfJson(dockerExe, volumeLabels, ct, out var images, out var containers, out var volumes, out var buildCaches))
         {
-            return BuildFinalScanData(dockerExe, vhdx, summary, images, containers, volumes, buildCaches);
+            if (authoritativeDanglingIds is not null)
+            {
+                EnrichMislabeledNonDanglingImages(dockerExe, images, authoritativeDanglingIds, ct);
+            }
+
+            return BuildFinalScanData(dockerExe, vhdx, summary, images, containers, volumes, buildCaches, authoritativeDanglingIds);
         }
 
         // 兼容旧版不支持 `docker system df -v --format json` 的 Docker CLI 回退路径
         var fallbackImages = QueryFallbackImages(dockerExe, ct);
         var fallbackContainers = QueryFallbackContainers(dockerExe, ct);
         var fallbackVolumes = BuildFallbackVolumes(volumeLabels);
-        return BuildFinalScanData(dockerExe, vhdx, summary, fallbackImages, fallbackContainers, fallbackVolumes, []);
+        return BuildFinalScanData(dockerExe, vhdx, summary, fallbackImages, fallbackContainers, fallbackVolumes, [], authoritativeDanglingIds);
     }
 
     private DockerScanData BuildFinalScanData(
@@ -376,15 +401,16 @@ internal sealed partial class CleanupDockerHandlers
         List<DockerImageEntry> allImages,
         List<DockerContainerEntry> allContainers,
         List<DockerVolumeEntry> allVolumes,
-        List<DockerBuildCacheEntry> allBuildCaches)
+        List<DockerBuildCacheEntry> allBuildCaches,
+        HashSet<string>? authoritativeDanglingIds = null)
     {
         DockerImageEntry[] danglingImages = allImages
-            .Where(i => i.IsDangling && i.ContainerCount == 0)
+            .Where(i => i.ContainerCount == 0 && IsTrueDanglingImage(i, authoritativeDanglingIds))
             .OrderByDescending(i => i.UniqueSizeBytes > 0 ? i.UniqueSizeBytes : i.SizeBytes)
             .ToArray();
 
         DockerImageEntry[] unusedTaggedImages = allImages
-            .Where(i => !i.IsDangling && i.ContainerCount == 0)
+            .Where(i => i.ContainerCount == 0 && !IsTrueDanglingImage(i, authoritativeDanglingIds))
             .OrderByDescending(i => i.UniqueSizeBytes > 0 ? i.UniqueSizeBytes : i.SizeBytes)
             .ToArray();
 
@@ -550,7 +576,7 @@ internal sealed partial class CleanupDockerHandlers
 
         bool available = previews.Length > 0;
         string note = available
-            ? $"检测到 {previews.Length} 个未被任何容器（含已停止容器）引用的有标签镜像（扣除悬空镜像后预计净释放约 {FileStatsService.FormatBytes(data.UnusedTaggedImagesBytes)}）。"
+            ? $"检测到 {previews.Length} 个未被任何容器（含已停止容器）引用的未使用镜像（含带标签及按摘要引用镜像，扣除悬空镜像后预计净释放约 {FileStatsService.FormatBytes(data.UnusedTaggedImagesBytes)}）。"
             : "当前没有可清理的其他未使用镜像。";
 
         return new CleanupRuleScanResult(
@@ -651,6 +677,130 @@ internal sealed partial class CleanupDockerHandlers
         }
 
         return new DfSummary(totalInternal, imgRec, contRec, volRec, cacheRec);
+    }
+
+    private bool TryQueryDanglingImageIds(string? dockerExe, CancellationToken ct, out HashSet<string> danglingIds)
+    {
+        danglingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var (code, stdOut, _) = RunDockerReadOnly(
+            dockerExe, ["images", "--filter", "dangling=true", "--no-trunc", "-q"], QueryTimeout, ct);
+        if (code != 0) return false;
+
+        foreach (string line in stdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string normalized = NormalizeDockerImageId(line);
+            if (normalized.Length > 0) danglingIds.Add(normalized);
+        }
+
+        return true;
+    }
+
+    private void EnrichMislabeledNonDanglingImages(
+        string? dockerExe,
+        List<DockerImageEntry> images,
+        HashSet<string> danglingIds,
+        CancellationToken ct)
+    {
+        bool hasMislabeled = images.Any(i => i.IsDangling && !IsImageInNormalizedIdSet(i.Id, danglingIds));
+        if (!hasMislabeled) return;
+
+        Dictionary<string, (string Repo, string Tag)> repoTags = QueryImageRepoTagsById(dockerExe, ct);
+        if (repoTags.Count == 0) return;
+
+        for (int i = 0; i < images.Count; i++)
+        {
+            DockerImageEntry entry = images[i];
+            if (!entry.IsDangling || IsImageInNormalizedIdSet(entry.Id, danglingIds)) continue;
+            if (!TryLookupRepoTag(entry.Id, repoTags, out var resolved)) continue;
+            images[i] = entry with { Repository = resolved.Repo, Tag = resolved.Tag };
+        }
+    }
+
+    private Dictionary<string, (string Repo, string Tag)> QueryImageRepoTagsById(string? dockerExe, CancellationToken ct)
+    {
+        var map = new Dictionary<string, (string Repo, string Tag)>(StringComparer.OrdinalIgnoreCase);
+        var (code, stdOut, _) = RunDockerReadOnly(
+            dockerExe, ["images", "--no-trunc", "--format", "{{.ID}}|{{.Repository}}|{{.Tag}}"], QueryTimeout, ct);
+        if (code != 0 || string.IsNullOrWhiteSpace(stdOut)) return map;
+
+        foreach (string line in stdOut.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] parts = line.Split('|');
+            if (parts.Length < 3) continue;
+
+            string key = NormalizeDockerImageId(parts[0]);
+            if (key.Length == 0) continue;
+
+            string repo = parts[1].Trim();
+            string tag = parts[2].Trim();
+            bool hasRepo = !string.IsNullOrWhiteSpace(repo) && !repo.Equals("<none>", StringComparison.OrdinalIgnoreCase);
+            if (!map.ContainsKey(key) || hasRepo)
+            {
+                map[key] = (string.IsNullOrWhiteSpace(repo) ? "<none>" : repo, string.IsNullOrWhiteSpace(tag) ? "<none>" : tag);
+            }
+        }
+
+        return map;
+    }
+
+    private static bool TryLookupRepoTag(
+        string imageId,
+        Dictionary<string, (string Repo, string Tag)> repoTags,
+        out (string Repo, string Tag) resolved)
+    {
+        string key = NormalizeDockerImageId(imageId);
+        if (key.Length > 0 && repoTags.TryGetValue(key, out resolved)) return true;
+
+        if (key.Length >= 12)
+        {
+            foreach (var kv in repoTags)
+            {
+                if (kv.Key.StartsWith(key, StringComparison.OrdinalIgnoreCase)
+                    || key.StartsWith(kv.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    resolved = kv.Value;
+                    return true;
+                }
+            }
+        }
+
+        resolved = default;
+        return false;
+    }
+
+    private static bool IsTrueDanglingImage(DockerImageEntry image, HashSet<string>? authoritativeDanglingIds) =>
+        authoritativeDanglingIds is not null
+            ? IsImageInNormalizedIdSet(image.Id, authoritativeDanglingIds)
+            : image.IsDangling;
+
+    private static string NormalizeDockerImageId(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return string.Empty;
+        string trimmed = id.Trim();
+        return trimmed.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+            ? trimmed[7..].ToLowerInvariant()
+            : trimmed.ToLowerInvariant();
+    }
+
+    private static bool IsImageInNormalizedIdSet(string imageId, HashSet<string> normalizedIds)
+    {
+        if (normalizedIds.Count == 0) return false;
+        string normalized = NormalizeDockerImageId(imageId);
+        if (normalized.Length == 0) return false;
+        if (normalizedIds.Contains(normalized)) return true;
+        if (normalized.Length < 12) return false;
+
+        foreach (string candidate in normalizedIds)
+        {
+            if (candidate.Length >= 12
+                && (candidate.StartsWith(normalized, StringComparison.OrdinalIgnoreCase)
+                    || normalized.StartsWith(candidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Dictionary<string, string> QueryDanglingVolumeLabels(string? dockerExe, CancellationToken ct)
@@ -914,6 +1064,39 @@ internal sealed partial class CleanupDockerHandlers
 
         bytes = ParseDockerSizeBytes(m.Groups[1].Value);
         return true;
+    }
+
+    internal static bool HasPrunedEntries(string? output, CleanupOfficialApiKind kind)
+    {
+        if (string.IsNullOrWhiteSpace(output)) return false;
+
+        foreach (string rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0) continue;
+
+            if (kind == CleanupOfficialApiKind.DockerDanglingImages)
+            {
+                if (line.StartsWith("deleted:", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("untagged:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                continue;
+            }
+
+            if (line.StartsWith("Total", StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith("Deleted build cache objects", StringComparison.OrdinalIgnoreCase)
+                || (line.StartsWith("ID", StringComparison.OrdinalIgnoreCase)
+                    && line.Contains("RECLAIMABLE", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private bool IsDaemonAlive(string? dockerExe, CancellationToken ct)

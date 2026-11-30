@@ -258,6 +258,15 @@ public partial class CleanupExecutionReceiptViewModel : ObservableObject
             HeaderAccentBorderBrush = AmberBorderBrush;
             HeaderAccentForeground = AmberBrush;
         }
+        else if (succeededCount == 0 && skippedItemCount > 0)
+        {
+            HeaderTitle = "未清理任何项（均已安全跳过）";
+            StatusChipText = "全部跳过";
+            IsWarningHeader = true;
+            HeaderAccentBackground = AmberSoftBrush;
+            HeaderAccentBorderBrush = AmberBorderBrush;
+            HeaderAccentForeground = AmberBrush;
+        }
         else
         {
             HeaderTitle = "清理执行已完成";

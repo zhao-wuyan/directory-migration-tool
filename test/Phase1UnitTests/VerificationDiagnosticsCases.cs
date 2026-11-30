@@ -108,6 +108,67 @@ internal static class VerificationDiagnosticsCases
                 "compareIdentity=true 时不得套用根目录允许变换");
         });
 
+        await RunTest("Compare-root-without-sacl-matches-ntfs-protected-null-sacl-and-rejects-tamper", () =>
+        {
+            const string noSaclSource =
+                "O:S-1-5-21-869121229-367322460-180620049-1001"
+                + "G:S-1-5-21-869121229-367322460-180620049-513"
+                + "D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-869121229-367322460-180620049-1001)";
+            const string ntfsActual =
+                "O:S-1-5-21-869121229-367322460-180620049-1001"
+                + "G:S-1-5-21-869121229-367322460-180620049-513"
+                + "D:PAI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;S-1-5-21-869121229-367322460-180620049-1001)"
+                + "S:PAINO_ACCESS_CONTROL";
+
+            RawSecurityDescriptor snapshot = RootSecuritySnapshot.Create(noSaclSource);
+            Require(snapshot.SystemAcl is null, "无 SACL 源根目录冻结后 SystemAcl 仍应保持 null");
+            Require((snapshot.ControlFlags & (ControlFlags.DiscretionaryAclProtected
+                    | ControlFlags.SystemAclProtected | ControlFlags.SystemAclPresent | ControlFlags.SystemAclAutoInherited))
+                == (ControlFlags.DiscretionaryAclProtected
+                    | ControlFlags.SystemAclProtected | ControlFlags.SystemAclPresent | ControlFlags.SystemAclAutoInherited),
+                $"控制标志必须包含 DACL/SACL 保护与规范标志：{snapshot.ControlFlags}");
+
+            string canonical = snapshot.GetSddlForm(AccessControlSections.All);
+            Require(canonical == ntfsActual, $"无 SACL 根目录规范化结果必须与 NTFS 回读一致：实际 {canonical}");
+
+            var binary = new byte[snapshot.BinaryLength];
+            snapshot.GetBinaryForm(binary, 0);
+            var roundTripped = new RawSecurityDescriptor(binary, 0);
+            Require(roundTripped.GetSddlForm(AccessControlSections.All) == ntfsActual,
+                $"二进制往返后 SDDL 必须保持一致：{roundTripped.GetSddlForm(AccessControlSections.All)}");
+
+            FileManifest expected = Manifest(BaseEntry("", directory: true) with { AclSddl = noSaclSource });
+            FileManifest actual = Manifest(BaseEntry("", directory: true) with { AclSddl = ntfsActual });
+
+            Require(RunCompare(expected, actual).Count == 0,
+                "目标核对必须接受无 SACL 根目录冻结后 NTFS 返回的 S:PAINO_ACCESS_CONTROL");
+            Require(CopyVerificationService.Fingerprint(expected, includeIdentity: false, copiedRoot: true)
+                == CopyVerificationService.Fingerprint(actual, includeIdentity: false, copiedRoot: false),
+                "copiedRoot 持久化摘要必须与 NTFS 实际核对摘要一致");
+            Require(RunCompare(expected, actual, compareIdentity: true).Count > 0,
+                "compareIdentity=true（源目录自身核对）不得套用根目录允许变换");
+
+            // 已带 S:NO_ACCESS_CONTROL 的源目录同样应规范到 S:PAINO_ACCESS_CONTROL
+            FileManifest nullSaclSource = Manifest(BaseEntry("", directory: true) with { AclSddl = noSaclSource + "S:NO_ACCESS_CONTROL" });
+            Require(RunCompare(nullSaclSource, actual).Count == 0,
+                "已带 S:NO_ACCESS_CONTROL 的源根目录冻结后应与 S:PAINO_ACCESS_CONTROL 匹配");
+
+            // 目标根被篡改（追加审计规则或丢失 SACL 保护）仍必须被拒绝
+            FileManifest tamperedAudit = Manifest(BaseEntry("", directory: true) with
+            {
+                AclSddl = ntfsActual.Replace("S:PAINO_ACCESS_CONTROL", "S:PAI(AU;SAFA;FA;;;WD)", StringComparison.Ordinal)
+            });
+            List<string> auditDiff = RunCompare(expected, tamperedAudit);
+            FindLine(auditDiff, "ACL SACL", "目标根被追加审计规则时必须报出 SACL 差异");
+
+            FileManifest lostSaclProtection = Manifest(BaseEntry("", directory: true) with
+            {
+                AclSddl = ntfsActual.Replace("S:PAINO_ACCESS_CONTROL", "", StringComparison.Ordinal)
+            });
+            List<string> flagDiff = RunCompare(expected, lostSaclProtection);
+            FindLine(flagDiff, "ACL 控制标志", "目标根丢失 SACL 保护标志时必须报出控制标志差异");
+        });
+
         await RunTest("Compare-root-acl-records-effective-raw-and-real-dacl-sacl-differences", () =>
         {
             string allowed = RootSecuritySnapshot.Create(RootSddl).GetSddlForm(AccessControlSections.All);

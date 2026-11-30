@@ -1026,7 +1026,7 @@
     {
       "ruleId": "docker-unused-images",
       "displayName": "Docker 其他未使用镜像（有标签）",
-      "shortDescription": "仅清理有标签且未被任何容器（含已停止容器）引用的镜像，不重复计入悬空镜像；再次使用需重新拉取。",
+      "shortDescription": "仅清理有标签或按摘要引用、且未被任何容器（含已停止容器）使用的镜像，不重复计入悬空镜像；再次使用需重新拉取。",
       "category": "DockerAndContainer",
       "tier": "OnDemand",
       "channel": "OfficialSystemApi",

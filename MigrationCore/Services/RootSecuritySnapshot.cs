@@ -12,7 +12,16 @@ internal static class RootSecuritySnapshot
     {
         var descriptor = new RawSecurityDescriptor(sddl);
         // 只冻结根目录的继承边界，保留每个 ACE 的内容、顺序与来源标志。
-        descriptor.SetFlags(descriptor.ControlFlags | ControlFlags.DiscretionaryAclProtected | ControlFlags.SystemAclProtected);
+        // 当源根目录无 SACL（SystemAcl 为 null）时，SetFileSecurityW(..., 0xF, bytes) 写入
+        // SE_SACL_PROTECTED 会让 NTFS 持久化 SE_SACL_PRESENT | SE_SACL_PROTECTED 的 NULL SACL，
+        // 经 Win32 ConvertToAutoInheritPrivateObjectSecurity 规范后输出 S:PAINO_ACCESS_CONTROL。
+        // 显式补齐 SystemAclPresent | SystemAclAutoInherited，使二进制写入、核对预期与清单摘要完全一致。
+        ControlFlags flags = descriptor.ControlFlags
+            | ControlFlags.DiscretionaryAclProtected
+            | ControlFlags.SystemAclProtected;
+        if (descriptor.SystemAcl is null)
+            flags |= ControlFlags.SystemAclPresent | ControlFlags.SystemAclAutoInherited;
+        descriptor.SetFlags(flags);
         return descriptor;
     }
 
