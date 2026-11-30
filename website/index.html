@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>清移空间助手 (ShiftSpace) — 智清移 · 知轻易 | Windows 空间清理与无感迁移工具</title>
+  <meta name="description" content="面向 Windows 10/11 的开源一体化磁盘空间治理工具：NTFS MFT 极速扫盘、三档同卷隔离安全清理、硬链接感知符号链接无感搬家、内置 AI 与物理零执行权外部 MCP 接入、事务级全局备份核验。">
+  <meta property="og:title" content="清移空间助手 (ShiftSpace) — 智清移 · 知轻易">
+  <meta property="og:description" content="看清每一 GB 去向，安全清理与无感搬家。全流程同卷隔离与原盘备份兜底，绝不静默删文件。">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/screenshots/01-overview.png">
+  <link rel="icon" type="image/svg+xml" href="assets/app-icon.svg">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/cinema.css">
+</head>
+<body>
+  <!-- ======================================================================
+       Header Navigation (Centered Fluent Pill Bar)
+       ====================================================================== -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link" aria-label="清移空间助手首页">
+        <img src="assets/app-icon.svg" alt="" class="brand-icon" width="32" height="32">
+        <span>清移空间助手</span>
+        <span class="brand-en">ShiftSpace</span>
+      </a>
+
+      <nav class="nav-pill" aria-label="主导航">
+        <a href="#cinema" class="is-active">产品剧场</a>
+        <a href="#features">核心特性</a>
+        <a href="#safety">L0–L3 安全</a>
+        <a href="#ai-mcp">AI / MCP</a>
+        <a href="#gallery">真实界面</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+
+      <div class="header-actions">
+        <a href="https://github.com/zhao-wuyan/ShiftSpaceTool" target="_blank" rel="noopener noreferrer" class="header-gh">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.57 2.34 1.12 2.91.85.09-.66.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.35 9.35 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.02 10.02 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="#download" class="btn btn-primary btn-sm">下载 v2.1.0</a>
+        <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="展开导航菜单" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-drawer" id="mobileDrawer" aria-label="移动端导航">
+      <a href="#cinema">产品剧场</a>
+      <a href="#features">核心特性</a>
+      <a href="#safety">L0–L3 安全</a>
+      <a href="#ai-mcp">AI / MCP</a>
+      <a href="#gallery">真实界面</a>
+      <a href="#download">下载 v2.1.0</a>
+      <a href="#faq">常见问题</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ====================================================================
+         Hero + Interactive Product Cinema (First Viewport)
+         ==================================================================== -->
+    <section class="hero-section" id="cinema">
+      <div class="container">
+        <div class="hero-head">
+          <h1 class="hero-title">看清每一 GB 去向，安全清理与无感搬家</h1>
+          <p class="hero-subtitle">智清移 · 知轻易 —— 全流程同卷隔离与原盘备份兜底，绝不静默删文件</p>
+          <div class="hero-cta-row">
+            <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>下载完整版 (推荐)</span>
+            </a>
+            <a href="https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M2 12h20"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+              <span>国内 AtomGit 加速</span>
+            </a>
+          </div>
+          <p class="hero-meta">v2.1.0 MIT 开源免费 · Windows 10/11 免安装双击即用 · 新增 Docker 清理与超长路径支持</p>
+        </div>
+      </div>
+
+      <!-- Interactive Video-Like Product Cinema -->
+      <div class="cinema-wrap">
+        <div class="cinema-window" id="cinemaWindow" role="region" aria-label="清移空间助手交互式功能剧场">
+          <!-- Simulated ShiftSpace Native Top Bar -->
+          <div class="app-chrome">
+            <div class="app-chrome-brand">
+              <img src="assets/app-icon.svg" alt="" width="22" height="22">
+              <span>清移空间</span>
+              <span class="app-chrome-ver tabular">v2.1.0</span>
+            </div>
+
+            <div class="app-chrome-nav" role="tablist" aria-label="功能演示场景">
+              <button type="button" class="app-nav-tab is-active" data-scene="0" role="tab" aria-selected="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                <span>概览</span>
+              </button>
+              <button type="button" class="app-nav-tab" data-scene="1" role="tab" aria-selected="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="12" x2="18.4" y2="5.6"/></svg>
+                <span>磁盘扫描</span>
+              </button>
+              <button type="button" class="app-nav-tab" data-scene="2" role="tab" aria-selected="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+                <span>垃圾清理</span>
+              </button>
+              <button type="button" class="app-nav-tab" data-scene="3" role="tab" aria-selected="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="M9 10l3 3-3 3"/></svg>
+                <span>无感迁移</span>
+              </button>
+              <button type="button" class="app-nav-tab" data-scene="4" role="tab" aria-selected="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+                <span>AI / MCP</span>
+              </button>
+              <button type="button" class="app-nav-tab" data-scene="5" role="tab" aria-selected="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                <span>备份管理</span>
+              </button>
+            </div>
+
+            <div class="app-chrome-right">
+              <span class="demo-data-chip">交互剧场 · 演示数据</span>
+              <span class="app-backup-chip">
+                <span>待核验</span>
+                <span class="app-backup-count tabular" id="chromeBackupBadge">2</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Stage Viewport -->
+          <div class="cinema-stage" id="cinemaStage">
+            <!-- Scene 0: Overview -->
+            <div class="cinema-scene is-active" data-scene-panel="0">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-title">空间概览</span>
+                  <span class="sc-pill green">管理员权限就绪</span>
+                  <span class="sc-pill blue">2 块可用 NTFS 目标盘</span>
+                </div>
+                <span class="sc-pill amber tabular">本机 3 块固定 NTFS 卷</span>
+              </div>
+
+              <div class="ov-drives">
+                <div class="ov-drive is-hot" id="ovDriveC">
+                  <div class="ov-drive-head">
+                    <span>系统盘 (C:)</span>
+                    <span class="sc-pill red" id="ovDriveCState">空间紧张</span>
+                  </div>
+                  <div class="ov-meter"><div class="ov-meter-fill red" id="ovDriveCFill" style="width: 88%"></div></div>
+                  <div class="ov-drive-meta tabular">
+                    <strong id="ovDriveCFree" style="color: var(--ink-primary)">59.2 GB 可用 · 已用 88%</strong>
+                    <span>512 GB</span>
+                  </div>
+                </div>
+                <div class="ov-drive">
+                  <div class="ov-drive-head">
+                    <span>数据盘 (D:)</span>
+                    <span class="sc-pill green">推荐目标盘</span>
+                  </div>
+                  <div class="ov-meter"><div class="ov-meter-fill blue" style="width: 36%"></div></div>
+                  <div class="ov-drive-meta tabular">
+                    <strong style="color: var(--ink-primary)">653.4 GB 可用 · 已用 36%</strong>
+                    <span>1.00 TB</span>
+                  </div>
+                </div>
+                <div class="ov-drive">
+                  <div class="ov-drive-head">
+                    <span>工作盘 (E:)</span>
+                    <span class="sc-pill green">推荐目标盘</span>
+                  </div>
+                  <div class="ov-meter"><div class="ov-meter-fill blue" style="width: 22%"></div></div>
+                  <div class="ov-drive-meta tabular">
+                    <strong style="color: var(--ink-primary)">803.8 GB 可用 · 已用 22%</strong>
+                    <span>1.00 TB</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ov-actions">
+                <div class="ov-action-card" id="ovCardScan">
+                  <div>
+                    <div class="ov-card-title">NTFS 极速磁盘扫描</div>
+                    <p>只读解析原始 MFT，秒级定位微信、游戏、本地模型与开发缓存大户。</p>
+                  </div>
+                  <div class="ov-action-foot">
+                    <span style="color: var(--brand-ink)">C: 待扫描定位</span>
+                    <span class="sc-btn primary" id="ovScanBtn">
+                      <span>进入扫描</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    </span>
+                  </div>
+                </div>
+                <div class="ov-action-card" id="ovCardClean">
+                  <div>
+                    <div class="ov-card-title">三档安全垃圾清理</div>
+                    <p>覆盖系统临时、Docker 资源与开发包缓存，默认先入同卷隔离区可撤回。</p>
+                  </div>
+                  <div class="ov-action-foot">
+                    <span style="color: var(--sem-green)">已发现 34.8 GB 可清理</span>
+                    <span class="sc-btn ghost">进入清理</span>
+                  </div>
+                </div>
+                <div class="ov-action-card">
+                  <div>
+                    <div class="ov-card-title">AI / 外部 MCP 诊断</div>
+                    <p>联合双扫描快照给出只读腾空间规划，物理零执行权，绝不偷偷删改。</p>
+                  </div>
+                  <div class="ov-action-foot">
+                    <span style="color: var(--ink-muted)">BYOK / Ollama / MCP</span>
+                    <span class="sc-btn ghost">打开 AI 助手</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 1: NTFS MFT Scan -->
+            <div class="cinema-scene" data-scene-panel="1">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-pill blue">系统盘 (C:)</span>
+                  <span class="sc-pill green">NTFS · MFT 高速只读</span>
+                  <span class="tabular" id="scanCounterText" style="font-size: 12px; color: var(--ink-muted);">已扫 448.6 GB · 612,480 文件 · 耗时 2.4 s</span>
+                </div>
+                <span class="sc-btn primary" id="scanQueueBtn">
+                  <span id="scanQueueText">前往迁移清单 (2)</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </span>
+              </div>
+
+              <div class="scan-layout">
+                <div class="scan-table-box">
+                  <div class="scan-table-head">
+                    <span>目录名称（按实际占用降序）</span>
+                    <span>实际占用</span>
+                    <span>父级占比</span>
+                    <span>准入等级</span>
+                  </div>
+                  <div class="scan-row" id="scanRowWechat">
+                    <div class="scan-name">
+                      <span class="scan-check" id="scanCheckWechat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <span>Demo\Documents\WeChat Files</span>
+                    </div>
+                    <strong class="tabular">56.80 GB</strong>
+                    <div class="scan-ratio tabular">
+                      <span>28.7%</span>
+                      <div class="scan-ratio-bar"><span style="width: 72%; background: var(--sem-green-bright);"></span></div>
+                    </div>
+                    <span class="sc-pill green">L1 推荐迁移</span>
+                  </div>
+                  <div class="scan-row" id="scanRowDocker">
+                    <div class="scan-name">
+                      <span class="scan-check" style="color: var(--brand-ink); border-color: var(--brand-border); background: var(--brand-soft);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>
+                      <span>Demo\AppData\Local\Docker</span>
+                    </div>
+                    <strong class="tabular">42.30 GB</strong>
+                    <div class="scan-ratio tabular">
+                      <span>21.4%</span>
+                      <div class="scan-ratio-bar"><span style="width: 54%; background: var(--brand-primary);"></span></div>
+                    </div>
+                    <span class="sc-pill blue">L2 原生引导</span>
+                  </div>
+                  <div class="scan-row" id="scanRowOllama">
+                    <div class="scan-name">
+                      <span class="scan-check" id="scanCheckOllama"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <span>Demo\.ollama\models</span>
+                    </div>
+                    <strong class="tabular">31.60 GB</strong>
+                    <div class="scan-ratio tabular">
+                      <span>16.0%</span>
+                      <div class="scan-ratio-bar"><span style="width: 40%; background: var(--sem-amber-bright);"></span></div>
+                    </div>
+                    <span class="sc-pill amber">L3 人工确认</span>
+                  </div>
+                  <div class="scan-row">
+                    <div class="scan-name">
+                      <span class="scan-check is-locked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+                      <span>Windows</span>
+                    </div>
+                    <strong class="tabular">39.80 GB</strong>
+                    <div class="scan-ratio tabular">
+                      <span>8.9%</span>
+                      <div class="scan-ratio-bar"><span style="width: 24%; background: var(--sem-red);"></span></div>
+                    </div>
+                    <span class="sc-pill red">L0 系统保护</span>
+                  </div>
+                </div>
+
+                <div class="scan-detail-panel">
+                  <div>
+                    <span class="sc-pill green" id="scanDetailBadge">L1 推荐迁移</span>
+                    <div class="scan-detail-title" id="scanDetailTitle">微信 / WeChat Files</div>
+                    <div class="scan-detail-path" id="scanDetailPath">C:\Users\Demo\Documents\WeChat Files</div>
+                    <div class="scan-detail-note" id="scanDetailNote">
+                      命中内置 L1 推荐规则；无外部硬链接、无重解析点嵌套，实占 56.80 GB（零空间膨胀）。
+                    </div>
+                  </div>
+                  <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-muted); padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+                    <span>内部硬链接闭环</span>
+                    <strong style="color: var(--sem-green);">已通过核验</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 2: 3-Tier Safe Cleanup (Default visual parity with approved comp) -->
+            <div class="cinema-scene" data-scene-panel="2">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-title">独立垃圾清理与系统空间回收</span>
+                  <span class="sc-pill green">1档建议清理</span>
+                  <span class="sc-pill blue">2档按需清理</span>
+                  <span class="sc-pill amber">3档谨慎折叠</span>
+                </div>
+                <span class="sc-pill green" id="cleanupQuarantineCount">隔离区暂存 · 0 批</span>
+              </div>
+
+              <div class="cleanup-layout">
+                <div class="cleanup-list">
+                  <div class="cleanup-row is-checked" id="cleanRowWin">
+                    <div class="cleanup-left">
+                      <span class="scan-check is-checked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <div class="cleanup-info">
+                        <strong>Windows 更新与系统临时文件（&gt;24 小时）</strong>
+                        <span>自动跳过 24h 内新建、占用中及本工具目录</span>
+                      </div>
+                    </div>
+                    <div class="cleanup-right">
+                      <span class="sc-pill green">1档建议清理</span>
+                      <span class="cleanup-size tabular">6.40 GB</span>
+                    </div>
+                  </div>
+
+                  <div class="cleanup-row is-checked" id="cleanRowDocker">
+                    <div class="cleanup-left">
+                      <span class="scan-check is-checked"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <div class="cleanup-info">
+                        <strong>Docker 悬空镜像与构建缓存（v2.1.0 冻结快照）</strong>
+                        <span>严格保留运行中容器与被引用的镜像及数据卷</span>
+                      </div>
+                    </div>
+                    <div class="cleanup-right">
+                      <span class="sc-pill blue">2档按需清理</span>
+                      <span class="cleanup-size tabular">7.20 GB</span>
+                    </div>
+                  </div>
+
+                  <div class="cleanup-row" id="cleanRowNpm">
+                    <div class="cleanup-left">
+                      <span class="scan-check" id="cleanCheckNpm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <div class="cleanup-info">
+                        <strong>Maven / npm 开发者包缓存（默认保护私有源）</strong>
+                        <span>自动保留本地安装与企业源依赖，仅隔离公开缓存</span>
+                      </div>
+                    </div>
+                    <div class="cleanup-right">
+                      <span class="sc-pill blue">2档按需清理</span>
+                      <span class="cleanup-size tabular">2.20 GB</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="cleanup-side">
+                  <div>
+                    <div class="quarantine-shield">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path d="M9 12l2 2 4-4"/>
+                      </svg>
+                      <div>
+                        <strong>同卷隔离保护</strong>
+                        <span>默认移入受 ACL 保护隔离区，随时可原位撤回</span>
+                      </div>
+                    </div>
+
+                    <div style="margin-top: 12px; font-size: 12px; color: var(--ink-body);">
+                      <div style="display: flex; justify-content: space-between;">
+                        <span id="cleanupStatusLabel">已勾选 3 项可安全清理</span>
+                        <strong class="tabular" id="cleanupSizeTotal">15.80 GB</strong>
+                      </div>
+                      <div class="cleanup-prog-track">
+                        <div class="cleanup-prog-fill" id="cleanupProgFill"></div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button type="button" class="sc-btn primary" id="cleanupExecBtn" style="width: 100%;">
+                    执行所选清理 (15.80 GB)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 3: Symlink Seamless Migration -->
+            <div class="cinema-scene" data-scene-panel="3">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-title">批量无感迁移队列 · 事务执行中</span>
+                  <span class="sc-pill blue">硬链接闭环无损重建</span>
+                  <span class="sc-pill green">&gt;260 字符超长路径就绪</span>
+                </div>
+                <span class="mono tabular" style="font-size: 11.5px; color: var(--ink-muted);">PlanDigest: 8f3a…c91e</span>
+              </div>
+
+              <div class="migrate-board">
+                <div class="migrate-stages" id="migrateStages">
+                  <div class="m-stage is-done">1. 计划冻结</div>
+                  <div class="m-stage is-done">2. 占用预检</div>
+                  <div class="m-stage is-active">3. 镜像复制</div>
+                  <div class="m-stage">4. ACL 核对</div>
+                  <div class="m-stage">5. 原路径建链</div>
+                  <div class="m-stage">6. 保留备份</div>
+                </div>
+
+                <div class="migrate-transfer">
+                  <div class="m-box">
+                    <div class="m-box-title">
+                      <span>源路径（原盘）</span>
+                      <span class="sc-pill blue" id="migrateSourceTag">复制镜像中</span>
+                    </div>
+                    <div class="m-box-path">C:\Users\Demo\Documents\WeChat Files</div>
+                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-amber);" id="migrateBakNote">
+                      原目录改名留存为 WeChat Files.bak_20261130
+                    </div>
+                  </div>
+
+                  <div class="m-pipe">
+                    <span class="tabular" id="migrateSpeedText">642 MB/s · 68%</span>
+                    <div class="m-pipe-track"><div class="m-pipe-fill" id="migratePipeFill"></div></div>
+                    <span style="color: var(--ink-muted); font-weight: 500;" id="migrateLinkLabel">Robocopy 8 线程</span>
+                  </div>
+
+                  <div class="m-box">
+                    <div class="m-box-title">
+                      <span>目标盘实体数据</span>
+                      <span class="sc-pill green">D: 本地固定 NTFS</span>
+                    </div>
+                    <div class="m-box-path">D:\ShiftSpaceMigrated\WeChat Files</div>
+                    <div style="margin-top: 8px; font-size: 11px; color: var(--sem-green);">
+                      Owner / ACL / 内部硬链接拓扑完整一致
+                    </div>
+                  </div>
+                </div>
+
+                <div class="migrate-foot">
+                  <span>软件仍按原 C 盘路径读写，<strong>完全无感</strong>；异常自动回滚，源备份绝不自动删除。</span>
+                  <span class="sc-pill green" id="migrateFinalBadge">事务身份绑定中</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 4: Built-in AI & External MCP Zero-Exec Review -->
+            <div class="cinema-scene" data-scene-panel="4">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-title">AI 空间诊断与外部 MCP 统一审阅</span>
+                  <span class="sc-pill red">物理零执行权 · 不可开启</span>
+                </div>
+                <span class="sc-pill blue">用户名已脱敏为 &lt;USER&gt;</span>
+              </div>
+
+              <div class="ai-scene-grid">
+                <div class="ai-audit-col">
+                  <div style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary);">MCP 3 工具渐进式只读审计</div>
+                  <div class="ai-log-line is-live" id="mcpLog1">
+                    <span>shiftspace_init()</span>
+                    <span style="color: var(--sem-green);">只读握手 · ~811 tok</span>
+                  </div>
+                  <div class="ai-log-line" id="mcpLog2">
+                    <span>shiftspace_query(scan_top)</span>
+                    <span style="color: var(--brand-ink);">返回脱敏目录树</span>
+                  </div>
+                  <div class="ai-log-line" id="mcpLog3">
+                    <span>shiftspace_propose(items: 4)</span>
+                    <span style="color: var(--sem-amber);">推送至审阅弹窗</span>
+                  </div>
+                  <div style="margin-top: auto; padding: 9px 10px; border-radius: 8px; background: var(--sem-red-soft); border: 1px solid var(--sem-red-border); font-size: 11px; color: var(--sem-red);">
+                    严禁 AI / MCP 读取文件内容、删除文件或直接执行迁移；不开放任何网络端口。
+                  </div>
+                </div>
+
+                <div class="ai-review-col">
+                  <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <span style="font-size: 12.5px; font-weight: 700; color: var(--ink-primary);">AI 建议统一审阅（默认全不勾选）</span>
+                    <span class="sc-pill amber">仅加入清单 · 绝不立即执行</span>
+                  </div>
+
+                  <div class="review-item" id="reviewItem1">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                      <span class="scan-check" id="reviewCheck1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <div>
+                        <strong style="color: var(--ink-primary);">WeChat Files 迁移至 D:</strong>
+                        <div style="font-size: 11px; color: var(--ink-muted);">L1 推荐规则 · 56.80 GB</div>
+                      </div>
+                    </div>
+                    <span class="sc-pill green">迁移建议</span>
+                  </div>
+
+                  <div class="review-item" id="reviewItem2">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                      <span class="scan-check" id="reviewCheck2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg></span>
+                      <div>
+                        <strong style="color: var(--ink-primary);">AI 疑似残留 · 旧 Docker VHDX</strong>
+                        <div style="font-size: 11px; color: var(--ink-muted);">20 个月未修改 · 仅允许同卷隔离 · 59.85 GB</div>
+                      </div>
+                    </div>
+                    <span class="sc-pill amber">需人工核实</span>
+                  </div>
+
+                  <div style="margin-top: auto; display: flex; justify-content: flex-end;">
+                    <span class="sc-btn primary" id="reviewConfirmBtn">人工勾选加入待办清单</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Scene 5: Backup Verification & Space Reclaimed -->
+            <div class="cinema-scene" data-scene-panel="5">
+              <div class="sc-bar">
+                <div class="sc-title-group">
+                  <span class="sc-title">全局备份管理与使用核验中心</span>
+                  <span class="sc-pill blue">VolumeGuid + FileId 身份绑定</span>
+                </div>
+                <span class="sc-pill amber">原备份绝不自动删除</span>
+              </div>
+
+              <div class="backup-scene-grid">
+                <div class="backup-list-col">
+                  <div class="backup-row">
+                    <div>
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+                        <strong style="font-size: 13px; color: var(--ink-primary);">WeChat Files（微信数据）</strong>
+                        <span class="sc-pill green" id="bakStatusTag">软件已启动核验</span>
+                      </div>
+                      <div class="mono" style="font-size: 11px; color: var(--ink-muted);">C:\...\WeChat Files.bak_20261130 · 56.80 GB</div>
+                    </div>
+                    <div class="backup-stamp" id="bakStamp">
+                      <svg class="sc-inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align: -1px; margin-right: 3px;"><polyline points="20 6 9 17 4 12"/></svg>已双确认移入回收站
+                    </div>
+                    <span class="sc-btn primary" id="bakVerifyBtn">验证并释放</span>
+                  </div>
+
+                  <div class="backup-row">
+                    <div>
+                      <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 4px;">
+                        <strong style="font-size: 13px; color: var(--ink-primary);">Ollama 本地模型权重</strong>
+                        <span class="sc-pill green">SHA-256 核对通过</span>
+                      </div>
+                      <div class="mono" style="font-size: 11px; color: var(--ink-muted);">D:\ShiftSpaceMigrated\OllamaModels · 31.60 GB</div>
+                    </div>
+                    <span class="sc-btn ghost">还原回原盘</span>
+                  </div>
+                </div>
+
+                <div class="reclaim-summary">
+                  <div>
+                    <div style="font-size: 12px; font-weight: 650; color: var(--ink-muted);">C: 系统盘释放成果（演示）</div>
+                    <div class="reclaim-big tabular" id="reclaimBigNum">+128.4 GB</div>
+                    <div class="ov-meter" style="margin-top: 10px;">
+                      <div class="ov-meter-fill green" id="reclaimBarFill" style="width: 88%;"></div>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-body);" class="tabular">
+                      <span id="reclaimPctText">已用 88% → 52%</span>
+                      <span style="color: var(--sem-green); font-weight: 700;">空间充裕</span>
+                    </div>
+                  </div>
+                  <div style="font-size: 11px; color: var(--ink-muted); padding-top: 8px; border-top: 1px solid var(--border-subtle);">
+                    移入回收站由 Windows Shell 执行，超限即中止，绝不降级永久删除。
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Real Screenshot Crossfade Layer -->
+            <div class="cinema-screenshot-layer" id="cinemaScreenshotLayer">
+              <img src="assets/screenshots/01-overview.png" alt="清移空间助手真实软件截图" id="cinemaScreenshotImg">
+              <span class="screenshot-badge" id="cinemaScreenshotBadge">真实软件截图 · 点击放大查看</span>
+            </div>
+
+            <!-- Virtual Animated Pointer -->
+            <div class="cinema-cursor" id="cinemaCursor" aria-hidden="true">
+              <div class="cursor-ripple"></div>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path d="M5 3.5L19.5 11.2L12.6 13.1L9.8 19.8L5 3.5Z" fill="#0078D4" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
+              </svg>
+            </div>
+
+            <!-- Bottom Narrator Subtitle Pill -->
+            <div class="cinema-subtitle" aria-live="polite">
+              <span class="subtitle-step" id="cinemaStepCode">01 / 06</span>
+              <span id="cinemaSubtitleText">启动一屏看清 C 盘占用与可用 NTFS 目标盘，定位空间紧张来源</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Playback Control Capsule -->
+        <div class="playback-capsule" aria-label="演示播放控制栏">
+          <button type="button" class="play-toggle-btn" id="playToggleBtn" aria-label="暂停或播放演示">
+            <svg id="iconPause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1"/>
+              <rect x="14" y="4" width="4" height="16" rx="1"/>
+            </svg>
+            <svg id="iconPlay" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display: none;" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"/>
+            </svg>
+          </button>
+
+          <div class="timeline-center">
+            <div class="timeline-rail" id="timelineRail" role="slider" tabindex="0" aria-label="演示时间轴进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="timeline-fill" id="timelineFill"></div>
+              <div class="timeline-nodes" id="timelineNodes" aria-hidden="true">
+                <span class="timeline-node is-passed" style="left: 8.33%;"></span>
+                <span class="timeline-node" style="left: 25%;"></span>
+                <span class="timeline-node" style="left: 41.66%;"></span>
+                <span class="timeline-node" style="left: 58.33%;"></span>
+                <span class="timeline-node" style="left: 75%;"></span>
+                <span class="timeline-node" style="left: 91.66%;"></span>
+              </div>
+              <div class="timeline-thumb" id="timelineThumb"></div>
+            </div>
+            <div class="chapter-dots">
+              <button type="button" class="chapter-btn is-active" data-chapter="0">概览</button>
+              <button type="button" class="chapter-btn" data-chapter="1">MFT 扫盘</button>
+              <button type="button" class="chapter-btn" data-chapter="2">安全清理</button>
+              <button type="button" class="chapter-btn" data-chapter="3">无感迁移</button>
+              <button type="button" class="chapter-btn" data-chapter="4">AI &amp; MCP</button>
+              <button type="button" class="chapter-btn" data-chapter="5">备份核验</button>
+            </div>
+          </div>
+
+          <div class="capsule-right">
+            <span class="timecode tabular" id="timecodeDisplay">00:00 / 01:12</span>
+            <div class="mode-switch" role="group" aria-label="切换演示模式">
+              <button type="button" class="is-active" id="modeAnimBtn" aria-pressed="true">动态演示</button>
+              <button type="button" id="modeShotBtn" aria-pressed="false">真实截图</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom 4-Column Safety Commitment Strip -->
+      <div class="commitment-strip">
+        <div class="container commitment-grid">
+          <div class="commitment-item">
+            <svg class="commitment-icon red" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <line x1="4.2" y1="19.8" x2="19.8" y2="4.2"/>
+            </svg>
+            <span>L0 系统核心硬拒绝</span>
+          </div>
+          <div class="commitment-item">
+            <svg class="commitment-icon green" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+            </svg>
+            <span>同卷隔离可一键还原</span>
+          </div>
+          <div class="commitment-item">
+            <svg class="commitment-icon blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            <span>AI / MCP 物理零执行权</span>
+          </div>
+          <div class="commitment-item">
+            <svg class="commitment-icon amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+            <span>原盘备份绝不自动删除</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 2: Core Workflows Deep Dive
+         ==================================================================== -->
+    <section class="page-section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">每一步都透明可控，不靠黑盒“一键优化”</h2>
+          <p class="section-desc">从只读扫描到符号链接搬家，再到三档分级清理与独立还原，清移空间助手把底层 NTFS 机制做成直观可见的安全工作流。</p>
+        </div>
+
+        <div class="workflow-stack">
+          <!-- Panel 1: MFT Scan & Hardlink-Aware Symlink Migration -->
+          <article class="workflow-panel">
+            <div class="workflow-copy">
+              <h3>NTFS MFT 秒级扫盘，硬链接闭环无损搬家</h3>
+              <p>只读解析原始 NTFS 主文件表（MFT），数秒生成紧凑磁盘快照；扫描失败自动降级为介质感知低占用并发遍历，同时支持 ReFS（含 Dev Drive）只读浏览。</p>
+              <ul class="spec-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>零空间膨胀硬链接重建</strong>：按 FileId 精准识别目录内闭环硬链接并在目标盘无损重建，指向外部的硬链接自动拦截提示。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>v2.1.0 全面支持 &gt;260 字符超长路径</strong>：复制、ACL 权限保留、符号链接与 ADS 校验全链路切换扩展路径，不再卡死深层项目目录。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>计划冻结与占用预检</strong>：执行前冻结清单与空间核算，检测文件句柄占用并串行迁移，单项异常立即暂停并回滚。</span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="workflow-visual">
+              <div class="topo-head">
+                <span>符号链接与硬链接拓扑示意</span>
+                <span class="topo-pill green">VolumeGuid + FileId 绑定</span>
+              </div>
+              <div class="symlink-diagram">
+                <div class="drive-node">
+                  <div class="drive-node-top">
+                    <span>C: 原路径（软链）</span>
+                    <span class="topo-pill">ReparsePoint</span>
+                  </div>
+                  <div class="drive-node-path">C:\Users\&lt;USER&gt;\Documents\WeChat Files</div>
+                  <div class="drive-node-meta">
+                    <span>原备份保留：WeChat Files.bak</span>
+                    <span>软件零配置感知</span>
+                  </div>
+                </div>
+
+                <div class="link-bridge" aria-hidden="true">
+                  <span>mklink /D</span>
+                  <svg class="link-arrow-svg" viewBox="0 0 54 16" fill="none">
+                    <line x1="2" y1="8" x2="46" y2="8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    <polyline points="41 3 49 8 41 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>透明重定向</span>
+                </div>
+
+                <div class="drive-node">
+                  <div class="drive-node-top">
+                    <span>D: 目标盘（实体）</span>
+                    <span class="topo-pill green">ACL 完整一致</span>
+                  </div>
+                  <div class="drive-node-path">D:\ShiftSpaceMigrated\WeChat Files</div>
+                  <div class="drive-node-meta">
+                    <span>Owner / DACL / Audit 保留</span>
+                    <span>支持 SHA-256 核对</span>
+                  </div>
+                </div>
+              </div>
+              <div class="hardlink-bar">
+                <span><strong>硬链接拓扑策略</strong>：内部闭环通过 <span class="mono">CreateHardLinkW</span> 去重重建，外部引用自动拦截。</span>
+                <span class="topo-pill green">零膨胀</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Panel 2: Interactive 3-Tier Cleanup + Docker & Maven/npm Protection -->
+          <article class="workflow-panel reversed">
+            <div class="workflow-copy">
+              <h3>三档分级安全清理，开发缓存默认护航</h3>
+              <p>内置声明式规则库覆盖系统临时、显卡着色器、Windows 更新、浏览器、IDE、开发者包管理器及 v2.1.0 全新独立 Docker 资源清理，支持跨盘探测与分桶并发扫描。</p>
+              <ul class="spec-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>双通道隔离架构</strong>：文件缓存默认原子移入同卷受 ACL 保护的<strong>隔离区</strong>随时可一键还原；系统组件仅走 DISM 等白名单官方接口并显示实时进度。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>Maven / npm 私有依赖默认保护</strong>：自动识别并默认跳过本地安装、企业私有源与来源不明依赖；就算手动勾选也严格限制仅入同卷隔离区。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>Docker 冻结快照清理（v2.1.0）</strong>：按冻结快照精准清理悬空镜像、构建缓存、已停止容器与未挂载卷，绝不碰运行中资源。</span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="workflow-visual">
+              <div class="tier-tabs" role="tablist" aria-label="清理分级预览">
+                <button type="button" class="tier-tab is-active" data-tier="t1" role="tab" aria-selected="true">1 档建议清理</button>
+                <button type="button" class="tier-tab" data-tier="t2" role="tab" aria-selected="false">2 档按需清理</button>
+                <button type="button" class="tier-tab" data-tier="t3" role="tab" aria-selected="false">3 档谨慎清理</button>
+                <button type="button" class="tier-tab" data-tier="docker" role="tab" aria-selected="false">Docker 专项</button>
+              </div>
+              <div class="tier-detail-box" id="tierDetailBox"></div>
+            </div>
+          </article>
+
+          <!-- Panel 3: Restore / Repair / One-Click Modes -->
+          <article class="workflow-panel">
+            <div class="workflow-copy">
+              <h3>搬过去能无损搬回来，断链也能原地修复</h3>
+              <p>除了磁盘扫描批量迁移，清移空间助手完整保留「一键迁移预设」「手动自定义迁移」「可逆还原模式」与「断链修复模式」，所有事务统一汇总至全局备份管理中心。</p>
+            </div>
+            <div class="workflow-visual" style="padding: 0; overflow-x: auto;">
+              <table class="mode-table">
+                <thead>
+                  <tr>
+                    <th>操作模式</th>
+                    <th>适用场景</th>
+                    <th>安全兜底机制</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>磁盘扫描批量迁移</td>
+                    <td>按真实占用勾选微信、游戏、本地 AI 模型统一迁往 D/E 盘</td>
+                    <td>计划冻结 + 禁止父子重叠 + 保留源备份</td>
+                  </tr>
+                  <tr>
+                    <td>一键迁移预设</td>
+                    <td>按内置常见软件规则快速识别未迁移 / 已迁移目录</td>
+                    <td>支持顺序执行、中断续传与一键还原</td>
+                  </tr>
+                  <tr>
+                    <td>可逆还原模式</td>
+                    <td>选择已迁移的符号链接目录，将数据反向迁回原盘</td>
+                    <td>独立还原事务，原目标目录改名留存还原副本</td>
+                  </tr>
+                  <tr>
+                    <td>断链修复模式</td>
+                    <td>重装系统或目标盘符变动后，基于现有目标重建符号链接</td>
+                    <td>不重复拷贝数据，仅验证目标并安全重建链接</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 3: L0-L3 Unified Safety Admission + Interactive Simulator
+         ==================================================================== -->
+    <section class="page-section alt-surface" id="safety">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">统一四级安全准入（L0–L3），L0 永远高于一切</h2>
+          <p class="section-desc">磁盘扫描、手动模式、一键迁移与 AI / MCP 建议共用同一套内核策略引擎。点击右侧典型路径，立即体验安全策略如何拦截高危目录。</p>
+        </div>
+
+        <div class="safety-layout">
+          <div class="safety-matrix" id="safetyMatrix">
+            <div class="safety-row is-highlighted" data-level-row="L0">
+              <span class="level-badge l0">L0 硬拒绝</span>
+              <div>
+                <h3 class="safety-row-title">系统核心、安全凭据与非本地 NTFS 卷</h3>
+                <p class="safety-row-desc"><span class="mono">Windows</span>、<span class="mono">Program Files</span>、<span class="mono">Users</span> / <span class="mono">AppData</span> 容器根、引导恢复分区、驱动/安全软件/凭据目录及本工具自身——全入口绝对拦截，无法绕过。</p>
+              </div>
+            </div>
+            <div class="safety-row" data-level-row="L1">
+              <span class="level-badge l1">L1 推荐迁移</span>
+              <div>
+                <h3 class="safety-row-title">已验证的常见软件数据与缓存目录</h3>
+                <p class="safety-row-desc">命中内置经过验证的应用迁移规则（如微信数据、JetBrains 索引、Steam 游戏库、Gradle 缓存等），直接放行并附带中文用途说明。</p>
+              </div>
+            </div>
+            <div class="safety-row" data-level-row="L2">
+              <span class="level-badge l2">L2 原生引导</span>
+              <div>
+                <h3 class="safety-row-title">具备官方迁移方式或直接建链存在风险的软件</h3>
+                <p class="safety-row-desc">如 Docker Desktop / WSL2、OneDrive / 百度网盘等云盘同步目录——磁盘扫描中禁止直接勾选，并给出官方原生迁移步骤引导。</p>
+              </div>
+            </div>
+            <div class="safety-row" data-level-row="L3">
+              <span class="level-badge l3">L3 人工确认</span>
+              <div>
+                <h3 class="safety-row-title">普通个人数据目录与未收录软件目录</h3>
+                <p class="safety-row-desc">不属于 L0 红线且非嵌套硬链接外部引用的目录（如 Ollama 模型库、个人资料集），需由你阅读说明并显式勾选风险确认后放行。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Path Admission Simulator -->
+          <div class="simulator-box">
+            <h3 class="simulator-title">路径准入策略试测器</h3>
+            <p class="simulator-hint">点选下列典型 Windows 路径，查看 <span class="mono">MigrationSafetyPolicy</span> 判定结果：</p>
+            <div class="path-chips" id="pathChips">
+              <button type="button" class="path-chip is-active" data-sim="l0-win">
+                <span>C:\Windows\System32</span>
+                <span class="sc-pill red">L0</span>
+              </button>
+              <button type="button" class="path-chip" data-sim="l1-wechat">
+                <span>C:\Users\Demo\Documents\WeChat Files</span>
+                <span class="sc-pill green">L1</span>
+              </button>
+              <button type="button" class="path-chip" data-sim="l2-docker">
+                <span>C:\Users\Demo\AppData\Local\Docker</span>
+                <span class="sc-pill blue">L2</span>
+              </button>
+              <button type="button" class="path-chip" data-sim="l3-ollama">
+                <span>C:\Users\Demo\.ollama\models</span>
+                <span class="sc-pill amber">L3</span>
+              </button>
+              <button type="button" class="path-chip" data-sim="l0-root">
+                <span>C:\Users\Demo\AppData</span>
+                <span class="sc-pill red">L0</span>
+              </button>
+            </div>
+
+            <div class="simulator-verdict" id="simulatorVerdict" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 4: Built-in AI Diagnosis & External Local MCP Bridge
+         ==================================================================== -->
+    <section class="page-section" id="ai-mcp">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">内置 AI 空间诊断与外部 MCP 接入，物理零执行权</h2>
+          <p class="section-desc">不管是软件内自带模型（BYOK / Ollama），还是接入 Claude Desktop、Cursor、Codex、Antigravity，AI 都只能读取脱敏后的目录元数据，所有方案均须经你人工审阅勾选。</p>
+        </div>
+
+        <div class="ai-mcp-grid">
+          <!-- Left: Built-in AI + Effort Slider Preview -->
+          <div class="ai-panel">
+            <div>
+              <h3>内置 AI 空间诊断中心（BYOK / 本地模型）</h3>
+              <p>原生支持 DeepSeek、通义千问、OpenAI、Ollama、LM Studio 及任意 OpenAI 兼容端点，API Key 由 Windows DPAPI 按当前用户加密保存，综合诊断 / 磁盘扫描 / 垃圾清理三会话隔离。</p>
+
+              <div class="zero-exec-flow">
+                <div class="zero-exec-step">
+                  <strong>1. 脱敏只读授权</strong>
+                  <span>用户名自动替换为 &lt;USER&gt;，绝不读取文件内容</span>
+                </div>
+                <div class="zero-exec-step">
+                  <strong>2. 统一审阅弹窗</strong>
+                  <span>建议汇总展示且默认全不勾选，先过 L0–L3 复核</span>
+                </div>
+                <div class="zero-exec-step">
+                  <strong>3. 人工决定去留</strong>
+                  <span>AI 疑似残留仅允许入同卷隔离区，绝不直接删</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Pixel-Matrix Effort Slider Preview -->
+            <div class="effort-widget">
+              <div class="effort-top">
+                <span class="effort-label">思考等级像素点阵滑块（交互预览）</span>
+                <div class="effort-controls" role="group" aria-label="切换思考等级">
+                  <button type="button" class="effort-btn" data-effort="low">低</button>
+                  <button type="button" class="effort-btn is-active" data-effort="medium">中</button>
+                  <button type="button" class="effort-btn" data-effort="high">高</button>
+                </div>
+              </div>
+              <div class="pixel-matrix" id="pixelMatrix" aria-hidden="true"></div>
+              <div class="effort-meta">
+                <span id="effortDesc">均衡模式：适合常规全盘腾空间规划与目录用途解释</span>
+                <span class="mono" id="effortTokenTag">reasoning_effort: medium</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: External MCP Bridge + One-Click Copy JSON -->
+          <div class="ai-panel">
+            <div>
+              <h3>外部 Agent 本地 MCP 服务（NativeAOT Bridge）</h3>
+              <p>独立零反射 <span class="mono">ShiftSpace.McpBridge.exe</span> 通过 stdio ↔ 本机受限 Named Pipe + DPAPI 令牌通信，<strong>不开放任何网络端口</strong>；v2.0.1 升级 3 工具渐进式路由，常驻 Token 开销直降约 85%。</p>
+
+              <div class="mcp-tabs" role="tablist" aria-label="选择 MCP 客户端">
+                <button type="button" class="mcp-tab is-active" data-mcp="claude" role="tab" aria-selected="true">Claude Desktop</button>
+                <button type="button" class="mcp-tab" data-mcp="cursor" role="tab" aria-selected="false">Cursor</button>
+                <button type="button" class="mcp-tab" data-mcp="codex" role="tab" aria-selected="false">Codex / Antigravity</button>
+              </div>
+
+              <div class="code-shell">
+                <div class="code-shell-bar">
+                  <span class="mono" id="mcpConfigFilename">claude_desktop_config.json</span>
+                  <button type="button" class="copy-btn" id="mcpCopyBtn">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                    </svg>
+                    <span>复制配置</span>
+                  </button>
+                </div>
+                <pre><code id="mcpCodeBlock"></code></pre>
+              </div>
+            </div>
+
+            <div>
+              <div style="font-size: 12.5px; font-weight: 650; color: var(--ink-muted);">默认 3 工具渐进式路由 + 4 组原生 MCP Prompts：</div>
+              <div class="mcp-tools-strip">
+                <span class="mcp-tool-tag">shiftspace_init</span>
+                <span class="mcp-tool-tag">shiftspace_query</span>
+                <span class="mcp-tool-tag">shiftspace_propose</span>
+                <span class="mcp-tool-tag">shiftspace_holistic_plan</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 5: Real App Screenshots Gallery (7 Verified Captures)
+         ==================================================================== -->
+    <section class="page-section alt-surface" id="gallery">
+      <div class="container">
+        <div class="section-header centered">
+          <h2 class="section-title">真实软件界面全览，所见即所得</h2>
+          <p class="section-desc">以下 7 张均为清移空间助手真实运行界面截屏，点击大图可全屏高清放大检查细节。</p>
+        </div>
+
+        <div class="gallery-stage">
+          <div class="gallery-main" id="galleryMain" tabindex="0" role="button" aria-label="点击放大查看当前软件截图">
+            <img src="assets/screenshots/01-overview.png" alt="空间概览首页真实界面截图" id="galleryMainImg">
+          </div>
+          <div class="gallery-caption-bar">
+            <strong id="galleryTitle">空间概览首页</strong>
+            <span id="galleryDesc">一屏掌握各盘容量、管理员权限、可用 NTFS 目标盘与待核验备份资产</span>
+          </div>
+
+          <div class="gallery-thumbs" id="galleryThumbs" role="tablist" aria-label="选择真实界面截图">
+            <button type="button" class="gallery-thumb is-active" data-shot="0" role="tab" aria-selected="true">
+              <img src="assets/screenshots/01-overview.png" alt="空间概览首页">
+              <span class="gallery-thumb-label">01 空间概览</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="1" role="tab" aria-selected="false">
+              <img src="assets/screenshots/02-disk-scan.png" alt="NTFS 磁盘扫描">
+              <span class="gallery-thumb-label">02 磁盘扫描</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="2" role="tab" aria-selected="false">
+              <img src="assets/screenshots/03-cleanup.png" alt="三档垃圾清理">
+              <span class="gallery-thumb-label">03 垃圾清理</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="3" role="tab" aria-selected="false">
+              <img src="assets/screenshots/04-ai-assistant.png" alt="AI 空间诊断中心">
+              <span class="gallery-thumb-label">04 AI 诊断</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="4" role="tab" aria-selected="false">
+              <img src="assets/screenshots/05-mcp-integration.png" alt="外部 MCP 接入">
+              <span class="gallery-thumb-label">05 外部 MCP</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="5" role="tab" aria-selected="false">
+              <img src="assets/screenshots/07-mcp-review.png" alt="AI 建议统一审阅">
+              <span class="gallery-thumb-label">06 统一审阅</span>
+            </button>
+            <button type="button" class="gallery-thumb" data-shot="6" role="tab" aria-selected="false">
+              <img src="assets/screenshots/06-backup-center.png" alt="全局备份管理中心">
+              <span class="gallery-thumb-label">07 备份中心</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 6: Download & Release Choice
+         ==================================================================== -->
+    <section class="page-section" id="download">
+      <div class="container">
+        <div class="section-header centered">
+          <h2 class="section-title">获取清移空间助手 v2.1.0</h2>
+          <p class="section-desc">开源免费、单文件免安装、双击即用。应用内置 GitHub 优先 + AtomGit 自动降级的双源版本检测与形态严格匹配更新。</p>
+        </div>
+
+        <div class="download-grid">
+          <div class="download-card recommended">
+            <div>
+              <div class="download-card-head">
+                <h3>完整版（自包含单文件）</h3>
+                <span class="sc-pill blue">推荐大多数用户</span>
+              </div>
+              <p>内置完整 .NET 10 运行时与 NativeAOT <span class="mono">ShiftSpace.McpBridge.exe</span>，下载后无需配置任何环境，直接双击即可运行。</p>
+              <ul class="download-meta-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>系统要求：Windows 10 / 11 (x64) · 本地固定 NTFS 卷</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>权限需求：启动自动申请 UAC 管理员权限，或开启开发者模式</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>内置应用内图文使用说明与 SHA-256 校验流式更新</span>
+                </li>
+              </ul>
+            </div>
+            <div class="download-actions">
+              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">GitHub Releases 下载</a>
+              <a href="https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">AtomGit 国内镜像</a>
+            </div>
+          </div>
+
+          <div class="download-card">
+            <div>
+              <div class="download-card-head">
+                <h3>轻量版（框架依赖）</h3>
+                <span class="sc-pill green">体积更小</span>
+              </div>
+              <p>适合本机已安装或愿意安装 .NET 10.0 Desktop Runtime (x64) 的开发者与极客用户，所有功能与完整版完全一致。</p>
+              <div class="winget-bar">
+                <span id="wingetCmd">winget install Microsoft.DotNet.DesktopRuntime.10</span>
+                <button type="button" class="winget-copy" id="wingetCopyBtn">复制命令</button>
+              </div>
+              <ul class="download-meta-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>发布文件名带 <span class="mono">-lite.exe</span> 后缀，更新检测严格只推轻量版</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>支持源码使用 <span class="mono">mise run dev / package</span> 自行编译审计</span>
+                </li>
+              </ul>
+            </div>
+            <div class="download-actions">
+              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">前往 Release 选择 Lite 版</a>
+              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">查看完整更新日志</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="release-notes-strip">
+          <div class="release-ver-col">
+            <strong class="tabular">v2.1.0 更新亮点</strong>
+            <span>2026-11-30 · MIT License</span>
+          </div>
+          <ul class="release-bullets">
+            <li><strong>Docker 独立清理分类</strong>：按冻结快照清理悬空镜像、构建缓存与未挂载卷。</li>
+            <li><strong>Maven / npm 私有源保护</strong>：默认保留本地与企业源依赖，防止误删离线构建缓存。</li>
+            <li><strong>全面支持 &gt;260 字符超长路径</strong>：启用 <span class="mono">longPathAware</span> 扩展路径全链路护航。</li>
+            <li><strong>分桶并发提速与单实例保护</strong>：跨版本互斥防冲突，DISM 清理新增实时进度反馈。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         Section 7: FAQ
+         ==================================================================== -->
+    <section class="page-section alt-surface" id="faq">
+      <div class="container">
+        <div class="section-header centered">
+          <h2 class="section-title">常见问题解答</h2>
+          <p class="section-desc">关于安全策略、空间释放时机、AI 权限边界与还原机制的直白回答。</p>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>
+              <span>为什么磁盘扫描里部分目录无法勾选迁移？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              L0 系统核心与高危目录（如 Windows、Program Files、Users 根、凭据目录等）由安全内核硬性禁止迁移；L2 目录（如 Docker、OneDrive 等云盘同步目录）建议改用软件自带官方迁移入口；检测到指向外部的硬链接或扫描不完整的目录也会自动拦截，避免破坏原数据一致性。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>移入隔离区或回收站后，为什么 C 盘可用空间还没立刻变大？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              同卷隔离区、迁移原盘备份与 Windows 回收站均属于可逆暂存机制，用来为你防误删兜底。当你实际启动对应软件确认一切正常后，再到「备份管理」或「隔离区」经双确认永久释放，或清空系统回收站，C 盘空间就会立刻腾出来。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>内置 AI 助手或外部 MCP 会不会偷偷删我的文件？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              绝对不会。内置 AI 与外部 <span class="mono">ShiftSpace.McpBridge.exe</span> 在架构层锁死为物理零执行权：仅能调用只读工具获取脱敏后的目录体积与路径元数据（用户名替换为 <span class="mono">&lt;USER&gt;</span>），既不能读文件内容也不能执行清理、删除或迁移。所有建议统一进入审阅弹窗且默认全不勾选，必须由你在界面里逐项核对确认。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>还原模式与修复模式有什么区别？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              <strong>还原模式</strong>会把目标盘的数据完整复制回原路径并移除符号链接（同时把原目标目录改名留作还原备份，确认正常后再处理）；<strong>修复模式</strong>不拷贝数据，仅基于目标盘里已有的数据目录原地重建丢失或损坏的符号链接。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>清理 Maven / npm 缓存时会把公司私有依赖或本地安装的包删掉吗？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              默认不会。v2.1.0 会自动识别本地安装、企业私有仓库与来源不明的依赖并默认保护；如果你明确需要清理它们，可在右侧详情中手动开启一次性的「本次包含默认保护项」，且开启后严格只允许移入同卷隔离区，绝不直接永久删除。
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       Footer
+       ====================================================================== -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <img src="assets/app-icon.svg" alt="" width="34" height="34" style="border-radius: 8px;">
+          <div>
+            <strong>清移空间助手 (ShiftSpace)</strong>
+            <span>智清移 · 知轻易 — Windows 空间清理与无感迁移工具</span>
+          </div>
+        </div>
+
+        <nav class="footer-links" aria-label="页脚链接">
+          <a href="https://github.com/zhao-wuyan/ShiftSpaceTool" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+          <a href="https://atomgit.com/zhao-wuyan/ShiftSpaceTool" target="_blank" rel="noopener noreferrer">AtomGit 国内镜像</a>
+          <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">更新日志</a>
+          <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+          <a href="https://linux.do/" target="_blank" rel="noopener noreferrer">LINUX DO 社区</a>
+        </nav>
+      </div>
+
+      <div class="footer-note">
+        <span>© 2025–2026 诏无言 · 基于 MIT License 开源 · 涉及大批量数据迁移前仍建议对不可再生重要个人数据做好异地备份</span>
+        <span>感谢 LINUX DO 社区交流与支持</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Full-Resolution Screenshot Lightbox -->
+  <div class="lightbox" id="screenshotLightbox" role="dialog" aria-modal="true" aria-label="高清软件截图预览">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <strong id="lightboxCaption">空间概览首页</strong>
+        <button type="button" class="lightbox-close" id="lightboxCloseBtn">关闭 (Esc)</button>
+      </div>
+      <img src="assets/screenshots/01-overview.png" alt="软件高清截图" id="lightboxImg">
+    </div>
+  </div>
+
+  <script type="module" src="js/cinema.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

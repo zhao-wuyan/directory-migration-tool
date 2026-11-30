@@ -1,0 +1,655 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T16:20:00Z",
+  "title": "Design System: 清移空间助手 (ShiftSpace)",
+  "extensions": {
+    "colorMeta": {
+      "brand-primary": {
+        "role": "primary",
+        "displayName": "Fluent Cerulean",
+        "canonical": "#0078D4",
+        "tonalRamp": [
+          "oklch(22% 0.08 248)",
+          "oklch(32% 0.11 248)",
+          "oklch(42% 0.14 248)",
+          "oklch(52% 0.16 248)",
+          "oklch(62% 0.15 248)",
+          "oklch(74% 0.11 248)",
+          "oklch(86% 0.06 248)",
+          "oklch(96% 0.02 248)"
+        ]
+      },
+      "brand-ink": {
+        "role": "primary",
+        "displayName": "Cerulean Ink",
+        "canonical": "#005A9E",
+        "tonalRamp": [
+          "oklch(20% 0.07 249)",
+          "oklch(30% 0.10 249)",
+          "oklch(40% 0.12 249)",
+          "oklch(50% 0.13 249)",
+          "oklch(62% 0.11 249)",
+          "oklch(75% 0.08 249)",
+          "oklch(87% 0.04 249)",
+          "oklch(96% 0.015 249)"
+        ]
+      },
+      "brand-hover": {
+        "role": "primary",
+        "displayName": "Cerulean Hover",
+        "canonical": "#005A9E",
+        "tonalRamp": [
+          "oklch(20% 0.07 249)",
+          "oklch(30% 0.10 249)",
+          "oklch(40% 0.12 249)",
+          "oklch(50% 0.13 249)",
+          "oklch(62% 0.11 249)",
+          "oklch(75% 0.08 249)",
+          "oklch(87% 0.04 249)",
+          "oklch(96% 0.015 249)"
+        ]
+      },
+      "brand-press": {
+        "role": "primary",
+        "displayName": "Cerulean Press",
+        "canonical": "#004578",
+        "tonalRamp": [
+          "oklch(18% 0.06 250)",
+          "oklch(26% 0.09 250)",
+          "oklch(36% 0.10 250)",
+          "oklch(46% 0.11 250)",
+          "oklch(58% 0.09 250)",
+          "oklch(72% 0.07 250)",
+          "oklch(85% 0.04 250)",
+          "oklch(95% 0.015 250)"
+        ]
+      },
+      "brand-soft": {
+        "role": "primary",
+        "displayName": "Soft Cerulean",
+        "canonical": "#EBF5FF",
+        "tonalRamp": [
+          "oklch(24% 0.04 245)",
+          "oklch(36% 0.05 245)",
+          "oklch(48% 0.06 245)",
+          "oklch(60% 0.06 245)",
+          "oklch(72% 0.05 245)",
+          "oklch(83% 0.04 245)",
+          "oklch(92% 0.03 245)",
+          "oklch(97% 0.015 245)"
+        ]
+      },
+      "brand-border": {
+        "role": "primary",
+        "displayName": "Cerulean Hairline",
+        "canonical": "#BFDBFE",
+        "tonalRamp": [
+          "oklch(24% 0.05 252)",
+          "oklch(36% 0.07 252)",
+          "oklch(48% 0.09 252)",
+          "oklch(60% 0.10 252)",
+          "oklch(72% 0.09 252)",
+          "oklch(82% 0.07 252)",
+          "oklch(90% 0.05 252)",
+          "oklch(96% 0.02 252)"
+        ]
+      },
+      "brand-cyan": {
+        "role": "primary",
+        "displayName": "Atmospheric Cyan",
+        "canonical": "#0EA5E9",
+        "tonalRamp": [
+          "oklch(22% 0.07 232)",
+          "oklch(34% 0.10 232)",
+          "oklch(46% 0.13 232)",
+          "oklch(58% 0.15 232)",
+          "oklch(68% 0.15 232)",
+          "oklch(78% 0.11 232)",
+          "oklch(88% 0.06 232)",
+          "oklch(96% 0.02 232)"
+        ]
+      },
+      "sem-green": {
+        "role": "secondary",
+        "displayName": "L1 Safe Emerald",
+        "canonical": "#0F7B4B",
+        "tonalRamp": [
+          "oklch(20% 0.06 158)",
+          "oklch(30% 0.09 158)",
+          "oklch(40% 0.11 158)",
+          "oklch(50% 0.12 158)",
+          "oklch(62% 0.11 158)",
+          "oklch(74% 0.08 158)",
+          "oklch(86% 0.05 158)",
+          "oklch(96% 0.02 158)"
+        ]
+      },
+      "sem-green-bright": {
+        "role": "secondary",
+        "displayName": "Healthy Emerald",
+        "canonical": "#10B981",
+        "tonalRamp": [
+          "oklch(22% 0.07 162)",
+          "oklch(34% 0.10 162)",
+          "oklch(46% 0.13 162)",
+          "oklch(58% 0.15 162)",
+          "oklch(69% 0.15 162)",
+          "oklch(79% 0.11 162)",
+          "oklch(89% 0.06 162)",
+          "oklch(96% 0.02 162)"
+        ]
+      },
+      "sem-green-soft": {
+        "role": "secondary",
+        "displayName": "Emerald Mist",
+        "canonical": "#ECFDF5",
+        "tonalRamp": [
+          "oklch(24% 0.03 160)",
+          "oklch(36% 0.04 160)",
+          "oklch(48% 0.05 160)",
+          "oklch(60% 0.05 160)",
+          "oklch(72% 0.04 160)",
+          "oklch(84% 0.03 160)",
+          "oklch(93% 0.02 160)",
+          "oklch(98% 0.01 160)"
+        ]
+      },
+      "sem-green-border": {
+        "role": "secondary",
+        "displayName": "Emerald Hairline",
+        "canonical": "#A7F3D0",
+        "tonalRamp": [
+          "oklch(24% 0.05 160)",
+          "oklch(36% 0.07 160)",
+          "oklch(48% 0.09 160)",
+          "oklch(60% 0.10 160)",
+          "oklch(72% 0.10 160)",
+          "oklch(83% 0.08 160)",
+          "oklch(91% 0.06 160)",
+          "oklch(97% 0.02 160)"
+        ]
+      },
+      "sem-amber": {
+        "role": "secondary",
+        "displayName": "L3 Caution Amber",
+        "canonical": "#B45309",
+        "tonalRamp": [
+          "oklch(22% 0.06 62)",
+          "oklch(32% 0.09 62)",
+          "oklch(44% 0.12 62)",
+          "oklch(55% 0.14 62)",
+          "oklch(66% 0.13 62)",
+          "oklch(77% 0.10 62)",
+          "oklch(88% 0.06 62)",
+          "oklch(96% 0.02 62)"
+        ]
+      },
+      "sem-amber-bright": {
+        "role": "secondary",
+        "displayName": "Amber Signal",
+        "canonical": "#F59E0B",
+        "tonalRamp": [
+          "oklch(24% 0.07 76)",
+          "oklch(36% 0.10 76)",
+          "oklch(48% 0.13 76)",
+          "oklch(60% 0.15 76)",
+          "oklch(74% 0.16 76)",
+          "oklch(83% 0.13 76)",
+          "oklch(91% 0.07 76)",
+          "oklch(97% 0.02 76)"
+        ]
+      },
+      "sem-amber-soft": {
+        "role": "secondary",
+        "displayName": "Amber Cream",
+        "canonical": "#FFFBEB",
+        "tonalRamp": [
+          "oklch(24% 0.03 88)",
+          "oklch(36% 0.04 88)",
+          "oklch(48% 0.05 88)",
+          "oklch(60% 0.05 88)",
+          "oklch(72% 0.05 88)",
+          "oklch(84% 0.04 88)",
+          "oklch(93% 0.03 88)",
+          "oklch(98% 0.015 88)"
+        ]
+      },
+      "sem-amber-border": {
+        "role": "secondary",
+        "displayName": "Amber Hairline",
+        "canonical": "#FDE68A",
+        "tonalRamp": [
+          "oklch(24% 0.05 86)",
+          "oklch(36% 0.07 86)",
+          "oklch(48% 0.09 86)",
+          "oklch(60% 0.10 86)",
+          "oklch(72% 0.11 86)",
+          "oklch(83% 0.10 86)",
+          "oklch(91% 0.08 86)",
+          "oklch(97% 0.03 86)"
+        ]
+      },
+      "sem-red": {
+        "role": "secondary",
+        "displayName": "L0 Hard-Deny Crimson",
+        "canonical": "#C42B1C",
+        "tonalRamp": [
+          "oklch(20% 0.07 28)",
+          "oklch(30% 0.11 28)",
+          "oklch(41% 0.15 28)",
+          "oklch(52% 0.17 28)",
+          "oklch(63% 0.15 28)",
+          "oklch(75% 0.10 28)",
+          "oklch(87% 0.05 28)",
+          "oklch(96% 0.02 28)"
+        ]
+      },
+      "sem-red-soft": {
+        "role": "secondary",
+        "displayName": "Crimson Blush",
+        "canonical": "#FEF2F2",
+        "tonalRamp": [
+          "oklch(24% 0.03 22)",
+          "oklch(36% 0.04 22)",
+          "oklch(48% 0.05 22)",
+          "oklch(60% 0.05 22)",
+          "oklch(72% 0.04 22)",
+          "oklch(84% 0.03 22)",
+          "oklch(93% 0.02 22)",
+          "oklch(97% 0.01 22)"
+        ]
+      },
+      "sem-red-border": {
+        "role": "secondary",
+        "displayName": "Crimson Hairline",
+        "canonical": "#FECACA",
+        "tonalRamp": [
+          "oklch(24% 0.05 22)",
+          "oklch(36% 0.07 22)",
+          "oklch(48% 0.09 22)",
+          "oklch(60% 0.10 22)",
+          "oklch(72% 0.09 22)",
+          "oklch(82% 0.07 22)",
+          "oklch(90% 0.05 22)",
+          "oklch(96% 0.02 22)"
+        ]
+      },
+      "bg-canvas": {
+        "role": "neutral",
+        "displayName": "Alabaster Canvas",
+        "canonical": "#F4F6F9",
+        "tonalRamp": [
+          "oklch(18% 0.012 252)",
+          "oklch(30% 0.014 252)",
+          "oklch(44% 0.014 252)",
+          "oklch(58% 0.014 252)",
+          "oklch(72% 0.012 252)",
+          "oklch(84% 0.010 252)",
+          "oklch(92% 0.008 252)",
+          "oklch(97% 0.005 252)"
+        ]
+      },
+      "bg-surface": {
+        "role": "neutral",
+        "displayName": "Crisp Surface",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(18% 0.004 250)",
+          "oklch(32% 0.004 250)",
+          "oklch(46% 0.004 250)",
+          "oklch(60% 0.004 250)",
+          "oklch(74% 0.003 250)",
+          "oklch(86% 0.002 250)",
+          "oklch(94% 0.001 250)",
+          "oklch(100% 0 0)"
+        ]
+      },
+      "bg-subtle": {
+        "role": "neutral",
+        "displayName": "Subtle Inset",
+        "canonical": "#F8FAFC",
+        "tonalRamp": [
+          "oklch(18% 0.010 250)",
+          "oklch(30% 0.012 250)",
+          "oklch(44% 0.012 250)",
+          "oklch(58% 0.012 250)",
+          "oklch(72% 0.010 250)",
+          "oklch(84% 0.008 250)",
+          "oklch(93% 0.006 250)",
+          "oklch(98% 0.003 250)"
+        ]
+      },
+      "bg-track": {
+        "role": "neutral",
+        "displayName": "Control Track",
+        "canonical": "#EEF2F6",
+        "tonalRamp": [
+          "oklch(18% 0.014 250)",
+          "oklch(30% 0.016 250)",
+          "oklch(44% 0.016 250)",
+          "oklch(58% 0.015 250)",
+          "oklch(72% 0.013 250)",
+          "oklch(84% 0.011 250)",
+          "oklch(92% 0.009 250)",
+          "oklch(96% 0.006 250)"
+        ]
+      },
+      "border-subtle": {
+        "role": "neutral",
+        "displayName": "Subtle Hairline",
+        "canonical": "#E2E8F0",
+        "tonalRamp": [
+          "oklch(18% 0.016 254)",
+          "oklch(30% 0.018 254)",
+          "oklch(44% 0.018 254)",
+          "oklch(58% 0.017 254)",
+          "oklch(72% 0.015 254)",
+          "oklch(84% 0.013 254)",
+          "oklch(91% 0.011 254)",
+          "oklch(96% 0.006 254)"
+        ]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Strong Border",
+        "canonical": "#CBD5E1",
+        "tonalRamp": [
+          "oklch(18% 0.018 254)",
+          "oklch(30% 0.020 254)",
+          "oklch(44% 0.020 254)",
+          "oklch(58% 0.019 254)",
+          "oklch(72% 0.017 254)",
+          "oklch(82% 0.015 254)",
+          "oklch(90% 0.011 254)",
+          "oklch(96% 0.006 254)"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Deep Slate Ink",
+        "canonical": "#0F172A",
+        "tonalRamp": [
+          "oklch(16% 0.028 260)",
+          "oklch(24% 0.032 260)",
+          "oklch(35% 0.030 260)",
+          "oklch(48% 0.026 260)",
+          "oklch(62% 0.020 260)",
+          "oklch(76% 0.014 260)",
+          "oklch(88% 0.009 260)",
+          "oklch(96% 0.004 260)"
+        ]
+      },
+      "ink-body": {
+        "role": "neutral",
+        "displayName": "Slate Body",
+        "canonical": "#334155",
+        "tonalRamp": [
+          "oklch(18% 0.024 256)",
+          "oklch(28% 0.028 256)",
+          "oklch(38% 0.028 256)",
+          "oklch(50% 0.024 256)",
+          "oklch(64% 0.018 256)",
+          "oklch(77% 0.013 256)",
+          "oklch(88% 0.008 256)",
+          "oklch(96% 0.004 256)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#475569",
+        "tonalRamp": [
+          "oklch(18% 0.022 255)",
+          "oklch(29% 0.026 255)",
+          "oklch(42% 0.026 255)",
+          "oklch(54% 0.022 255)",
+          "oklch(66% 0.017 255)",
+          "oklch(78% 0.012 255)",
+          "oklch(89% 0.008 255)",
+          "oklch(96% 0.004 255)"
+        ]
+      },
+      "ink-inverse": {
+        "role": "neutral",
+        "displayName": "Inverse White",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(18% 0.004 250)",
+          "oklch(32% 0.004 250)",
+          "oklch(46% 0.004 250)",
+          "oklch(60% 0.004 250)",
+          "oklch(74% 0.003 250)",
+          "oklch(86% 0.002 250)",
+          "oklch(94% 0.001 250)",
+          "oklch(100% 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Centered hero headline with balanced wrapping and zero synthetic bolding."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Primary section titles across workflow, safety, AI/MCP, gallery, download, and FAQ bands."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Asymmetric workflow row headings, AI/MCP panels, and release option cards."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Chinese technical explanations, FAQ answers, and lead subtitles (max 66ch centered)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Navigation pills, CTA buttons, L0–L3 admission badges, segmented tabs, and table headers."
+      },
+      "mono": {
+        "displayName": "Monospace",
+        "purpose": "Windows paths, MCP JSON snippets, winget commands, PlanDigest IDs, and tabular cinema timecodes."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-xs",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.05)",
+        "purpose": "Subtle resting separation on nav pill, secondary buttons, workflow frames, and FAQ shell."
+      },
+      {
+        "name": "shadow-sm",
+        "value": "0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)",
+        "purpose": "Standard elevation for feature panels, simulator box, gallery stage, and download cards."
+      },
+      {
+        "name": "shadow-md",
+        "value": "0 10px 28px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04)",
+        "purpose": "Transient floating overlays such as the mobile navigation drawer."
+      },
+      {
+        "name": "shadow-cinema",
+        "value": "0 24px 64px -16px rgba(15, 23, 42, 0.14), 0 8px 20px -6px rgba(0, 120, 212, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06)",
+        "purpose": "Hero Product Cinema stage window with cool slate depth and faint cerulean bloom."
+      },
+      {
+        "name": "shadow-capsule",
+        "value": "0 12px 32px -8px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05)",
+        "purpose": "Floating playback control capsule anchored beneath the cinema window."
+      },
+      {
+        "name": "shadow-cta-primary",
+        "value": "0 4px 12px rgba(0, 120, 212, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18)",
+        "purpose": "Primary cerulean CTA resting lift with top inner highlight."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Default Fluent easing for hover, active, tab, and color transitions."
+      },
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Decelerated easing for cinema scene crossfades, progress bars, verification stamps, and virtual cursor glides."
+      },
+      {
+        "name": "dur-fast",
+        "value": "150ms",
+        "purpose": "Buttons, nav links, tab highlights, and micro-interactive state changes."
+      },
+      {
+        "name": "dur-mid",
+        "value": "280ms",
+        "purpose": "Header backdrop shifts, screenshot overlay crossfade, and row state transitions."
+      },
+      {
+        "name": "dur-slow",
+        "value": "520ms",
+        "purpose": "Cursor click ripples and deliberate progress animations (collapsed to 0.01ms under prefers-reduced-motion)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg-tablet",
+        "value": "1024px"
+      },
+      {
+        "name": "cinema-stack",
+        "value": "960px"
+      },
+      {
+        "name": "mobile",
+        "value": "680px"
+      },
+      {
+        "name": "cinema-compact",
+        "value": "600px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Pill Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary download and release call-to-action pill in Fluent Cerulean.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" y1=\"15\" x2=\"12\" y2=\"3\"/></svg><span>下载完整版 (推荐)</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 24px; border-radius: var(--radius-pill, 9999px); border: 1px solid transparent; background: var(--brand-primary, #0078D4); color: var(--ink-inverse, #FFFFFF); font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); font-size: 15px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(0, 120, 212, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18); transition: background 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn-primary:hover { background: var(--brand-hover, #005A9E); box-shadow: 0 6px 18px rgba(0, 120, 212, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.22); } .ds-btn-primary:active { transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid var(--brand-primary, #0078D4); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Pill Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Crisp white mirror-download and changelog pill button with slate hairline.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M2 12h20\"/><path d=\"M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z\"/></svg><span>国内 AtomGit 加速</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 46px; padding: 0 24px; border-radius: var(--radius-pill, 9999px); border: 1px solid var(--border-strong, #CBD5E1); background: var(--bg-surface, #FFFFFF); color: var(--ink-primary, #0F172A); font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); font-size: 15px; font-weight: 600; cursor: pointer; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); transition: background 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1), transform 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-btn-secondary:hover { background: var(--bg-subtle, #F8FAFC); border-color: #94A3B8; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04); } .ds-btn-secondary:active { transform: translateY(1px); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--brand-primary, #0078D4); outline-offset: 2px; }"
+    },
+    {
+      "name": "Centered Fluent Pill Navigation",
+      "kind": "nav",
+      "refersTo": "nav-pill",
+      "description": "White floating capsule navigation bar with Soft Cerulean scroll-spy active pill.",
+      "html": "<nav class=\"ds-nav-pill\" aria-label=\"主导航\"><a href=\"#cinema\" class=\"ds-nav-link ds-is-active\">产品剧场</a><a href=\"#features\" class=\"ds-nav-link\">核心特性</a><a href=\"#safety\" class=\"ds-nav-link\">L0–L3 安全</a><a href=\"#ai-mcp\" class=\"ds-nav-link\">AI / MCP</a></nav>",
+      "css": ".ds-nav-pill { display: inline-flex; align-items: center; gap: 4px; padding: 5px; background: var(--bg-surface, #FFFFFF); border: 1px solid var(--border-subtle, #E2E8F0); border-radius: var(--radius-pill, 9999px); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); } .ds-nav-link { display: inline-flex; align-items: center; padding: 6px 14px; border-radius: var(--radius-pill, 9999px); font-size: 13.5px; font-weight: 500; color: var(--ink-body, #334155); text-decoration: none; transition: background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-nav-link:hover { background: var(--bg-track, #EEF2F6); color: var(--ink-primary, #0F172A); } .ds-nav-link.ds-is-active { background: var(--brand-soft, #EBF5FF); color: var(--brand-ink, #005A9E); font-weight: 600; } .ds-nav-link:focus-visible { outline: 2px solid var(--brand-primary, #0078D4); outline-offset: 2px; }"
+    },
+    {
+      "name": "L0–L3 Safety Admission Badges",
+      "kind": "chip",
+      "refersTo": "badge-l0",
+      "description": "Four-tier semantic admission badges shared across scan tables, safety matrix, and AI review.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge ds-l0\">L0 硬拒绝</span><span class=\"ds-badge ds-l1\">L1 推荐迁移</span><span class=\"ds-badge ds-l2\">L2 原生引导</span><span class=\"ds-badge ds-l3\">L3 人工确认</span></div>",
+      "css": ".ds-badge-row { display: inline-flex; flex-wrap: wrap; gap: 8px; font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); } .ds-badge { display: inline-flex; align-items: center; padding: 5px 11px; border-radius: var(--radius-pill, 9999px); font-size: 12.5px; font-weight: 700; white-space: nowrap; } .ds-l0 { background: var(--sem-red-soft, #FEF2F2); color: var(--sem-red, #C42B1C); border: 1px solid var(--sem-red-border, #FECACA); } .ds-l1 { background: var(--sem-green-soft, #ECFDF5); color: var(--sem-green, #0F7B4B); border: 1px solid var(--sem-green-border, #A7F3D0); } .ds-l2 { background: var(--brand-soft, #EBF5FF); color: var(--brand-ink, #005A9E); border: 1px solid var(--brand-border, #BFDBFE); } .ds-l3 { background: var(--sem-amber-soft, #FFFBEB); color: var(--sem-amber, #B45309); border: 1px solid var(--sem-amber-border, #FDE68A); }"
+    },
+    {
+      "name": "Elevated Fluent Surface Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Hairline-bordered white workbench card with Subtle Inset metadata well.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-head\"><strong>系统盘 (C:)</strong><span class=\"ds-card-tag\">推荐目标盘</span></div><div class=\"ds-card-well\">D:\\ShiftSpaceMigrated\\WeChat Files</div><p class=\"ds-card-desc\">Owner / DACL / 内部硬链接拓扑完整保留，原目录改名留存备份。</p></div>",
+      "css": ".ds-card { max-width: 340px; background: var(--bg-surface, #FFFFFF); border: 1px solid var(--border-subtle, #E2E8F0); border-radius: var(--radius-lg, 16px); padding: 20px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04); font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); color: var(--ink-body, #334155); } .ds-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; color: var(--ink-primary, #0F172A); font-size: 14px; } .ds-card-tag { padding: 3px 9px; border-radius: var(--radius-pill, 9999px); font-size: 11.5px; font-weight: 600; background: var(--sem-green-soft, #ECFDF5); color: var(--sem-green, #0F7B4B); border: 1px solid var(--sem-green-border, #A7F3D0); } .ds-card-well { padding: 8px 10px; border-radius: var(--radius-xs, 6px); background: var(--bg-track, #EEF2F6); font-family: var(--font-mono, \"Cascadia Code\", monospace); font-size: 12px; color: var(--ink-body, #334155); } .ds-card-desc { margin: 12px 0 0; font-size: 13px; color: var(--ink-muted, #475569); }"
+    },
+    {
+      "name": "Interactive Path Admission Selector",
+      "kind": "input",
+      "refersTo": "card-surface",
+      "description": "Monospace path selector chip used in the L0–L3 Path Admission Simulator.",
+      "html": "<button type=\"button\" class=\"ds-path-chip ds-is-active\"><span class=\"ds-path-text\">C:\\Windows\\System32</span><span class=\"ds-path-pill\">L0</span></button>",
+      "css": ".ds-path-chip { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 320px; text-align: left; padding: 10px 13px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--border-subtle, #E2E8F0); background: var(--bg-subtle, #F8FAFC); color: var(--ink-body, #334155); font-family: var(--font-mono, \"Cascadia Code\", monospace); font-size: 12.5px; cursor: pointer; transition: border-color 150ms cubic-bezier(0.2, 0, 0, 1), background 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1); } .ds-path-chip:hover { border-color: var(--brand-border, #BFDBFE); background: var(--bg-surface, #FFFFFF); color: var(--ink-primary, #0F172A); } .ds-path-chip.ds-is-active { border-color: var(--brand-primary, #0078D4); background: var(--brand-soft, #EBF5FF); color: var(--ink-primary, #0F172A); font-weight: 600; } .ds-path-chip:focus-visible { outline: 2px solid var(--brand-primary, #0078D4); outline-offset: 2px; } .ds-path-pill { font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); padding: 2px 8px; border-radius: var(--radius-pill, 9999px); font-size: 11px; font-weight: 700; background: var(--sem-red-soft, #FEF2F2); color: var(--sem-red, #C42B1C); border: 1px solid var(--sem-red-border, #FECACA); }"
+    },
+    {
+      "name": "Playback Control Capsule",
+      "kind": "custom",
+      "refersTo": "playback-capsule",
+      "description": "Signature floating theater controller with circular cerulean play button, scrub rail, and mode switch.",
+      "html": "<div class=\"ds-capsule\"><button type=\"button\" class=\"ds-play-btn\" aria-label=\"暂停演示\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><rect x=\"6\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\" rx=\"1\"/></svg></button><div class=\"ds-rail\"><div class=\"ds-rail-fill\"></div><div class=\"ds-rail-thumb\"></div></div><span class=\"ds-timecode\">00:28 / 01:12</span><div class=\"ds-switch\"><button type=\"button\" class=\"ds-switch-btn ds-is-active\">动态演示</button><button type=\"button\" class=\"ds-switch-btn\">真实截图</button></div></div>",
+      "css": ".ds-capsule { display: inline-flex; align-items: center; gap: 14px; padding: 8px 12px; background: var(--bg-surface, #FFFFFF); border: 1px solid var(--border-subtle, #E2E8F0); border-radius: var(--radius-pill, 9999px); box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05); font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); } .ds-play-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--brand-primary, #0078D4); background: var(--brand-primary, #0078D4); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 3px 10px rgba(0, 120, 212, 0.25); transition: background 150ms ease, transform 150ms ease; } .ds-play-btn:hover { background: var(--brand-hover, #005A9E); } .ds-play-btn:active { transform: scale(0.95); } .ds-rail { position: relative; width: 160px; height: 6px; background: var(--border-strong, #CBD5E1); border-radius: var(--radius-pill, 9999px); } .ds-rail-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 42%; background: linear-gradient(90deg, var(--brand-primary, #0078D4), var(--brand-cyan, #0EA5E9)); border-radius: var(--radius-pill, 9999px); } .ds-rail-thumb { position: absolute; top: 50%; left: 42%; width: 14px; height: 14px; border-radius: 50%; background: var(--bg-surface, #FFFFFF); border: 3px solid var(--brand-primary, #0078D4); transform: translate(-50%, -50%); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.24); } .ds-timecode { font-family: var(--font-mono, \"Cascadia Code\", monospace); font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--ink-muted, #475569); } .ds-switch { display: inline-flex; padding: 3px; background: var(--bg-track, #EEF2F6); border-radius: var(--radius-pill, 9999px); } .ds-switch-btn { border: none; background: transparent; padding: 5px 10px; border-radius: var(--radius-pill, 9999px); font-size: 11.5px; font-weight: 600; color: var(--ink-body, #334155); cursor: pointer; transition: all 150ms ease; } .ds-switch-btn.ds-is-active { background: var(--bg-surface, #FFFFFF); color: var(--brand-ink, #005A9E); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); } .ds-play-btn:focus-visible, .ds-switch-btn:focus-visible { outline: 2px solid var(--brand-primary, #0078D4); outline-offset: 2px; }"
+    },
+    {
+      "name": "MCP Config Code Shell",
+      "kind": "custom",
+      "refersTo": "code-shell",
+      "description": "Isolated Deep Slate technical code shell with filename header and one-click copy action.",
+      "html": "<div class=\"ds-code-shell\"><div class=\"ds-code-bar\"><span>claude_desktop_config.json</span><button type=\"button\" class=\"ds-copy-btn\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"9\" width=\"13\" height=\"13\" rx=\"2\" ry=\"2\"/><path d=\"M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1\"/></svg><span>复制配置</span></button></div><pre class=\"ds-code-pre\"><code>{\n  \"mcpServers\": {\n    \"shiftspace\": { \"command\": \"ShiftSpace.McpBridge.exe\" }\n  }\n}</code></pre></div>",
+      "css": ".ds-code-shell { max-width: 440px; background: var(--ink-primary, #0F172A); color: var(--border-subtle, #E2E8F0); border-radius: var(--radius-md, 12px); overflow: hidden; border: 1px solid #1E293B; } .ds-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; background: #162033; border-bottom: 1px solid #1E293B; font-family: var(--font-mono, \"Cascadia Code\", monospace); font-size: 12px; color: #94A3B8; } .ds-copy-btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--radius-xs, 6px); border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(255, 255, 255, 0.06); color: #F8FAFC; font-family: var(--font-sans, \"Segoe UI Variable\", sans-serif); font-size: 12px; font-weight: 600; cursor: pointer; transition: background 150ms ease; } .ds-copy-btn:hover { background: rgba(255, 255, 255, 0.14); } .ds-copy-btn:focus-visible { outline: 2px solid var(--brand-cyan, #0EA5E9); outline-offset: 2px; } .ds-code-pre { margin: 0; padding: 16px; font-family: var(--font-mono, \"Cascadia Code\", monospace); font-size: 12.5px; line-height: 1.65; overflow-x: auto; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Luminous Fluent Workbench",
+    "overview": "ShiftSpace's visual system extends the native Windows 11 Fluent Light grammar established in `MoveWithSymlinkWPF/Resources/FluentTheme.xaml` directly onto the web (`website/css/tokens.css`, `styles.css`, `cinema.css`). Instead of dark-mode neon utilities or glossy optimizer hype, the interface behaves like a calm, high-legibility engineering workbench: cool alabaster canvas, crisp white working panels separated by 1px slate hairlines, a single disciplined cerulean accent, and color-coded L0–L3 admission badges that communicate filesystem risk at a glance.\n\nDensity is purposefully dual-register. Marketing and explanatory bands breathe generously around open asymmetric rows, while the embedded Product Cinema and desktop views tighten into compact tool chrome with tabular figures, live status pills, and unmistakable separation between read-only inspection and irreversible action.",
+    "keyCharacteristics": [
+      "Native Windows Fluent Light foundation (`#F4F6F9` canvas, `#FFFFFF` elevated surfaces, `#E2E8F0` hairlines) shared between desktop WPF and web.",
+      "Single primary cerulean accent (`#0078D4`) paired with restrained `#0EA5E9` atmospheric luminance on the hero stage and active timeline rail.",
+      "Strict four-level semantic admission vocabulary (L0 red, L1 emerald, L2 cerulean, L3 amber) with matching soft fills and tinted borders.",
+      "Uniform 24×24 Lucide-style linear stroke SVG icons (`2px`–`2.2px` stroke) with zero icon fonts or emoji glyphs.",
+      "Isolated dark slate (`#0F172A`) technical embeds solely for MCP JSON configs, pixel-matrix effort telemetry, narrator subtitle pills, and lightbox backdrops."
+    ],
+    "rules": [
+      {
+        "name": "The Cerulean Signal Rule",
+        "body": "Fluent Cerulean (`#0078D4`) marks primary action, active selection, and live progress—never full-bleed promotional banners or decorative fills.",
+        "section": "colors"
+      },
+      {
+        "name": "The L0–L3 Semantic Lock Rule",
+        "body": "Crimson (`#C42B1C`), Emerald (`#0F7B4B`), Cerulean (`#005A9E`), and Amber (`#B45309`) are permanently bound to L0 Hard-Deny, L1 Safe/Quarantined, L2 Native Guidance, and L3 Manual Caution; never reuse them for arbitrary visual variety.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Metric Rule",
+        "body": "Every byte size, disk percentage, file count, speed readout, version stamp, and timecode applies `font-variant-numeric: tabular-nums` so animated choreography never shifts layout horizontally.",
+        "section": "typography"
+      },
+      {
+        "name": "The Honest Weight Rule",
+        "body": "Set headlines at clean `700` with `font-synthesis-weight: none` and `text-wrap: balance`; prefer standard `400` / `500` / `600` / `700` steps rather than fractional weights so static CJK fallbacks render predictably.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline-First Elevation Rule",
+        "body": "Every light card and panel defines its boundary with a `1px solid #E2E8F0` hairline first; shadow depth scales strictly with visual prominence and peaks on the Product Cinema stage.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Two-Register Radius Rule",
+        "body": "Structural containers use stepped rounded rectangles (`8px`–`20px`) while interactive pills, status badges, and progress tracks resolve to full capsules (`9999px`), keeping controls visually unmistakable from surfaces.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep `#F4F6F9` alabaster as the primary canvas and `#FFFFFF` with `1px solid #E2E8F0` hairlines as working surfaces so web surfaces remain visually continuous with `FluentTheme.xaml`.",
+      "Do lock L0–L3 semantic badges strictly to Crimson (`#C42B1C`), Emerald (`#0F7B4B`), Cerulean (`#005A9E`), and Amber (`#B45309`) with their paired soft fills and borders.",
+      "Do label synthetic demonstration metrics explicitly (`演示数据`) and pair interactive simulations with real, unedited application screenshots.",
+      "Do apply `tabular-nums` to all disk sizes, percentages, file counts, version numbers, and timecodes, and use inline 24×24 stroke SVGs (`stroke-width: 2–2.2`) for every icon.",
+      "Do preserve `prefers-reduced-motion: reduce` support by pausing automated cinema playback and effort-matrix animation and collapsing CSS transition durations."
+    ],
+    "donts": [
+      "Don't flip the page canvas or primary application surfaces into a dark-mode neon theme; restrict `#0F172A` dark slate strictly to isolated technical embeds (MCP JSON code shells, pixel-matrix telemetry, narrator overlays, and lightbox backdrops).",
+      "Don't invent eyebrow/kicker labels above headlines, emoji/icon-font glyphs, or hard offset drop shadows.",
+      "Don't nest shadowed cards inside shadowed cards; use `#F8FAFC` subtle inset wells or `1px solid #E2E8F0` horizontal dividers instead.",
+      "Don't repurpose L0 Crimson or L1 Emerald as generic decorative accents unrelated to safety admission or verification status.",
+      "Don't fabricate user counts, third-party logos, or unverified benchmark claims in UI copy or visual badges."
+    ]
+  }
+}
