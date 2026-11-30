@@ -115,13 +115,13 @@
     {
       "ruleId": "win-winsxs-standard",
       "displayName": "被取代的 WinSxS 组件（标准模式）",
-      "shortDescription": "调用 Dism /StartComponentCleanup（保留近期更新卸载能力）；耗时 2～5 分钟。",
+      "shortDescription": "调用 Dism /StartComponentCleanup（保留近期更新卸载能力）；组件维护可能需要较长时间。",
       "category": "SystemUpdateAndComponent",
       "tier": "OnDemand",
       "channel": "OfficialSystemApi",
       "officialApiKind": "DismStartComponentCleanup",
       "targetSpecs": [],
-      "costAndReclaimNote": "走微软官方 DISM 组件存储维护，不带 /ResetBase，安全且保留近期更新卸载能力；预计耗时 2～5 分钟。",
+      "costAndReclaimNote": "走微软官方 DISM 组件存储维护，不带 /ResetBase，保留近期更新卸载能力；显示系统进度和已用时间，实际耗时取决于组件存储状态。",
       "channelBadgeText": "官方 DISM 接口 · 不可恢复",
       "isRebuildable": false
     },

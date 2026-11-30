@@ -118,10 +118,24 @@
                 <StackPanel Orientation="Horizontal">
                     <Button Content="{Binding TabAllText}" Command="{Binding SetFilterCommand}" CommandParameter="All"
                             Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterAllTag}" Margin="0,0,2,0"/>
-                    <Button Content="{Binding TabUnverifiedText}" Command="{Binding SetFilterCommand}" CommandParameter="Unverified"
-                            Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterUnverifiedTag}" Margin="0,0,2,0"/>
-                    <Button Content="{Binding TabVerifiedText}" Command="{Binding SetFilterCommand}" CommandParameter="VerifiedRetained"
-                            Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterVerifiedTag}" Margin="0,0,2,0"/>
+                    <Button Command="{Binding SetFilterCommand}" CommandParameter="Unverified"
+                            AutomationProperties.Name="{Binding TabUnverifiedText}"
+                            Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterUnverifiedTag}" Margin="0,0,2,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding TabUnverifiedText}"/>
+                            <Ellipse Width="7" Height="7" Fill="#B45309" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     Visibility="{Binding HasUnverifiedBanner, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding SetFilterCommand}" CommandParameter="VerifiedRetained"
+                            AutomationProperties.Name="{Binding TabVerifiedText}"
+                            Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterVerifiedTag}" Margin="0,0,2,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding TabVerifiedText}"/>
+                            <Ellipse Width="7" Height="7" Fill="#0078D4" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     Visibility="{Binding HasCleanupItems, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </Button>
                     <Button Content="{Binding TabRestoreText}" Command="{Binding SetFilterCommand}" CommandParameter="RestoreBackups"
                             Style="{StaticResource FluentNavPillButtonStyle}" Height="26" MinWidth="0" Padding="10,0" FontSize="11.5" Tag="{Binding FilterRestoreTag}" Margin="0,0,2,0"/>
                     <Button Content="{Binding TabCleanedText}" Command="{Binding SetFilterCommand}" CommandParameter="Cleaned"
@@ -193,11 +207,30 @@
                                         </TextBlock>
                                         <TextBlock Text="{Binding BackupPathDisplay, StringFormat=源盘原备份：{0}}" FontSize="11.5" FontWeight="Medium"
                                                    Foreground="{Binding BackupPathForeground}" TextTrimming="CharacterEllipsis" ToolTip="{Binding BackupPathDisplay}" Margin="0,3,0,0"/>
+                                        <TextBlock Text="{Binding FailedCopyPath, StringFormat=失败副本：{0}}" FontSize="11.5"
+                                                   Foreground="#B45309" TextTrimming="CharacterEllipsis" ToolTip="{Binding FailedCopyPath}"
+                                                   Margin="0,3,0,0" Visibility="{Binding CanCleanFailedCopy, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                        <TextBlock Text="{Binding FailedCopyStatus}" FontSize="11.5" Foreground="#475569">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding FailedCopyStatus}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </Border>
 
                                 <!-- 底部操作栏 Act -->
                                 <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="清理失败副本"
+                                            Command="{Binding DataContext.CleanFailedCopyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding CanCleanFailedCopy, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
                                     <Button DockPanel.Dock="Right"
                                             Command="{Binding DataContext.VerifyAndManageBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
@@ -236,6 +269,16 @@
                                                 <TextBlock Text="还原回原盘"/>
                                             </StackPanel>
                                         </Button>
+                                        <Button Content="核对明细" Margin="0,0,8,0"
+                                                Command="{Binding DataContext.ViewVerificationDiagnosticsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding HasVerificationDiagnostics, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
+                                        <Button Content="副本清理明细" Margin="0,0,8,0"
+                                                Command="{Binding DataContext.ViewFailedCopyCleanupDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Visibility="{Binding HasFailedCopyCleanupDetails, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                Style="{StaticResource FluentSecondaryButtonStyle}" Height="30"/>
                                         <Button Content="处理明细"
                                                 Command="{Binding DataContext.ViewDeletionDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                 CommandParameter="{Binding}"

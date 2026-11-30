@@ -16,6 +16,10 @@ public static class RecycleBinHelper
     private static readonly Guid FileOperationClsid = new("3ad05575-8857-4850-9277-11b85bdb8e09");
     private const uint RecycleFlags = 0x00080000 | 0x00100000 | 0x00000004 | 0x00000010 | 0x00000200 | 0x00000400; // FOFX_RECYCLEONDELETE | FOFX_ADDUNDORECORD | FOF_NO_UI
 
+    // SDK 约定 psiNewlyCreated 非空才是回收站项目证据；仅在回收授权仍有效且无证据的“未处理”状态下延后判定。
+    private static bool IsNonterminalDeleteHandoff(uint flags, int result, IntPtr created)
+        => (flags & RecycleIfPossible) != 0 && created == IntPtr.Zero && result == CopyEngineNotHandled;
+
     public static BackupDeletionResult MoveDirectoryToRecycleBin(Guid requestId, Guid transactionId,
         string directoryPath, FileManifest manifest)
     {
@@ -285,7 +289,7 @@ public static class RecycleBinHelper
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class BatchFileRecycleSink : IFileOperationProgressSink
+    internal sealed class BatchFileRecycleSink : IFileOperationProgressSink
     {
         private readonly HashSet<string> _confirmed = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _rejections = new(StringComparer.OrdinalIgnoreCase);
@@ -308,6 +312,10 @@ public static class RecycleBinHelper
 
         public int PostDeleteItem(uint flags, IntPtr item, int result, IntPtr created)
         {
+            // 无回收站项目证据的“未处理”只是中间交接（如目录尚非空），Shell 之后仍会回调；
+            // 不计成功、不记失败、不中止后续删除，也不读取路径。
+            if (IsNonterminalDeleteHandoff(flags, result, created)) return 0;
+
             string? path = null;
             try { path = GetPath(item); } catch { }
 
@@ -374,7 +382,7 @@ public static class RecycleBinHelper
     }
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-    private sealed class RecycleProgressSink : IFileOperationProgressSink
+    internal sealed class RecycleProgressSink : IFileOperationProgressSink
     {
         private readonly string _requestedRoot;
         private readonly FileManifest _manifest;
@@ -479,6 +487,9 @@ public static class RecycleBinHelper
 
         public int PostDeleteItem(uint flags, IntPtr item, int result, IntPtr created)
         {
+            // 无回收站项目证据的“未处理”只是中间交接（如目录尚非空），Shell 之后仍会回调；
+            // 不计成功、不记失败、不中止后续删除，也不读取路径。
+            if (IsNonterminalDeleteHandoff(flags, result, created)) return 0;
             try
             {
                 string path = GetPath(item);

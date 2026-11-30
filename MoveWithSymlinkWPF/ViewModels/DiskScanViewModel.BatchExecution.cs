@@ -75,7 +75,7 @@ public partial class DiskScanViewModel
             catch { }
         }
 
-        PlanItems.Add(new BatchPlanRowItem
+        var newItem = new BatchPlanRowItem
         {
             NodeId = SelectedRow.NodeId,
             ScanId = _snapshot.ScanId,
@@ -94,10 +94,59 @@ public partial class DiskScanViewModel
             Level = SelectedDecision.Level,
             L3RiskAcknowledged = SelectedDecision.Level == MigrationAdmissionLevel.ManualRiskConfirm && IsL3RiskConfirmedForSelection,
             StatusText = hazards.HasInternalOnlyHardLinks ? "待预检（无损重建内部硬链接）" : "待预检"
-        });
+        };
+
+        if (!TryUpsertPlanItemRespectingHierarchy(newItem, out _, out string? coveringAncestor))
+        {
+            if (coveringAncestor is not null)
+            {
+                CustomMessageBox.ShowInformation(
+                    $"上级目录已在待迁移清单中，将随上级一并迁移：\n• 上级目录：{coveringAncestor}\n• 当前目录：{SelectedRow.FullPath}",
+                    "已包含于上级目录");
+            }
+            UpdateCanAddSelected();
+            return;
+        }
 
         InvalidateFrozenPlan();
         UpdateCanAddSelected();
+    }
+
+    /// <summary>
+    /// 强制执行待迁移清单的父子目录互斥规则：
+    /// - 若某级上级祖先已在清单中，拒绝重复加入子目录并返回 coveringAncestorPath；
+    /// - 若已有子目录在清单中，自动移除全部被当前父目录覆盖的子目录项并替换为当前父目录。
+    /// </summary>
+    internal bool TryUpsertPlanItemRespectingHierarchy(
+        BatchPlanRowItem newItem,
+        out int replacedChildCount,
+        out string? coveringAncestorPath)
+    {
+        replacedChildCount = 0;
+        coveringAncestorPath = null;
+
+        if (PlanItems.Any(p => p.SourcePath.Equals(newItem.SourcePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        coveringAncestorPath = FindCoveringAncestorInPlan(newItem.SourcePath);
+        if (coveringAncestorPath is not null)
+        {
+            return false;
+        }
+
+        for (int i = PlanItems.Count - 1; i >= 0; i--)
+        {
+            if (IsStrictDescendantPath(PlanItems[i].SourcePath, newItem.SourcePath))
+            {
+                PlanItems.RemoveAt(i);
+                replacedChildCount++;
+            }
+        }
+
+        PlanItems.Add(newItem);
+        return true;
     }
 
     [RelayCommand]
@@ -586,16 +635,13 @@ public partial class DiskScanViewModel
     internal static Dictionary<string, TreeRowMigratedState> ComputeMigratedPathStates(IEnumerable<MigrationTransactionRecord> records)
     {
         var result = new Dictionary<string, TreeRowMigratedState>(StringComparer.OrdinalIgnoreCase);
-        var latestBySource = records
+        var completedRecords = records
             .Where(r => r.Stage == MigrationStage.AwaitingUserVerification && !string.IsNullOrWhiteSpace(r.SourcePath))
-            .GroupBy(r => r.SourcePath, StringComparer.OrdinalIgnoreCase);
+            .ToArray();
 
-        foreach (var group in latestBySource)
+        foreach (var group in completedRecords.GroupBy(r => r.SourcePath, StringComparer.OrdinalIgnoreCase))
         {
-            MigrationTransactionRecord latest = group
-                .OrderByDescending(r => r.UpdatedAtUtc)
-                .ThenByDescending(r => r.Revision)
-                .First();
+            MigrationTransactionRecord latest = BackupManagementService.SelectLatestEffectiveRecord(group, completedRecords);
 
             bool backupCleaned = latest.BackupState is BackupState.Recycled or BackupState.Deleted
                 || (string.IsNullOrWhiteSpace(latest.BackupPath) && latest.UserVerifiedAtUtc.HasValue);
@@ -807,7 +853,7 @@ public partial class DiskScanViewModel
         }
 
         string sourceLabel = source == BatchPlanItemSource.McpProposal ? "外部 MCP 暂存" : "AI 建议";
-        PlanItems.Add(new BatchPlanRowItem
+        var planItem = new BatchPlanRowItem
         {
             NodeId = nodeId,
             ScanId = targetSnapshot.ScanId,
@@ -830,23 +876,25 @@ public partial class DiskScanViewModel
             StatusText = decision.Level == MigrationAdmissionLevel.ManualRiskConfirm
                 ? (hazards.HasInternalOnlyHardLinks ? $"待预检（{sourceLabel} · 内部硬链接无损重建 · 需人工确认 L3）" : $"待预检（{sourceLabel} · 需人工确认 L3）")
                 : (hazards.HasInternalOnlyHardLinks ? $"待预检（{sourceLabel} · 内部硬链接无损重建）" : $"待预检（{sourceLabel}）")
-        });
+        };
 
-        if (_snapshot is not null && _snapshot.ScanId == targetSnapshot.ScanId)
+        if (!TryUpsertPlanItemRespectingHierarchy(planItem, out int replacedChildCount, out string? coveringAncestor))
         {
-            foreach (ScanTreeRowItem row in VisibleTreeRows)
+            if (coveringAncestor is not null)
             {
-                if (row.NodeId == nodeId)
-                {
-                    row.IsInPlan = true;
-                }
+                return (false, $"上级目录「{coveringAncestor}」已在待迁移清单中，已覆盖该子目录，无需重复加入。");
             }
+            return (true, $"「{fullPath}」已在待迁移清单中。");
         }
 
+        SyncTreePlanChecks();
         InvalidateFrozenPlan();
         UpdateCanAddSelected();
 
-        return (true, $"已将「{Path.GetFileName(fullPath.TrimEnd('\\'))}」加入待迁移清单（未执行，请前往清单页核对目标并手动启动）。");
+        string replaceNote = replacedChildCount > 0
+            ? $"，并自动合并覆盖了 {replacedChildCount} 个已选子目录"
+            : string.Empty;
+        return (true, $"已将「{Path.GetFileName(fullPath.TrimEnd('\\'))}」加入待迁移清单{replaceNote}（未执行，请前往清单页核对目标并手动启动）。");
     }
 
     private ScanSnapshot? ResolveSnapshotById(Guid scanId)

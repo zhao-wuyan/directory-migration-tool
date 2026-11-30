@@ -51,6 +51,69 @@ public sealed class BackupManagementService
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// 查找已替代当前还原记录的后续已完成迁移事务（按源路径与还原实目录物理身份精确绑定）。
+    /// 避免再次迁移后再去清理旧还原备份刷新旧还原记录的 UpdatedAtUtc 时，反向覆盖新迁移状态。
+    /// </summary>
+    public static MigrationTransactionRecord? FindSupersedingMigration(
+        MigrationTransactionRecord record,
+        IEnumerable<MigrationTransactionRecord> allRecords)
+    {
+        if (record.Mode != MigrationMode.Restore || record.StagingIdentity is null) return null;
+        return allRecords
+            .Where(other => other.TransactionId != record.TransactionId
+                && other.Mode == MigrationMode.Migrate
+                && other.Stage == MigrationStage.AwaitingUserVerification
+                && other.SourceIdentity == record.StagingIdentity
+                && other.SourcePath.Equals(record.SourcePath, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(other => other.UpdatedAtUtc)
+            .ThenByDescending(other => other.Revision)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 判断指定事务是否已被后续物理身份链上的反向已完成事务替代。
+    /// </summary>
+    public static bool IsSupersededByLaterLifecycle(
+        MigrationTransactionRecord record,
+        IReadOnlyCollection<MigrationTransactionRecord> allRecords) =>
+        record.Mode == MigrationMode.Restore
+            ? FindSupersedingMigration(record, allRecords) is not null
+            : FindSupersedingRestore(record, allRecords) is not null;
+
+    /// <summary>
+    /// 从同一源路径的历史事务中选出最新有效记录，优先排除已被后续反向事务替代的旧记录。
+    /// </summary>
+    public static MigrationTransactionRecord? SelectLatestEffectiveForSource(
+        IEnumerable<MigrationTransactionRecord> allRecords,
+        string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath)) return null;
+        var list = allRecords as IReadOnlyCollection<MigrationTransactionRecord> ?? allRecords.ToArray();
+        var matched = list
+            .Where(r => r.SourcePath.Equals(sourcePath, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return matched.Length == 0 ? null : SelectLatestEffectiveRecord(matched, list);
+    }
+
+    /// <summary>
+    /// 从已按源路径分组的事务集合中选出最新有效记录，避免事后清理旧备份刷新 UpdatedAtUtc 顶替新状态。
+    /// </summary>
+    public static MigrationTransactionRecord SelectLatestEffectiveRecord(
+        IEnumerable<MigrationTransactionRecord> groupRecords,
+        IReadOnlyCollection<MigrationTransactionRecord> allRecords)
+    {
+        var group = groupRecords as IReadOnlyList<MigrationTransactionRecord> ?? groupRecords.ToArray();
+        var effective = group
+            .Where(r => !IsSupersededByLaterLifecycle(r, allRecords))
+            .ToArray();
+        var pool = effective.Length > 0 ? effective : group;
+        return pool
+            .OrderByDescending(r => r.UpdatedAtUtc)
+            .ThenByDescending(r => r.Revision)
+            .First();
+    }
+
     public static bool IsEffectiveUserVerified(
         MigrationTransactionRecord record,
         MigrationTransactionRecord? supersedingRestore) =>
@@ -360,7 +423,190 @@ public sealed class BackupManagementService
         {
             persistedResult = persistedResult with { Status = BackupDeletionStatus.Partial, Error = $"{error}；结果未能持久化：{writeError.Message}；授权已消费，按处理中/不完整处理，禁止重试。" };
         }
+
+        // 还原备份彻底清理并落盘后，自动裁剪目标盘上由工具镜像生成的多层空父目录（保守保留统一迁移根目录与非空祖先）。
+        if (state is BackupState.Deleted or BackupState.Recycled
+            && persistedResult.Status is BackupDeletionStatus.Deleted or BackupDeletionStatus.Recycled
+            && IsRestoreTargetBackup(record))
+        {
+            await PruneEmptyRestoreAncestorsBestEffortAsync(record).ConfigureAwait(false);
+        }
+
         return persistedResult;
+    }
+
+    /// <summary>
+    /// 明确还原备份清理后允许向上裁剪空父目录的绝对停手根目录（该目录本身永不删除）：
+    /// 1. 路径包含工具标准盘符镜像段（如 C_Drive）：
+    ///    - 若形式为 ...\MigratedData\{appId}\C_Drive\...，停在 MigratedData（允许清掉已空的 C_Drive 与 appId）；
+    ///    - 否则停在 {X}_Drive 的直接父目录（如 D:\MigratedData 或自定义根目录 E:\MyArchive，保留该根目录本身）；
+    /// 2. 不含盘符镜像段但位于 MigratedData 根目录之下：停在 MigratedData；
+    /// 3. 其他用户自定义目录结构：返回 null（保守不删除用户自建父目录）。
+    /// </summary>
+    public static string? ResolveRestoreEmptyPruneStopRoot(string? targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return null;
+
+        string normalized;
+        try { normalized = PathIdentityService.Normalize(targetPath); }
+        catch { return null; }
+
+        string? root = Path.GetPathRoot(normalized);
+        if (string.IsNullOrWhiteSpace(root)) return null;
+
+        string relative = normalized.Length > root.Length
+            ? normalized[root.Length..].Trim('\\')
+            : string.Empty;
+        if (string.IsNullOrEmpty(relative)) return null;
+
+        string[] segments = relative.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        int driveTagIndex = FindLastDriveMirrorSegmentIndex(segments);
+        if (driveTagIndex >= 0)
+        {
+            if (driveTagIndex == 0)
+            {
+                return PathIdentityService.Normalize(root);
+            }
+
+            // 识别 ...\MigratedData\{appId}\C_Drive\... 模式，停在 MigratedData 以顺带清理空的 appId 层
+            int stopSegmentCount = driveTagIndex >= 2
+                && segments[driveTagIndex - 2].Equals("MigratedData", StringComparison.OrdinalIgnoreCase)
+                ? driveTagIndex - 1
+                : driveTagIndex;
+            return CombineRootSegments(root, segments, stopSegmentCount);
+        }
+
+        for (int i = segments.Length - 2; i >= 0; i--)
+        {
+            if (segments[i].Equals("MigratedData", StringComparison.OrdinalIgnoreCase))
+            {
+                return CombineRootSegments(root, segments, i + 1);
+            }
+        }
+
+        return null;
+    }
+
+    internal static IReadOnlyList<string> PruneEmptyRestoreAncestors(
+        MigrationTransactionRecord record,
+        IReadOnlyCollection<MigrationTransactionRecord> allRecords,
+        Safety.SafetyPolicyEnvironment? safetyEnvironment = null)
+    {
+        if (!IsRestoreTargetBackup(record) || string.IsNullOrWhiteSpace(record.BackupPath))
+        {
+            return [];
+        }
+
+        string? stopRoot = ResolveRestoreEmptyPruneStopRoot(record.TargetPath);
+        string? startDir = Path.GetDirectoryName(record.BackupPath);
+        if (string.IsNullOrWhiteSpace(stopRoot) || string.IsNullOrWhiteSpace(startDir))
+        {
+            return [];
+        }
+
+        string[] protectedPaths = CollectActiveOrLiveTransactionPaths(record.TransactionId, allRecords);
+        return SafeFileOperations.PruneEmptyManagedAncestorDirectories(
+            startDir,
+            stopRoot,
+            candidate => IsAncestorOfAnyPath(candidate, protectedPaths),
+            safetyEnvironment);
+    }
+
+    private async Task PruneEmptyRestoreAncestorsBestEffortAsync(MigrationTransactionRecord record)
+    {
+        try
+        {
+            IReadOnlyList<MigrationTransactionRecord> allRecords = await _store.ReadAllAsync(CancellationToken.None).ConfigureAwait(false);
+            PruneEmptyRestoreAncestors(record, allRecords);
+        }
+        catch
+        {
+            // 尽力而为收尾，绝不影响已完成的备份删除主流程
+        }
+    }
+
+    private static int FindLastDriveMirrorSegmentIndex(string[] segments)
+    {
+        // 只匹配作为父级中间目录的盘符镜像段（如 C_Drive），不把最后一级被迁移目标目录名误判为镜像段
+        for (int i = segments.Length - 2; i >= 0; i--)
+        {
+            string seg = segments[i];
+            if (seg.Length == 7
+                && char.IsAsciiLetter(seg[0])
+                && seg.AsSpan(1).Equals("_Drive", StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static string CombineRootSegments(string root, string[] segments, int count)
+    {
+        string path = root;
+        for (int i = 0; i < count; i++)
+        {
+            path = Path.Combine(path, segments[i]);
+        }
+        return PathIdentityService.Normalize(path);
+    }
+
+    private static string[] CollectActiveOrLiveTransactionPaths(
+        Guid completedTransactionId,
+        IReadOnlyCollection<MigrationTransactionRecord> allRecords)
+    {
+        var paths = new List<string>();
+        foreach (MigrationTransactionRecord other in allRecords)
+        {
+            if (other.TransactionId == completedTransactionId) continue;
+
+            if (other.IsActive || other.BackupDeletionInProgress)
+            {
+                AddNormalizedIfPresent(paths, other.SourcePath);
+                AddNormalizedIfPresent(paths, other.TargetPath);
+                AddNormalizedIfPresent(paths, other.BackupPath);
+                AddNormalizedIfPresent(paths, other.StagingPath);
+                AddNormalizedIfPresent(paths, other.ProbePath);
+                continue;
+            }
+
+            if (other.BackupPath is not null
+                && other.BackupState is not (BackupState.Deleted or BackupState.Recycled))
+            {
+                AddNormalizedIfPresent(paths, other.BackupPath);
+            }
+
+            if (other.Stage == MigrationStage.AwaitingUserVerification
+                && other.Mode != MigrationMode.Restore
+                && !IsSupersededByLaterLifecycle(other, allRecords))
+            {
+                AddNormalizedIfPresent(paths, other.TargetPath);
+            }
+        }
+        return paths.ToArray();
+    }
+
+    private static void AddNormalizedIfPresent(List<string> list, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try { list.Add(PathIdentityService.Normalize(path)); }
+        catch { }
+    }
+
+    private static bool IsAncestorOfAnyPath(string directoryPath, string[] protectedPaths)
+    {
+        string trimmedDir = directoryPath.TrimEnd('\\');
+        string prefix = trimmedDir + "\\";
+        foreach (string p in protectedPaths)
+        {
+            string trimmed = p.TrimEnd('\\');
+            if (trimmed.Equals(trimmedDir, StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     internal static BackupDeletionResult CompactResultForPersistence(
@@ -1243,7 +1489,9 @@ public sealed class BackupManagementService
         MigrationRuntime.AssertDataPath(record.SourcePath, allowLink: record.Mode != MigrationMode.Restore && !supersededByRestore);
         MigrationRuntime.AssertDataPath(record.TargetPath);
         _identity.RequireSame(Path.GetDirectoryName(record.SourcePath)!, record.SourceParentIdentity);
-        _identity.RequireSame(Path.GetDirectoryName(record.TargetPath)!, record.TargetParentIdentity);
+        // 已被还原替代的旧迁移不再使用原目标目录树；还原任务自身仍需保护目标侧备份的父目录身份。
+        if (!supersededByRestore)
+            _identity.RequireSame(Path.GetDirectoryName(record.TargetPath)!, record.TargetParentIdentity);
         Task<FileManifest>? targetTask = null;
         if (!restoreTargetBackup && !supersededByRestore)
         {

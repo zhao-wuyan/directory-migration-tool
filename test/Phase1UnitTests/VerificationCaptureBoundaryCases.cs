@@ -15,6 +15,109 @@ internal static class VerificationCaptureBoundaryCases
 
     public static async Task RunAsync(Func<string, Func<Task>, Task> test)
     {
+        await test("BackupSnapshot-restored-history-skips-only-obsolete-target-parent", async () =>
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_restored_snapshot_" + Guid.NewGuid().ToString("N"));
+            string source = Path.Combine(tempRoot, "source");
+            string targetParent = Path.Combine(tempRoot, "removed-target-parent");
+            string target = Path.Combine(targetParent, "target");
+            var identity = new PathIdentityService();
+            var service = new BackupManagementService();
+            MethodInfo snapshotMethod = typeof(BackupManagementService).GetMethod(
+                "SnapshotAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("找不到 BackupManagementService.SnapshotAsync");
+
+            async Task SnapshotAsync(MigrationTransactionRecord record, MigrationTransactionRecord[] records, bool deletion)
+            {
+                var task = (Task)(snapshotMethod.Invoke(service,
+                    [record, deletion, CancellationToken.None, records, false])
+                    ?? throw new InvalidOperationException("SnapshotAsync 未返回任务"));
+                await task;
+            }
+
+            async Task ExpectRejectedAsync(MigrationTransactionRecord record, MigrationTransactionRecord[] records,
+                bool deletion, string expectedPath)
+            {
+                Exception? failure = null;
+                try { await SnapshotAsync(record, records, deletion); }
+                catch (Exception ex) { failure = ex; }
+                Require(failure is IOException or System.ComponentModel.Win32Exception
+                        && failure.Message.Contains(expectedPath, StringComparison.OrdinalIgnoreCase),
+                    $"必须因受保护目录身份检查而拒绝 {expectedPath}，实际：{failure}");
+            }
+
+            try
+            {
+                Directory.CreateDirectory(source);
+                Directory.CreateDirectory(targetParent);
+                DirectoryIdentity sourceId = identity.ReadDirectory(source, false);
+                DirectoryIdentity parentId = identity.ReadDirectory(tempRoot, false);
+                DirectoryIdentity obsoleteParentId = identity.ReadDirectory(targetParent, false);
+                Directory.Delete(targetParent);
+                var migration = new MigrationTransactionRecord
+                {
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.AwaitingUserVerification,
+                    SourcePath = source,
+                    TargetPath = target,
+                    SourceParentIdentity = parentId,
+                    TargetParentIdentity = obsoleteParentId,
+                    TargetIdentity = obsoleteParentId,
+                    VerificationSummary = new VerificationSummary { IsMatch = true }
+                };
+                var restore = migration with
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Restore,
+                    StagingIdentity = sourceId,
+                    BackupPath = target + ".bak_restore"
+                };
+                // 旧目标父目录缺失时，普通迁移和还原任务仍必须拒绝；匹配还原链也不能绕过当前源目录身份。
+                foreach (bool deletion in new[] { false, true })
+                {
+                    await ExpectRejectedAsync(migration, [migration], deletion, targetParent);
+                    var targetBackup = restore with
+                    {
+                        BackupPath = target + ".bak_" + restore.TransactionId.ToString("D")
+                    };
+                    await ExpectRejectedAsync(targetBackup, [migration, targetBackup], deletion, targetParent);
+                    var changedSource = restore with { StagingIdentity = parentId };
+                    await ExpectRejectedAsync(migration, [migration, changedSource], deletion, source);
+                    var changedParent = migration with { SourceParentIdentity = sourceId };
+                    await ExpectRejectedAsync(changedParent, [changedParent, restore], deletion, tempRoot);
+                }
+
+                // 完整采集需要 SACL 特权；非管理员仍会执行上面的全部身份边界断言。
+                try
+                {
+                    await SnapshotAsync(migration, [migration, restore], deletion: false);
+                }
+                catch (System.Security.AccessControl.PrivilegeNotHeldException)
+                {
+                    Console.WriteLine("SKIP restored-history full snapshot: SeSecurityPrivilege unavailable; identity guards verified");
+                    return;
+                }
+
+                string backup = source + ".bak_" + migration.TransactionId.ToString("D");
+                Directory.CreateDirectory(backup);
+                FileManifest manifest = await new CopyVerificationService().CaptureAsync(
+                    backup, VerificationMode.Basic, CancellationToken.None);
+                var retained = migration with
+                {
+                    BackupPath = backup,
+                    BackupIdentity = identity.ReadDirectory(backup, false),
+                    BackupManifestDigest = CopyVerificationService.Fingerprint(manifest, true)
+                };
+                await SnapshotAsync(retained, [retained, restore], deletion: true);
+                await ExpectRejectedAsync(retained with { BackupIdentity = parentId },
+                    [retained, restore], deletion: true, backup);
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        });
+
         await test("CopyVerification-locked-contenthash-directory-ads-uses-delete-share", async () =>
         {
             string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_locked_dir_ads_" + Guid.NewGuid().ToString("N"));
@@ -77,6 +180,63 @@ internal static class VerificationCaptureBoundaryCases
             finally
             {
                 if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+        });
+
+        await test("CopyVerification-deletion-parent-acl-preserves-shared-security-privilege", async () =>
+        {
+            Microsoft.Win32.SafeHandles.SafeAccessTokenHandle securityToken;
+            try
+            {
+                securityToken = CopyVerificationService.CreateSecurityPrivilegeToken();
+            }
+            catch (System.Security.AccessControl.PrivilegeNotHeldException)
+            {
+                Console.WriteLine("[SKIP] deletion-parent-acl-preserves-shared-security-privilege: requires SeSecurityPrivilege");
+                return;
+            }
+
+            using (securityToken)
+            {
+                string tempRoot = Path.Combine(Path.GetTempPath(), "dmt_delete_privilege_" + Guid.NewGuid().ToString("N"));
+                string backupRoot = Path.Combine(tempRoot, "backup");
+                try
+                {
+                    Directory.CreateDirectory(backupRoot);
+                    for (int i = 0; i < 16; i++)
+                        File.WriteAllText(Path.Combine(backupRoot, $"item-{i}.txt"), $"payload-{i}");
+
+                    var verifier = new CopyVerificationService();
+                    FileManifest expected = await verifier.CaptureAsync(backupRoot, VerificationMode.ContentHash, CancellationToken.None);
+                    DirectoryIdentity rootIdentity = new PathIdentityService().ReadDirectory(backupRoot, followLink: false);
+                    var openValidation = typeof(BackupManagementService).GetMethod(
+                        "OpenValidationHandle", BindingFlags.Static | BindingFlags.NonPublic)
+                        ?? throw new InvalidOperationException("找不到 BackupManagementService.OpenValidationHandle");
+
+                    // 每次使用冷父链缓存，重复触发父 ACL 读取；下一次打开句柄仍必须拥有 SACL 读取特权。
+                    for (int round = 0; round < 2; round++)
+                    {
+                        await Parallel.ForEachAsync(expected.Entries.Values.Where(entry => !entry.IsDirectory),
+                            new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (entry, ct) =>
+                        {
+                            string path = Path.Combine(backupRoot, entry.RelativePath);
+                            await System.Security.Principal.WindowsIdentity.RunImpersonatedAsync(securityToken, async () =>
+                            {
+                                using SafeFileHandle handle = openValidation.Invoke(null, [path]) as SafeFileHandle
+                                    ?? throw new InvalidOperationException("未返回删除核验句柄");
+                                FileManifestEntry actual = await verifier.CaptureDeletionEntryFromHandleAsync(
+                                    handle, path, backupRoot, rootIdentity, VerificationMode.ContentHash,
+                                    new CopyVerificationService.DeletionAclCache(), ct);
+                                Require(CopyVerificationService.SameEntry(entry, actual, identity: true, writeTime: true),
+                                    $"并发删除核验必须保留完整 ACL、ADS、哈希及身份：{entry.RelativePath}");
+                            });
+                        });
+                    }
+                }
+                finally
+                {
+                    if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+                }
             }
         });
 

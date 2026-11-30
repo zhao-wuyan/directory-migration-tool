@@ -217,8 +217,13 @@ public partial class DiskScanViewModel : ObservableObject
     [ObservableProperty] private bool _isL3RiskConfirmedForSelection;
     [ObservableProperty] private bool _canAddSelectedToPlan;
     [ObservableProperty] private bool _isSelectedAlreadyInPlan;
+    [ObservableProperty] private bool _isSelectedCoveredByAncestorInPlan;
 
-    public string SelectedActionButtonText => IsSelectedAlreadyInPlan ? "已勾选加入待迁移清单" : "加入待迁移清单";
+    public string SelectedActionButtonText => IsSelectedAlreadyInPlan
+        ? "已勾选加入待迁移清单"
+        : IsSelectedCoveredByAncestorInPlan
+            ? "已包含于上级目录"
+            : "加入待迁移清单";
 
     // 清单汇总脚栏
     public int PlanItemCount => PlanItems.Count;
@@ -433,6 +438,8 @@ public partial class DiskScanViewModel : ObservableObject
     partial void OnIsL3RiskConfirmedForSelectionChanged(bool value) => UpdateCanAddSelected();
 
     partial void OnIsSelectedAlreadyInPlanChanged(bool value) => OnPropertyChanged(nameof(SelectedActionButtonText));
+
+    partial void OnIsSelectedCoveredByAncestorInPlanChanged(bool value) => OnPropertyChanged(nameof(SelectedActionButtonText));
 
     partial void OnUnifiedTargetRootChanged(string value)
     {

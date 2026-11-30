@@ -88,7 +88,23 @@ public sealed record GlobalBackupItemView(
         || IsPartiallyDeleted
         || Record.BackupState == BackupState.DeleteFailed;
 
-    public bool ShowVerifyActionButton => !IsProcessed && (!IsPartiallyDeleted || CanContinuePartialCleanup);
+    public bool HasPendingCleanup => CanCleanBackup || CanContinuePartialCleanup;
+
+    public bool CanCleanFailedCopy => MigrationTransactionStore.IsFailedCopyCleanupCandidate(Record);
+    public bool HasFailedCopyCleanupDetails => Record.LastFailedCopyCleanupResult is not null;
+    public bool HasVerificationDiagnostics => !string.IsNullOrWhiteSpace(Record.LastError)
+        || Record.VerificationSummary?.Mismatches.Length > 0;
+    public string FailedCopyPath => Record.StagingPath ?? "";
+    public string FailedCopyStatus => Record.LastFailedCopyCleanupResult switch
+    {
+        { Status: BackupDeletionStatus.Recycled } => "失败副本已移入回收站",
+        { CompletedAtUtc: null } => "副本清理结果未确认 · 请查看明细",
+        { Status: BackupDeletionStatus.Partial } => "失败副本部分回收 · 请查看明细",
+        not null => "失败副本清理未完成 · 请查看明细",
+        _ => ""
+    };
+
+    public bool ShowVerifyActionButton => !CanCleanFailedCopy && !IsProcessed && (!IsPartiallyDeleted || CanContinuePartialCleanup);
     public string VerifyActionButtonText => IsPartiallyDeleted ? "继续处理" : "验证与处理备份";
     public bool ShowStatusStamp => IsProcessed || IsPartiallyDeleted;
     public string StatusStampTitle => IsProcessed ? "已 处 理" : "部分处理";
@@ -153,6 +169,7 @@ public partial class GlobalBackupViewModel : ObservableObject
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _hasRecoveryItems;
     [ObservableProperty] private bool _hasUnverifiedBanner;
+    [ObservableProperty] private bool _hasCleanupItems;
     [ObservableProperty] private string _unverifiedBannerTitle = string.Empty;
     [ObservableProperty] private string _summaryText = "正在加载全模式事务与备份记录…";
 
@@ -220,12 +237,13 @@ public partial class GlobalBackupViewModel : ObservableObject
             HasRecoveryItems = RecoveryItems.Count > 0;
 
             int unverified = pendingIds.Count;
-            int verifiedRetained = ordered.Count(i => i.CanCleanBackup);
+            int verifiedRetained = ordered.Count(i => i.HasPendingCleanup);
             int restoreCount = ordered.Count(i => i.Record.Mode == MigrationMode.Restore);
             int cleanedCount = ordered.Count(i => i.IsProcessed);
             int abnormalCount = ordered.Count(IsAbnormal);
 
             HasUnverifiedBanner = unverified > 0;
+            HasCleanupItems = verifiedRetained > 0;
             UnverifiedBannerTitle = $"当前有 {unverified} 份待验证原始备份仍在源盘保留";
             TabAllText = $"全部 ({ordered.Count})";
             TabUnverifiedText = $"待验证 ({unverified})";
@@ -281,6 +299,45 @@ public partial class GlobalBackupViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task CleanFailedCopyAsync(GlobalBackupItemView? item)
+    {
+        if (item is null || !item.CanCleanFailedCopy) return;
+        if (!CustomMessageBox.ShowQuestion(
+            $"将此次任务的失败副本移入回收站：\n\n{item.FailedCopyPath}\n\n原目录和原始备份会保留。副本清理后，仍可重新发起迁移。无法回收时会保留副本。",
+            "清理失败副本", "移入回收站", "保留副本")) return;
+        try
+        {
+            IsLoading = true;
+            BackupDeletionResult result = await Task.Run(() => new MigrationTransactionStore()
+                .RecycleFailedCopyAsync(item.TransactionId, item.Record.Revision));
+            if (result.Status == BackupDeletionStatus.Recycled)
+                CustomMessageBox.ShowSuccess("失败副本已移入回收站，原目录已保留。", "清理完成");
+            else
+                BackupDeletionDetailsWindow.ShowDetails(item.SourcePath, item.FailedCopyPath, result);
+        }
+        catch (Exception ex)
+        {
+            CustomMessageBox.ShowWarning($"失败副本未能完成清理：{ex.Message}", "清理失败副本");
+        }
+        finally { await RefreshAsync(); }
+    }
+
+    [RelayCommand]
+    private void ViewFailedCopyCleanupDetails(GlobalBackupItemView? item)
+    {
+        if (item?.Record.LastFailedCopyCleanupResult is not { } result) return;
+        BackupDeletionDetailsWindow.ShowDetails(item.SourcePath, item.FailedCopyPath, result);
+    }
+
+    [RelayCommand]
+    private void ViewVerificationDiagnostics(GlobalBackupItemView? item)
+    {
+        if (item is null) return;
+        var window = new VerificationDiagnosticsWindow(item.Record) { Owner = System.Windows.Application.Current.MainWindow };
+        window.ShowDialog();
+    }
+
+    [RelayCommand]
     private void ViewDeletionDetails(GlobalBackupItemView? item)
     {
         if (item?.Record.LastDeletionResult is not { } result) return;
@@ -318,7 +375,7 @@ public partial class GlobalBackupViewModel : ObservableObject
         IEnumerable<GlobalBackupItemView> query = ActiveFilter switch
         {
             GlobalBackupFilter.Unverified => _allItems.Where(i => i.IsPendingUnverified),
-            GlobalBackupFilter.VerifiedRetained => _allItems.Where(i => i.CanCleanBackup),
+            GlobalBackupFilter.VerifiedRetained => _allItems.Where(i => i.HasPendingCleanup),
             GlobalBackupFilter.RestoreBackups => _allItems.Where(i => i.Record.Mode == MigrationMode.Restore),
             GlobalBackupFilter.Cleaned => _allItems.Where(i => i.IsProcessed),
             GlobalBackupFilter.Abnormal => _allItems.Where(IsAbnormal),
@@ -427,7 +484,9 @@ public partial class GlobalBackupViewModel : ObservableObject
             _ => r.BackupState.ToString()
         };
 
-        string verLabel = r.VerificationMode == VerificationMode.ContentHash ? "SHA-256 核对通过" : "快速核对通过";
+        string verificationName = r.VerificationMode == VerificationMode.ContentHash ? "SHA-256 核对" : "快速核对";
+        string verLabel = verificationName + (r.VerificationSummary is null ? "未完成"
+            : r.VerificationSummary.IsMatch ? "通过" : "未通过");
 
         return new GlobalBackupItemView(
             TransactionId: r.TransactionId,

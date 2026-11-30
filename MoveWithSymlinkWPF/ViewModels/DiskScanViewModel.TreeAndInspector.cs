@@ -93,6 +93,15 @@ public partial class DiskScanViewModel
             return;
         }
 
+        string? coveringAncestor = FindCoveringAncestorInPlan(row.FullPath);
+        if (coveringAncestor is not null)
+        {
+            CustomMessageBox.ShowInformation(
+                $"上级目录已在待迁移清单中，将随上级一并迁移：\n• 上级目录：{coveringAncestor}\n• 当前目录：{row.FullPath}\n\n如需改为仅迁移此子目录，请先取消勾选上级目录。",
+                "已包含于上级目录");
+            return;
+        }
+
         // L3 目录在行内勾选时直接通过确认弹窗完成风险确认并加入清单，避免再跳到右侧面板重复勾选
         if (SelectedDecision?.Level == MigrationAdmissionLevel.ManualRiskConfirm && !IsL3RiskConfirmedForSelection)
         {
@@ -102,10 +111,16 @@ public partial class DiskScanViewModel
                 return;
             }
 
+            int coveredChildrenCount = CountDescendantsInPlan(row.FullPath);
+            string replaceHint = coveredChildrenCount > 0
+                ? $"• 范围覆盖：将自动覆盖并移除清单中已选的 {coveredChildrenCount} 个子目录项，避免父子重复迁移。\n"
+                : string.Empty;
+
             string message =
                 "确认将此 L3 目录加入待迁移清单吗？\n\n" +
                 $"• 目录路径：{row.FullPath}\n" +
                 $"• 实际占用：{row.AllocatedText}\n" +
+                replaceHint +
                 "• 风险说明：未命中系统保护区与内置软件规则，未经官方兼容性实测；请确认其为个人数据或非系统业务目录，且不含正在运行的驱动或系统组件。\n\n" +
                 "点击「加入清单」即确认已知悉并自行承担迁移风险。仅加入清单不会立即执行迁移，后续执行时原目录会在源盘保留备份。";
 
@@ -505,6 +520,7 @@ public partial class DiskScanViewModel
             Flags = node.Flags,
             IsInPlan = PlanItems.Any(p => p.SourcePath.Equals(fullPath, StringComparison.OrdinalIgnoreCase)),
             HasDescendantInPlan = HasDescendantPathInPlan(fullPath, PlanItems.Select(p => p.SourcePath)),
+            HasAncestorInPlan = HasAncestorPathInPlan(fullPath, PlanItems.Select(p => p.SourcePath)),
             MigratedState = _migratedPathStates.TryGetValue(fullPath, out TreeRowMigratedState migratedState)
                 ? migratedState
                 : TreeRowMigratedState.None
@@ -542,22 +558,71 @@ public partial class DiskScanViewModel
         {
             bool direct = set.Contains(row.FullPath);
             row.IsInPlan = direct;
-            row.HasDescendantInPlan = !direct && row.IsDirectory && HasDescendantPathInPlan(row.FullPath, planPaths);
+            row.HasAncestorInPlan = !direct && row.IsDirectory && HasAncestorPathInPlan(row.FullPath, planPaths);
+            row.HasDescendantInPlan = !direct && !row.HasAncestorInPlan && row.IsDirectory && HasDescendantPathInPlan(row.FullPath, planPaths);
         }
+    }
+
+    internal static bool IsStrictDescendantPath(string candidatePath, string ancestorPath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(ancestorPath))
+        {
+            return false;
+        }
+
+        string trimmedAncestor = ancestorPath.TrimEnd('\\');
+        string trimmedCandidate = candidatePath.TrimEnd('\\');
+        if (trimmedCandidate.Length <= trimmedAncestor.Length)
+        {
+            return false;
+        }
+
+        string prefix = trimmedAncestor + "\\";
+        return trimmedCandidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string? FindCoveringAncestorInPlan(string candidatePath)
+    {
+        foreach (BatchPlanRowItem item in PlanItems)
+        {
+            if (IsStrictDescendantPath(candidatePath, item.SourcePath))
+            {
+                return item.SourcePath;
+            }
+        }
+        return null;
+    }
+
+    private int CountDescendantsInPlan(string parentPath)
+    {
+        int count = 0;
+        foreach (BatchPlanRowItem item in PlanItems)
+        {
+            if (IsStrictDescendantPath(item.SourcePath, parentPath))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static bool HasAncestorPathInPlan(string directoryPath, IEnumerable<string> planPaths)
+    {
+        foreach (string candidate in planPaths)
+        {
+            if (IsStrictDescendantPath(directoryPath, candidate))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool HasDescendantPathInPlan(string directoryPath, IEnumerable<string> planPaths)
     {
-        if (string.IsNullOrWhiteSpace(directoryPath)) return false;
-        string normalized = directoryPath.TrimEnd('\\');
-        string prefix = normalized + "\\";
-
         foreach (string candidate in planPaths)
         {
-            if (string.IsNullOrWhiteSpace(candidate)) continue;
-            string trimmedCandidate = candidate.TrimEnd('\\');
-            if (trimmedCandidate.Length > prefix.Length
-                && trimmedCandidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (IsStrictDescendantPath(candidate, directoryPath))
             {
                 return true;
             }
@@ -749,8 +814,17 @@ public partial class DiskScanViewModel
     {
         IsSelectedAlreadyInPlan = SelectedRow is not null
             && PlanItems.Any(p => p.SourcePath.Equals(SelectedRow.FullPath, StringComparison.OrdinalIgnoreCase));
+        IsSelectedCoveredByAncestorInPlan = SelectedRow is not null
+            && !IsSelectedAlreadyInPlan
+            && FindCoveringAncestorInPlan(SelectedRow.FullPath) is not null;
 
         if (SelectedRow is null || !SelectedRow.IsDirectory || SelectedDecision is null)
+        {
+            CanAddSelectedToPlan = false;
+            return;
+        }
+
+        if (IsSelectedCoveredByAncestorInPlan)
         {
             CanAddSelectedToPlan = false;
             return;

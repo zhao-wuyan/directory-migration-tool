@@ -13,9 +13,9 @@ public static class MigrationStateDetector
             bool pinnedTransaction = task.TransactionId is not null;
             MigrationTransactionRecord? record = task.TransactionId is Guid id
                 ? store.LoadAsync(id).GetAwaiter().GetResult() ?? throw new IOException("已登记事务缺失。")
-                : store.ReadAllAsync().GetAwaiter().GetResult()
-                    .Where(r => r.SourcePath.Equals(task.SourcePath, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(r => r.UpdatedAtUtc).FirstOrDefault();
+                : BackupManagementService.SelectLatestEffectiveForSource(
+                    store.ReadAllAsync().GetAwaiter().GetResult(),
+                    task.SourcePath);
             task.Transaction = record;
             task.IsResumable = false;
             var identity = new PathIdentityService();

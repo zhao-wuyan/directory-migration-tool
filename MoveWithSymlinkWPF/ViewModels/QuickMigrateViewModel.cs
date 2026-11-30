@@ -536,10 +536,7 @@ public partial class QuickMigrateViewModel : ObservableObject
 
         try
         {
-            var latest = records
-                .Where(r => r.SourcePath.Equals(task.SourcePath, StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(r => r.UpdatedAtUtc)
-                .FirstOrDefault();
+            var latest = BackupManagementService.SelectLatestEffectiveForSource(records, task.SourcePath);
             if (latest is null)
                 return null;
 

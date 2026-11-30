@@ -351,7 +351,7 @@
                                                         CommandParameter="{Binding}"
                                                         Style="{StaticResource FluentIconButtonStyle}"
                                                         Width="18" Height="18"
-                                                        ToolTip="勾选加入或移出待迁移清单"
+                                                        ToolTip="{Binding PlanCheckToolTip}"
                                                         Visibility="{Binding CanToggleInPlan, Converter={StaticResource BoolToVisibilityConverter}}">
                                                     <Border Width="14" Height="14" CornerRadius="3" BorderThickness="1.3">
                                                         <Border.Style>
@@ -362,6 +362,10 @@
                                                                     <DataTrigger Binding="{Binding IsIndeterminateInPlan}" Value="True">
                                                                         <Setter Property="Background" Value="#EBF5FF"/>
                                                                         <Setter Property="BorderBrush" Value="#0078D4"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsCoveredByAncestorInPlan}" Value="True">
+                                                                        <Setter Property="Background" Value="#DBEAFE"/>
+                                                                        <Setter Property="BorderBrush" Value="#93C5FD"/>
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding IsInPlan}" Value="True">
                                                                         <Setter Property="Background" Value="#0078D4"/>
@@ -375,6 +379,10 @@
                                                                   Stroke="#FFFFFF" StrokeThickness="2.4"
                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                   Visibility="{Binding IsInPlan, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                                                            <Path Data="{StaticResource IconCheck}" Width="9" Height="9" Stretch="Uniform"
+                                                                  Stroke="#2563EB" StrokeThickness="2.1" Opacity="0.72"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                  Visibility="{Binding IsCoveredByAncestorInPlan, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                                             <Border Width="8" Height="2" CornerRadius="1" Background="#0078D4"
                                                                     HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                     Visibility="{Binding IsIndeterminateInPlan, Converter={StaticResource BoolToVisibilityConverter}}"/>

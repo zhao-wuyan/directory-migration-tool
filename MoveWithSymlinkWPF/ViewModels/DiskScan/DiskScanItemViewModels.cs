@@ -195,6 +195,8 @@ public partial class ScanTreeRowItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIndeterminateInPlan))]
+    [NotifyPropertyChangedFor(nameof(IsCoveredByAncestorInPlan))]
+    [NotifyPropertyChangedFor(nameof(PlanCheckToolTip))]
     private bool _isInPlan;
 
     /// <summary>
@@ -202,7 +204,17 @@ public partial class ScanTreeRowItem : ObservableObject
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIndeterminateInPlan))]
+    [NotifyPropertyChangedFor(nameof(PlanCheckToolTip))]
     private bool _hasDescendantInPlan;
+
+    /// <summary>
+    /// 当前目录本身未直接加入待迁移清单，但其某级上级祖先目录已在清单中（将随上级一并迁移，禁止重复加入造成父子重叠）。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCoveredByAncestorInPlan))]
+    [NotifyPropertyChangedFor(nameof(IsIndeterminateInPlan))]
+    [NotifyPropertyChangedFor(nameof(PlanCheckToolTip))]
+    private bool _hasAncestorInPlan;
 
     /// <summary>
     /// 对应目录的实时迁移状态（与事务库同步：待验证备份 / 已验证或已清理备份 / 未迁移）。
@@ -231,7 +243,15 @@ public partial class ScanTreeRowItem : ObservableObject
         _ => string.Empty
     };
 
-    public bool IsIndeterminateInPlan => !IsInPlan && HasDescendantInPlan;
+    public bool IsCoveredByAncestorInPlan => !IsInPlan && HasAncestorInPlan;
+    public bool IsIndeterminateInPlan => !IsInPlan && !HasAncestorInPlan && HasDescendantInPlan;
+    public string PlanCheckToolTip => IsCoveredByAncestorInPlan
+        ? "已包含在上级已选目录中，将随上级一并迁移（如需单独迁移，请先取消勾选上级目录）"
+        : IsIndeterminateInPlan
+            ? "下级已有子目录在待迁移清单中；勾选此父目录将自动合并并覆盖已选子目录"
+            : IsInPlan
+                ? "点击移出待迁移清单"
+                : "勾选加入待迁移清单";
 
     public Thickness IndentMargin => new(Depth * 14, 0, 0, 0);
     public string ExpandGlyph => IsLoadMorePlaceholder ? "⋯" : (!HasChildren ? string.Empty : (IsExpanded ? "▾" : "▸"));

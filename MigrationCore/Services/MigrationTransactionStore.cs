@@ -5,7 +5,7 @@ using MigrationCore.Models;
 
 namespace MigrationCore.Services;
 
-public sealed class MigrationTransactionStore
+public sealed partial class MigrationTransactionStore
 {
     private static readonly string[] RequiredFields =
     ["schemaVersion", "transactionId", "revision", "mode", "stage", "verificationMode", "sourcePath", "targetPath",

@@ -146,7 +146,8 @@ internal static partial class SystemToolRunner
         }
     }
 
-    internal static async Task<(int ExitCode, string Output)> RunManagedSystemCommandAsync(string exePath, string[] args, CancellationToken ct)
+    internal static async Task<(int ExitCode, string Output)> RunManagedSystemCommandAsync(
+        string exePath, string[] args, CancellationToken ct, Action<string>? onOutput = null)
     {
         using var job = new OwnedProcessJob();
         job.Start(exePath, args, Environment.SystemDirectory, Encoding.UTF8);
@@ -157,14 +158,38 @@ internal static partial class SystemToolRunner
             try { job.Stop(); } catch { }
         });
 
-        Task<string> stdOutTask = job.Output.ReadToEndAsync(ct);
-        Task<string> stdErrTask = job.Error.ReadToEndAsync(ct);
+        Task<string> stdOutTask = ReadCommandOutputAsync(job.Output, onOutput, ct);
+        Task<string> stdErrTask = ReadCommandOutputAsync(job.Error, onOutput, ct);
 
         await job.WaitForExitAsync(ct).ConfigureAwait(false);
         string stdOut = await stdOutTask.ConfigureAwait(false);
         string stdErr = await stdErrTask.ConfigureAwait(false);
         string combined = string.IsNullOrWhiteSpace(stdErr) ? stdOut : $"{stdOut}\n{stdErr}";
         return (job.ExitCode, combined);
+    }
+
+    // DISM 用回车覆盖同一行；ReadLine/ReadToEnd 都无法及时转发这种进度。
+    internal static async Task<string> ReadCommandOutputAsync(TextReader reader, Action<string>? onOutput, CancellationToken ct)
+    {
+        if (onOutput is null) return await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+        var output = new StringBuilder();
+        var line = new StringBuilder();
+        var buffer = new char[1024];
+        int count;
+        while ((count = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) != 0)
+        {
+            output.Append(buffer, 0, count);
+            for (int i = 0; i < count; i++)
+            {
+                char ch = buffer[i];
+                if (ch is not ('\r' or '\n')) { line.Append(ch); continue; }
+                if (line.Length == 0) continue;
+                onOutput?.Invoke(line.ToString().Trim());
+                line.Clear();
+            }
+        }
+        if (line.Length != 0) onOutput?.Invoke(line.ToString().Trim());
+        return output.ToString();
     }
 
     internal static List<ParsedDriverPackage> ParsePnpUtilDrivers(string output)

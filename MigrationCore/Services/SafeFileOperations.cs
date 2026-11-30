@@ -254,4 +254,116 @@ internal static class SafeFileOperations
         }
         return hasReparse;
     }
+
+    /// <summary>
+    /// 沿受控祖先链自底向上安全裁剪严格为空的目录（绝不删除 stopRootDirectory 本身或卷根目录）。
+    /// 每级均强制执行：严格子树校验、禁止重解析点、禁止 L0 保护路径、外部受保护回调校验、严格零条目校验、非递归原子删除。
+    /// 遇到任意非空目录、重解析点、受保护目录或 I/O 占用即刻安全停止，绝不抛异常破坏上层已完成结果。
+    /// </summary>
+    internal static IReadOnlyList<string> PruneEmptyManagedAncestorDirectories(
+        string startDirectory,
+        string stopRootDirectory,
+        Func<string, bool>? isPathProtected = null,
+        Safety.SafetyPolicyEnvironment? safetyEnvironment = null)
+    {
+        var pruned = new List<string>();
+        if (string.IsNullOrWhiteSpace(startDirectory) || string.IsNullOrWhiteSpace(stopRootDirectory))
+        {
+            return pruned;
+        }
+
+        string current;
+        string stopRoot;
+        try
+        {
+            current = PathIdentityService.Normalize(startDirectory);
+            stopRoot = PathIdentityService.Normalize(stopRootDirectory);
+        }
+        catch
+        {
+            return pruned;
+        }
+
+        while (IsStrictDescendant(current, stopRoot))
+        {
+            if (isPathProtected?.Invoke(current) == true)
+            {
+                break;
+            }
+
+            if (Safety.MigrationSafetyPolicy.EvaluateL0HardDeny(current, checkFilesystem: false, environment: safetyEnvironment).IsHardDenied)
+            {
+                break;
+            }
+
+            if (!TryDeleteStrictlyEmptyOrdinaryDirectory(current))
+            {
+                break;
+            }
+
+            pruned.Add(current);
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrWhiteSpace(parent))
+            {
+                break;
+            }
+            current = PathIdentityService.Normalize(parent);
+        }
+
+        return pruned;
+    }
+
+    private static bool IsStrictDescendant(string candidate, string ancestor)
+    {
+        string trimmedAncestor = ancestor.TrimEnd('\\');
+        string trimmedCandidate = candidate.TrimEnd('\\');
+        if (trimmedCandidate.Length <= trimmedAncestor.Length)
+        {
+            return false;
+        }
+
+        string prefix = trimmedAncestor + "\\";
+        return trimmedCandidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryDeleteStrictlyEmptyOrdinaryDirectory(string directoryPath)
+    {
+        try
+        {
+            string ext = ToExtendedPath(directoryPath);
+            if (!Directory.Exists(ext))
+            {
+                return false;
+            }
+
+            FileAttributes attrs = File.GetAttributes(ext);
+            if ((attrs & FileAttributes.Directory) == 0 || (attrs & FileAttributes.ReparsePoint) != 0)
+            {
+                return false;
+            }
+
+            // 不跳过任何隐藏/系统文件（如 desktop.ini），只要存在任意条目即视为非空并停止向上裁剪。
+            var entries = new FileSystemEnumerable<byte>(
+                ext,
+                static (ref FileSystemEntry _) => 0,
+                new EnumerationOptions
+                {
+                    AttributesToSkip = FileAttributes.None,
+                    IgnoreInaccessible = false,
+                    RecurseSubdirectories = false,
+                    ReturnSpecialDirectories = false
+                });
+            foreach (byte _ in entries)
+            {
+                return false;
+            }
+
+            Directory.Delete(ext, recursive: false);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }

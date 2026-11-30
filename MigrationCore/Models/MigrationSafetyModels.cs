@@ -80,6 +80,7 @@ public sealed record MigrationTransactionRecord
     public bool BackupDeletionInProgress { get; init; }
     public BackupDeletionResult? LastDeletionResult { get; init; }
     public BackupDeletionResult[] DeletionResultHistory { get; init; } = [];
+    public BackupDeletionResult? LastFailedCopyCleanupResult { get; init; }
     public string? LastError { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; init; } = DateTimeOffset.UtcNow;
 

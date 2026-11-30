@@ -511,7 +511,7 @@ internal static class VerificationAndProgressCases
             var deletedRecord = baseSupersededMigrate with { BackupState = BackupState.Deleted };
             var deletedVm = GlobalBackupViewModel.MapRecord(deletedRecord, [deletedRecord, restoreVerified], false, _ => false, _ => false);
             Require(deletedVm.IsProcessed, "Deleted 应标记为 IsProcessed");
-            Require(!deletedVm.CanOpenVerifyDialog && !deletedVm.ShowVerifyActionButton && !deletedVm.CanCleanBackup,
+            Require(!deletedVm.CanOpenVerifyDialog && !deletedVm.ShowVerifyActionButton && !deletedVm.HasPendingCleanup,
                 "已删除备份不应允许再次打开验证与处理备份弹框或计入可清理");
             Require(deletedVm.ShowStatusStamp && deletedVm.StatusStampTitle == "已 处 理" && deletedVm.StatusStampSubText == "备份已永久删除",
                 $"已删除印章文案不符：{deletedVm.StatusStampTitle} / {deletedVm.StatusStampSubText}");
@@ -521,18 +521,18 @@ internal static class VerificationAndProgressCases
             // 2. 备份已移入回收站：同样禁用弹框并显示「备份已移入回收站」印章与标签
             var recycledRecord = restoreVerified with { BackupState = BackupState.Recycled };
             var recycledVm = GlobalBackupViewModel.MapRecord(recycledRecord, [recycledRecord], false, _ => false, _ => false);
-            Require(recycledVm.IsProcessed && !recycledVm.CanOpenVerifyDialog && !recycledVm.ShowVerifyActionButton,
+            Require(recycledVm.IsProcessed && !recycledVm.CanOpenVerifyDialog && !recycledVm.ShowVerifyActionButton && !recycledVm.HasPendingCleanup,
                 "已回收备份不应允许再次打开验证与处理备份弹框");
             Require(recycledVm.ShowStatusStamp && recycledVm.StatusStampSubText == "备份已移入回收站",
                 $"已回收印章副文案不符：{recycledVm.StatusStampSubText}");
             Require(recycledVm.BackupStateLabel == "备份已移入回收站", $"已回收备份标签应为「备份已移入回收站」，实际为：{recycledVm.BackupStateLabel}");
 
-            // 3. 备份部分删除（磁盘仍有残留目录且已验证）：不再误标「已还原 · 可清理」、不计入可清理，但展示「部分处理」印章并提供「继续处理」按钮
+            // 3. 已验证且仍有残留的部分删除备份计入可清理分类，保留「部分处理」状态与「继续处理」入口。
             var partialRecord = baseSupersededMigrate with { BackupState = BackupState.PartiallyDeleted };
             var partialVm = GlobalBackupViewModel.MapRecord(partialRecord, [partialRecord, restoreVerified], false, _ => true, _ => false);
             Require(!partialVm.IsProcessed && partialVm.IsPartiallyDeleted, "PartiallyDeleted 应准确区分状态");
-            Require(partialVm.CanContinuePartialCleanup && partialVm.CanOpenVerifyDialog && partialVm.ShowVerifyActionButton && !partialVm.CanCleanBackup,
-                "仍有残留备份的部分删除记录应允许点击「继续处理」但不应计入常规可清理");
+            Require(partialVm.CanContinuePartialCleanup && partialVm.CanOpenVerifyDialog && partialVm.ShowVerifyActionButton && !partialVm.CanCleanBackup && partialVm.HasPendingCleanup,
+                "可继续处理的部分删除备份应计入已验证可清理分类，并保留续清理入口");
             Require(partialVm.VerifyActionButtonText == "继续处理", $"部分删除按钮文案应为「继续处理」，实际为：{partialVm.VerifyActionButtonText}");
             Require(partialVm.StageLabel == "备份部分删除 · 待核对", $"部分删除阶段徽章不应误标为可清理，实际为：{partialVm.StageLabel}");
             Require(partialVm.BackupStateLabel == "备份部分删除", $"部分删除备份标签应为「备份部分删除」，实际为：{partialVm.BackupStateLabel}");
@@ -541,8 +541,13 @@ internal static class VerificationAndProgressCases
 
             // 3b. 部分删除且磁盘已无残留备份目录：不再展示「继续处理」按钮
             var partialGoneVm = GlobalBackupViewModel.MapRecord(partialRecord, [partialRecord, restoreVerified], false, _ => false, _ => false);
-            Require(!partialGoneVm.CanContinuePartialCleanup && !partialGoneVm.CanOpenVerifyDialog && !partialGoneVm.ShowVerifyActionButton,
-                "磁盘已无残留目录的部分删除记录不应继续开放处理按钮");
+            Require(!partialGoneVm.CanContinuePartialCleanup && !partialGoneVm.CanOpenVerifyDialog && !partialGoneVm.ShowVerifyActionButton && !partialGoneVm.HasPendingCleanup,
+                "已无残留目录的部分删除记录不应开放处理按钮或计入可清理分类");
+
+            var unverifiedPartialRecord = partialRecord with { UserVerifiedAtUtc = null };
+            var unverifiedPartialVm = GlobalBackupViewModel.MapRecord(unverifiedPartialRecord, [unverifiedPartialRecord], true, _ => true, _ => false);
+            Require(!unverifiedPartialVm.HasPendingCleanup && !unverifiedPartialVm.CanContinuePartialCleanup,
+                "未验证的部分删除备份不应计入已验证可清理分类");
 
             // 3c. 部分删除续清理确认窗文案与范围子集核验（拒绝未知新增文件）
             var partialPermReq = new BackupDeletionRequest { RequestId = Guid.NewGuid(), TransactionId = partialRecord.TransactionId, Mode = BackupDeletionMode.Permanent };
@@ -593,7 +598,7 @@ internal static class VerificationAndProgressCases
             // 4. 活跃可清理备份（被还原替代且原备份完整保留）：仍允许打开验证与处理备份弹框并计入可清理
             var cleanableRecord = baseSupersededMigrate with { BackupState = BackupState.RetainedUnverified, UserVerifiedAtUtc = null };
             var cleanableVm = GlobalBackupViewModel.MapRecord(cleanableRecord, [cleanableRecord, restoreVerified], false, _ => true, _ => false);
-            Require(cleanableVm.CanOpenVerifyDialog && cleanableVm.ShowVerifyActionButton && cleanableVm.CanCleanBackup && !cleanableVm.ShowStatusStamp,
+            Require(cleanableVm.CanOpenVerifyDialog && cleanableVm.ShowVerifyActionButton && cleanableVm.CanCleanBackup && cleanableVm.HasPendingCleanup && !cleanableVm.ShowStatusStamp,
                 "有效待清理备份应继续允许打开验证与处理备份弹框");
             Require(cleanableVm.StageLabel == "已还原 · 可清理", $"待清理阶段徽章不符：{cleanableVm.StageLabel}");
 
@@ -1164,6 +1169,334 @@ internal static class VerificationAndProgressCases
             thread.Start();
             thread.Join();
             if (staError is not null) throw new InvalidOperationException("STA 迁移后返回目录树联动验证失败", staError);
+            return Task.CompletedTask;
+        });
+
+        await test("DiskScan-superseded-old-backup-cleanup-must-not-resurrect-migrated-badge", () =>
+        {
+            var t0 = DateTimeOffset.UtcNow;
+            const string src = @"C:\Users\Dev\AppData\Local\JetBrains\IntelliJIdea2026.1";
+            const string dst = @"D:\MigratedData\C_Drive\Users\Dev\AppData\Local\JetBrains\IntelliJIdea2026.1";
+            var srcId1 = new DirectoryIdentity(@"\\?\VOLUME{SRC}\", 100, 1001, false, true);
+            var dstId1 = new DirectoryIdentity(@"\\?\VOLUME{DST}\", 200, 2001, false, true);
+            var linkId1 = new DirectoryIdentity(@"\\?\VOLUME{SRC}\", 100, 1002, true, true);
+            var restoredSrcId = new DirectoryIdentity(@"\\?\VOLUME{SRC}\", 100, 1003, false, true);
+            var dstId2 = new DirectoryIdentity(@"\\?\VOLUME{DST}\", 200, 2002, false, true);
+            var linkId2 = new DirectoryIdentity(@"\\?\VOLUME{SRC}\", 100, 1004, true, true);
+
+            // 1. 还原已完成且清理还原备份，之后才清理旧迁移的原始备份（旧迁移 UpdatedAtUtc 晚于还原）
+            var oldMigrateCleanedLater = new MigrationTransactionRecord
+            {
+                TransactionId = Guid.NewGuid(),
+                Mode = MigrationMode.Migrate,
+                Stage = MigrationStage.AwaitingUserVerification,
+                SourcePath = src,
+                TargetPath = dst,
+                SourceIdentity = srcId1,
+                TargetIdentity = dstId1,
+                LinkIdentity = linkId1,
+                BackupPath = src + ".bak_old",
+                BackupState = BackupState.Deleted,
+                UserVerifiedAtUtc = t0.AddMinutes(10),
+                UpdatedAtUtc = t0.AddMinutes(36)
+            };
+            var restoreCleanedEarlier = new MigrationTransactionRecord
+            {
+                TransactionId = Guid.NewGuid(),
+                Mode = MigrationMode.Restore,
+                Stage = MigrationStage.AwaitingUserVerification,
+                SourcePath = src,
+                TargetPath = dst,
+                SourceIdentity = linkId1,
+                TargetIdentity = dstId1,
+                StagingIdentity = restoredSrcId,
+                BackupPath = dst + ".bak_restore",
+                BackupState = BackupState.Deleted,
+                UserVerifiedAtUtc = t0.AddMinutes(10),
+                UpdatedAtUtc = t0.AddMinutes(11)
+            };
+
+            var recordsAfterRestoreAndOldCleanup = new[] { oldMigrateCleanedLater, restoreCleanedEarlier };
+            var latestEffective = BackupManagementService.SelectLatestEffectiveForSource(recordsAfterRestoreAndOldCleanup, src);
+            Require(latestEffective?.TransactionId == restoreCleanedEarlier.TransactionId,
+                $"清理旧迁移原始备份后应仍以还原事务为最新有效记录，实际：{latestEffective?.Mode}/{latestEffective?.TransactionId}");
+
+            var statesAfterRestore = DiskScanViewModel.ComputeMigratedPathStates(recordsAfterRestoreAndOldCleanup);
+            Require(!statesAfterRestore.ContainsKey(src),
+                $"已还原并清理还原备份后，即使事后清理旧迁移备份也不应复活「已迁移」标记，实际：{string.Join(",", statesAfterRestore)}");
+
+            // 2. 还原已完成但还原备份尚未清理，事后清理旧迁移原始备份 -> 应保持「已还原·待验证」而非复活「已迁移」
+            var restoreUnverifiedEarlier = restoreCleanedEarlier with
+            {
+                BackupState = BackupState.RetainedUnverified,
+                UserVerifiedAtUtc = null
+            };
+            var statesRestorePending = DiskScanViewModel.ComputeMigratedPathStates([oldMigrateCleanedLater, restoreUnverifiedEarlier]);
+            Require(statesRestorePending.TryGetValue(src, out var pendingState)
+                && pendingState == TreeRowMigratedState.RestoredAwaitingVerification,
+                $"还原备份未清理时应保持已还原·待验证，实际：{pendingState}");
+
+            // 3. 迁移1 -> 还原1 -> 再次迁移2（同源路径），之后才清理还原1 的还原备份（还原1 UpdatedAtUtc 晚于迁移2）
+            var migrateAgain = new MigrationTransactionRecord
+            {
+                TransactionId = Guid.NewGuid(),
+                Mode = MigrationMode.Migrate,
+                Stage = MigrationStage.AwaitingUserVerification,
+                SourcePath = src,
+                TargetPath = dst,
+                SourceIdentity = restoredSrcId,
+                TargetIdentity = dstId2,
+                LinkIdentity = linkId2,
+                BackupPath = src + ".bak_second",
+                BackupState = BackupState.RetainedUnverified,
+                UpdatedAtUtc = t0.AddMinutes(20)
+            };
+            var restoreCleanedAfterSecondMigrate = restoreCleanedEarlier with
+            {
+                UpdatedAtUtc = t0.AddMinutes(40)
+            };
+            var chainRecords = new[] { oldMigrateCleanedLater, restoreCleanedAfterSecondMigrate, migrateAgain };
+            var latestChain = BackupManagementService.SelectLatestEffectiveForSource(chainRecords, src);
+            Require(latestChain?.TransactionId == migrateAgain.TransactionId,
+                $"二次迁移后再清理旧还原备份时应保持二次迁移为最新有效记录，实际：{latestChain?.Mode}/{latestChain?.TransactionId}");
+
+            var statesAfterSecondMigrate = DiskScanViewModel.ComputeMigratedPathStates(chainRecords);
+            Require(statesAfterSecondMigrate.TryGetValue(src, out var secondState)
+                && secondState == TreeRowMigratedState.AwaitingVerification,
+                $"二次迁移后清理旧还原备份不应清除新的已迁移·待验证标记，实际：{secondState}");
+
+            return Task.CompletedTask;
+        });
+
+        await test("BackupManagement-prune-empty-restore-ancestors-rules", () =>
+        {
+            // 1. 校验不同目标目录结构的停手根规则
+            Require(string.Equals(
+                BackupManagementService.ResolveRestoreEmptyPruneStopRoot(@"D:\MigratedData\C_Drive\Users\Alice\AppData\Local\JetBrains\IntelliJIdea2026.1"),
+                @"D:\MigratedData",
+                StringComparison.OrdinalIgnoreCase),
+                "默认 MigratedData\\C_Drive 结构应停在 D:\\MigratedData");
+
+            Require(string.Equals(
+                BackupManagementService.ResolveRestoreEmptyPruneStopRoot(@"D:\MigratedData\jetbrains\C_Drive\Users\Alice\AppData\Local\JetBrains\IntelliJIdea2026.1"),
+                @"D:\MigratedData",
+                StringComparison.OrdinalIgnoreCase),
+                "带 appId 的 MigratedData\\appId\\C_Drive 结构应停在 D:\\MigratedData");
+
+            Require(string.Equals(
+                BackupManagementService.ResolveRestoreEmptyPruneStopRoot(@"E:\CustomArchive\C_Drive\Users\Alice\Data"),
+                @"E:\CustomArchive",
+                StringComparison.OrdinalIgnoreCase),
+                "自定义根下带 C_Drive 镜像段应保守停在自定义根 E:\\CustomArchive");
+
+            Require(string.Equals(
+                BackupManagementService.ResolveRestoreEmptyPruneStopRoot(@"D:\MigratedData\CustomSub\Data"),
+                @"D:\MigratedData",
+                StringComparison.OrdinalIgnoreCase),
+                "位于 MigratedData 下的目标应停在 D:\\MigratedData");
+
+            Require(BackupManagementService.ResolveRestoreEmptyPruneStopRoot(@"E:\MyManualWork\ProjectA\Data") is null,
+                "完全自定义的非镜像路径不应自动向上删父目录");
+
+            // 2. 真实磁盘场景：全空链裁剪到 MigratedData 为止（保留 MigratedData）
+            string tempRoot = Path.Combine(Path.GetTempPath(), "ShiftSpace_PruneTest_" + Guid.NewGuid().ToString("N"));
+            var cleanEnv = new MigrationCore.Services.Safety.SafetyPolicyEnvironment(
+                WindowsDirectories: [@"Z:\Windows"],
+                ProgramFilesDirectories: [@"Z:\Program Files"],
+                ProgramDataDirectories: [@"Z:\ProgramData"],
+                UsersRoots: [@"Z:\Users"],
+                UserProfileRoots: [@"Z:\Users\TestUser"],
+                AppDataRoots: [@"Z:\Users\TestUser\AppData", @"Z:\Users\TestUser\AppData\Local", @"Z:\Users\TestUser\AppData\Roaming"],
+                ToolAndStateDirectories: [@"Z:\ShiftSpace"]);
+            try
+            {
+                string migratedRoot = Path.Combine(tempRoot, "MigratedData");
+                string deepParent = Path.Combine(migratedRoot, "C_Drive", "Users", "Dev", "AppData", "Local", "JetBrains");
+                Directory.CreateDirectory(deepParent);
+
+                Guid txId = Guid.NewGuid();
+                string targetPath = Path.Combine(deepParent, "IntelliJIdea2026.1");
+                string backupPath = targetPath + ".bak_" + txId.ToString("D");
+                var restoreRecord = new MigrationTransactionRecord
+                {
+                    TransactionId = txId,
+                    Mode = MigrationMode.Restore,
+                    Stage = MigrationStage.AwaitingUserVerification,
+                    SourcePath = @"C:\Users\Dev\AppData\Local\JetBrains\IntelliJIdea2026.1",
+                    TargetPath = targetPath,
+                    BackupPath = backupPath,
+                    BackupState = BackupState.Deleted
+                };
+
+                var prunedAll = BackupManagementService.PruneEmptyRestoreAncestors(restoreRecord, [restoreRecord], cleanEnv);
+                Require(prunedAll.Count == 6, $"应清理 6 层空目录（JetBrains..C_Drive），实际：{prunedAll.Count}");
+                Require(Directory.Exists(migratedRoot), "统一迁移根目录 MigratedData 本身必须保留");
+                Require(!Directory.Exists(Path.Combine(migratedRoot, "C_Drive")), "空镜像层 C_Drive 应已清理");
+
+                // 3. 遇非空兄弟目录即刻停止，绝不误删非空祖先
+                Directory.CreateDirectory(deepParent);
+                string siblingDir = Path.Combine(migratedRoot, "C_Drive", "Users", "Dev", "AppData", "Local", "OtherApp");
+                Directory.CreateDirectory(siblingDir);
+                string siblingFile = Path.Combine(siblingDir, "keep.txt");
+                File.WriteAllText(siblingFile, "keep");
+
+                var prunedPartial = BackupManagementService.PruneEmptyRestoreAncestors(restoreRecord, [restoreRecord], cleanEnv);
+                Require(prunedPartial.Count == 1 && prunedPartial[0].EndsWith(@"\JetBrains", StringComparison.OrdinalIgnoreCase),
+                    $"遇非空兄弟目录应仅删 JetBrains 并停止，实际：{string.Join(";", prunedPartial)}");
+                Require(File.Exists(siblingFile), "非空兄弟文件必须完好保留");
+
+                // 4. 遇活跃事务引用其祖先时提前停止
+                File.Delete(siblingFile);
+                Directory.Delete(siblingDir);
+                Directory.CreateDirectory(deepParent);
+                var activeOther = new MigrationTransactionRecord
+                {
+                    TransactionId = Guid.NewGuid(),
+                    Mode = MigrationMode.Migrate,
+                    Stage = MigrationStage.Copying,
+                    SourcePath = @"C:\Users\Dev\Other",
+                    TargetPath = Path.Combine(migratedRoot, "C_Drive", "Users", "Dev", "Other")
+                };
+                var prunedWithActive = BackupManagementService.PruneEmptyRestoreAncestors(restoreRecord, [restoreRecord, activeOther], cleanEnv);
+                Require(prunedWithActive.Count == 3,
+                    $"活跃事务引用 Users\\Dev\\Other 时应仅删 JetBrains/Local/AppData 并保留 Dev，实际：{prunedWithActive.Count}");
+                Require(Directory.Exists(Path.Combine(migratedRoot, "C_Drive", "Users", "Dev")),
+                    "受其他活跃事务引用的祖先目录 Dev 必须保留");
+
+                // 5. 普通迁移备份（非还原目标盘备份）绝不向上裁剪
+                var migrateRecord = restoreRecord with { Mode = MigrationMode.Migrate };
+                var prunedMigrate = BackupManagementService.PruneEmptyRestoreAncestors(migrateRecord, [migrateRecord], cleanEnv);
+                Require(prunedMigrate.Count == 0, "普通迁移模式不应向上裁剪源盘/备份父目录");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+            }
+
+            return Task.CompletedTask;
+        });
+
+        await test("DiskScan-plan-hierarchy-mutual-exclusion-parent-overrides-children", () =>
+        {
+            Exception? staError = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var vol = new MigrationCore.Models.Scanning.ScanVolumeInfo(
+                        DriveRoot: @"C:\",
+                        VolumeLabel: "System",
+                        VolumeGuid: @"\\?\Volume{00000000-0000-0000-0000-000000000002}\",
+                        VolumeSerial: 223344,
+                        FileSystem: "NTFS",
+                        TotalBytes: 500L * 1024 * 1024 * 1024,
+                        FreeBytes: 200L * 1024 * 1024 * 1024,
+                        SupportsRawMft: true,
+                        CapabilityReason: "test");
+
+                    var pool = new MigrationCore.Services.Scanning.Utf8NamePool();
+                    var n0 = pool.AddName("C:");
+                    var n1 = pool.AddName("WebStorm2026.1");
+                    var n2 = pool.AddName("plugins");
+                    var n3 = pool.AddName("full-line");
+
+                    var nodes = new MigrationCore.Models.Scanning.ScanNodeRecord[]
+                    {
+                        new() { NodeId = 0, ParentNodeId = -1, NamePageIndex = n0.PageIndex, NameOffset = n0.Offset, NameLength = n0.Length, Flags = MigrationCore.Models.Scanning.ScanNodeFlags.IsDirectory, LogicalBytes = 1000, UniqueAllocatedBytes = 1000, FileCount = 10, DirectoryCount = 4 },
+                        new() { NodeId = 1, ParentNodeId = 0, NamePageIndex = n1.PageIndex, NameOffset = n1.Offset, NameLength = n1.Length, Flags = MigrationCore.Models.Scanning.ScanNodeFlags.IsDirectory, LogicalBytes = 700, UniqueAllocatedBytes = 700, FileCount = 8, DirectoryCount = 2 },
+                        new() { NodeId = 2, ParentNodeId = 1, NamePageIndex = n2.PageIndex, NameOffset = n2.Offset, NameLength = n2.Length, Flags = MigrationCore.Models.Scanning.ScanNodeFlags.IsDirectory, LogicalBytes = 400, UniqueAllocatedBytes = 400, FileCount = 4, DirectoryCount = 0 },
+                        new() { NodeId = 3, ParentNodeId = 1, NamePageIndex = n3.PageIndex, NameOffset = n3.Offset, NameLength = n3.Length, Flags = MigrationCore.Models.Scanning.ScanNodeFlags.IsDirectory, LogicalBytes = 200, UniqueAllocatedBytes = 200, FileCount = 3, DirectoryCount = 0 }
+                    };
+
+                    var snapshot = new MigrationCore.Models.Scanning.ScanSnapshot
+                    {
+                        ScanId = Guid.NewGuid(),
+                        Volume = vol,
+                        Backend = MigrationCore.Models.Scanning.ScanBackendKind.RawNtfsMft,
+                        Coverage = MigrationCore.Models.Scanning.ScanCoverageStatus.Complete,
+                        PolicyVersion = MigrationCore.Services.Safety.MigrationSafetyPolicy.CurrentPolicyVersion,
+                        StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1),
+                        CompletedAtUtc = DateTimeOffset.UtcNow,
+                        RootNodeId = 0,
+                        Nodes = nodes,
+                        CsrOffsets = [0, 1, 3, 3, 3],
+                        CsrChildren = [1, 2, 3],
+                        NamePool = pool
+                    };
+
+                    var vm = new DiskScanViewModel();
+                    var applyMethod = typeof(DiskScanViewModel).GetMethod("ApplySnapshot",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                        ?? throw new InvalidOperationException("找不到 DiskScanViewModel.ApplySnapshot");
+                    applyMethod.Invoke(vm, [snapshot, "C:", 0.1]);
+
+                    var parentRow = vm.VisibleTreeRows.First(r => r.FullPath.Equals(@"C:\WebStorm2026.1", StringComparison.OrdinalIgnoreCase));
+                    vm.ToggleExpandCommand.Execute(parentRow);
+                    var pluginsRow = vm.VisibleTreeRows.First(r => r.FullPath.Equals(@"C:\WebStorm2026.1\plugins", StringComparison.OrdinalIgnoreCase));
+                    var fullLineRow = vm.VisibleTreeRows.First(r => r.FullPath.Equals(@"C:\WebStorm2026.1\full-line", StringComparison.OrdinalIgnoreCase));
+
+                    // 1. 先勾选两个子目录
+                    var (pAdded, pMsg) = vm.TryAddAiProposalToPlan(snapshot.ScanId, pluginsRow.NodeId, null);
+                    Require(pAdded, $"加入子目录 plugins 应成功：{pMsg}");
+                    var (fAdded, fMsg) = vm.TryAddAiProposalToPlan(snapshot.ScanId, fullLineRow.NodeId, null);
+                    Require(fAdded, $"加入子目录 full-line 应成功：{fMsg}");
+
+                    Require(vm.PlanItems.Count == 2, $"先选两个子目录后清单应为 2 项，实际：{vm.PlanItems.Count}");
+                    Require(parentRow.IsIndeterminateInPlan && !parentRow.IsInPlan,
+                        "仅选中子目录时父目录应呈现半选态");
+                    Require(pluginsRow.IsInPlan && fullLineRow.IsInPlan,
+                        "两个子目录应处于直接选中态");
+
+                    // 2. 再勾选父目录 -> 应自动移除两个子目录并覆盖为父目录
+                    var (parentAdded, parentMsg) = vm.TryAddAiProposalToPlan(snapshot.ScanId, parentRow.NodeId, null);
+                    Require(parentAdded && parentMsg.Contains("2 个已选子目录", StringComparison.Ordinal),
+                        $"加入父目录应成功并合并覆盖 2 个子目录，实际：added={parentAdded}, msg={parentMsg}");
+
+                    Require(vm.PlanItems.Count == 1
+                        && vm.PlanItems[0].SourcePath.Equals(@"C:\WebStorm2026.1", StringComparison.OrdinalIgnoreCase),
+                        $"勾选父目录后应覆盖并移除子目录，仅保留父目录；实际：{string.Join(",", vm.PlanItems.Select(p => p.SourcePath))}");
+                    Require(parentRow.IsInPlan && !parentRow.IsIndeterminateInPlan, "父目录应处于直接选中态");
+                    Require(!pluginsRow.IsInPlan && pluginsRow.HasAncestorInPlan && pluginsRow.IsCoveredByAncestorInPlan,
+                        "子目录 plugins 应切换为已包含于上级态");
+                    Require(!fullLineRow.IsInPlan && fullLineRow.HasAncestorInPlan && fullLineRow.IsCoveredByAncestorInPlan,
+                        "子目录 full-line 应切换为已包含于上级态");
+
+                    // 3. 选中被父目录覆盖的子目录 -> 右侧按钮应禁用并提示已包含于上级，且禁止重复加入
+                    vm.SelectedRow = pluginsRow;
+                    Require(vm.IsSelectedCoveredByAncestorInPlan && !vm.CanAddSelectedToPlan
+                        && vm.SelectedActionButtonText == "已包含于上级目录",
+                        $"被上级覆盖的子目录右侧按钮状态异常：covered={vm.IsSelectedCoveredByAncestorInPlan}, canAdd={vm.CanAddSelectedToPlan}, text={vm.SelectedActionButtonText}");
+
+                    var (childAdded, childMsg) = vm.TryAddAiProposalToPlan(snapshot.ScanId, pluginsRow.NodeId, null);
+                    Require(!childAdded && childMsg.Contains("上级目录", StringComparison.Ordinal),
+                        $"父目录已在清单中时应拒绝再添加子目录，实际：added={childAdded}, msg={childMsg}");
+                    Require(vm.PlanItems.Count == 1, "拒绝子目录后清单数量应保持为 1");
+
+                    // 4. 直接调用 TryUpsertPlanItemRespectingHierarchy 复核父覆盖子与祖父拦子孙
+                    vm.RemovePlanItemCommand.Execute(vm.PlanItems[0]);
+                    Require(vm.PlanItems.Count == 0, "移出父目录后清单应为空");
+                    Require(!pluginsRow.HasAncestorInPlan && !pluginsRow.IsCoveredByAncestorInPlan,
+                        "移出父目录后子目录应解除上级覆盖态");
+
+                    Require(vm.TryUpsertPlanItemRespectingHierarchy(
+                        new BatchPlanRowItem { SourcePath = @"C:\WebStorm2026.1\plugins", TargetPath = @"D:\MigratedData\plugins" },
+                        out int r0, out string? a0) && r0 == 0 && a0 is null,
+                        "独立添加子目录应成功");
+                    Require(vm.TryUpsertPlanItemRespectingHierarchy(
+                        new BatchPlanRowItem { SourcePath = @"C:\WebStorm2026.1", TargetPath = @"D:\MigratedData\WebStorm2026.1" },
+                        out int r1, out string? a1) && r1 == 1 && a1 is null && vm.PlanItems.Count == 1,
+                        "添加父目录应自动移除已有子目录并覆盖为父目录");
+                    Require(!vm.TryUpsertPlanItemRespectingHierarchy(
+                        new BatchPlanRowItem { SourcePath = @"C:\WebStorm2026.1\full-line", TargetPath = @"D:\MigratedData\full-line" },
+                        out _, out string? a2) && a2 is not null && vm.PlanItems.Count == 1,
+                        "父目录已存在时再添加子目录必须被互斥拦截");
+                }
+                catch (Exception ex) { staError = ex; }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (staError is not null) throw new InvalidOperationException($"STA 目录树父子互斥覆盖验证失败：{staError.Message}", staError);
             return Task.CompletedTask;
         });
 

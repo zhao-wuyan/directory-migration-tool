@@ -7,6 +7,9 @@ internal static class ShellRecycleInterop
 {
     internal const uint RecycleIfPossible = 0x80;
     internal const int Abort = unchecked((int)0x80004004);
+    // sherrors.h: COPYENGINE_S_NOT_HANDLED = 0x00270003。PostDeleteItem 可能对同一项目多次回调；
+    // 该状态表示当前处理程序未处理（例如目录尚非空），Shell 会继续后续回调，不构成回收凭证。
+    internal const int CopyEngineNotHandled = 0x00270003;
 
     [DllImport("ole32.dll")]
     internal static extern int CoInitializeEx(IntPtr reserved, uint flags);

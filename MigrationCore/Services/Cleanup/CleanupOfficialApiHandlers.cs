@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using MigrationCore.Models;
 using MigrationCore.Models.Cleanup;
@@ -103,8 +105,8 @@ internal sealed class CleanupOfficialApiHandlers
                     ? ["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/ResetBase"]
                     : ["/Online", "/Cleanup-Image", "/StartComponentCleanup"];
 
-                progress?.Report($"正在调用官方 DISM（可能需要 2～5 分钟）：{rule.DisplayName}…");
-                var (exitCode, output) = await SystemToolRunner.RunManagedSystemCommandAsync(dismExe, args, ct).ConfigureAwait(false);
+                var (exitCode, output) = await RunDismWithProgressAsync(
+                    dismExe, args, ruleScan, progress, detailedProgress, ruleIndex, totalRules, ct).ConfigureAwait(false);
                 bool ok = exitCode == 0;
                 return new CleanupExecutionItemResult(
                     rule.RuleId,
@@ -375,6 +377,61 @@ internal sealed class CleanupOfficialApiHandlers
                     CleanupItemExecutionStatus.Blocked, 0, 0, 0, 1, null,
                     "不支持的官方清理接口类型。", []);
         }
+    }
+
+    internal static async Task<(int ExitCode, string Output)> RunDismWithProgressAsync(
+        string exePath, string[] args, CleanupRuleScanResult ruleScan,
+        IProgress<string>? progress, IProgress<CleanupExecutionProgress>? detailedProgress,
+        int ruleIndex, int totalRules, CancellationToken ct)
+    {
+        var elapsed = Stopwatch.StartNew();
+        var sync = new object();
+        string latestOutput = "等待 DISM 输出；组件维护可能需要较长时间";
+        double? percent = null;
+        void ReceiveOutput(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            lock (sync)
+            {
+                latestOutput = line.Length > 240 ? line[..240] + "…" : line;
+                double? reported = ParseDismPercent(line);
+                if (reported.HasValue) percent = Math.Max(percent ?? 0, reported.Value);
+            }
+        }
+        void Report()
+        {
+            string output;
+            double? current;
+            lock (sync) { output = latestOutput; current = percent; }
+            string position = current.HasValue ? $"{current.Value:0.#}% · " : "";
+            string message = $"DISM {position}已用 {elapsed.Elapsed:hh\\:mm\\:ss} · {output}（正在等待系统完成）";
+            progress?.Report(message);
+            detailedProgress?.Report(new CleanupExecutionProgress(
+                ruleIndex, totalRules, ruleScan.Rule.DisplayName, "DISM 组件维护",
+                0, ruleScan.MatchedCount, 0,
+                (ruleIndex + (current ?? 0) / 100) * 100 / Math.Max(1, totalRules),
+                !current.HasValue, message));
+        }
+        Report();
+        Task<(int ExitCode, string Output)> command = SystemToolRunner.RunManagedSystemCommandAsync(exePath, args, ct, ReceiveOutput);
+        while (!command.IsCompleted)
+        {
+            await Task.WhenAny(command, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+            Report();
+        }
+        return await command.ConfigureAwait(false);
+    }
+
+    internal static double? ParseDismPercent(string line)
+    {
+        int end = line.IndexOf('%');
+        if (end < 0) return null;
+        int start = end;
+        while (start > 0 && (char.IsAsciiDigit(line[start - 1]) || line[start - 1] is '.' or ',')) start--;
+        if (start == end) return null;
+        string value = line[start..end].Replace(',', '.');
+        return double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double percent)
+            && percent >= 0 && percent <= 100 ? percent : null;
     }
 
     private CleanupRuleScanResult ScanOrphanedInstallerPackages(

@@ -19,6 +19,11 @@ public sealed class CopyVerificationService
     private const AccessControlSections SecuritySections = AccessControlSections.All;
     internal const FileAttributes SupportedAttributes = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System
         | FileAttributes.Archive | FileAttributes.Normal | FileAttributes.Temporary | FileAttributes.NotContentIndexed | FileAttributes.Directory;
+
+    // 不一致详情会写入事务 JSON（上限 4 MiB）：单个字段与单次 Compare 的总文本都必须显式截断。
+    internal const int DiagnosticValueCharLimit = 512;
+    internal const int DiagnosticPathCharLimit = 512;
+    internal const int DiagnosticTextCharLimit = 64 * 1024;
     private readonly PathIdentityService _identity = new();
 
     private readonly record struct EnumeratedDirectory(string FullPath, string RelativePath, string ParentPath, ulong EnumFileId, int Depth);
@@ -1004,7 +1009,8 @@ public sealed class CopyVerificationService
 
         byte[] descriptor = GetSecurityBinaryFormFromHandle(handle, path);
         string parentPath = Path.GetDirectoryName(path) ?? throw new IOException("无法定位 ACL 父目录。");
-        byte[] parentSecurity = GetOrAddCanonicalDirectorySecurity(parentPath, root, aclCache.DirectorySecurity);
+        // 父链也使用原生句柄读取，避免 GetAccessControl(All) 恢复特权时禁用并发复用的模拟令牌。
+        byte[] parentSecurity = GetOrAddCanonicalDirectorySecurityFromHandle(parentPath, root, aclCache.DirectorySecurity);
         var sddlTable = directory ? aclCache.DirSddlByParent : aclCache.FileSddlByParent;
         var parentCache = sddlTable.GetOrAdd(parentPath, static _ => new ConcurrentDictionary<ByteArrayKey, string>());
         string acl = parentCache.GetOrAdd(
@@ -1039,41 +1045,6 @@ public sealed class CopyVerificationService
 
         return new FileManifestEntry(relative, directory, length, lastWriteUtc,
             attributes, acl, streams?.ToArray() ?? [], contentHash, id, directory ? 1u : linkCount);
-    }
-
-    private byte[] GetOrAddCanonicalDirectorySecurity(string path, string root, ConcurrentDictionary<string, byte[]> cache)
-    {
-        if (cache.TryGetValue(path, out byte[]? known)) return known;
-        var pending = new Stack<string>();
-        byte[]? parent = null;
-        string? current = path;
-        while (current is not null)
-        {
-            if (cache.TryGetValue(current, out parent)) break;
-            if (!PathIdentityService.IsWithin(current, root))
-            {
-                if (_identity.ReadDirectory(current, false).IsReparsePoint) throw new IOException($"ACL 父目录不是普通目录：{current}");
-                parent = GetDirectorySecurityBinaryForm(current);
-                parent = cache.GetOrAdd(current, parent);
-                break;
-            }
-            pending.Push(current);
-            current = Path.GetDirectoryName(current);
-        }
-        while (pending.TryPop(out current))
-        {
-            if (cache.TryGetValue(current, out byte[]? cached))
-            {
-                parent = cached;
-                continue;
-            }
-            if (_identity.ReadDirectIfExists(current, false) is not { IsDirectory: true, IsReparsePoint: false })
-                throw new IOException($"ACL 祖先不是普通目录：{current}");
-            byte[] descriptor = GetDirectorySecurityBinaryForm(current);
-            byte[] computed = parent is null ? descriptor : CanonicalAcl(descriptor, parent, true, true).DirectoryDescriptor!;
-            parent = cache.GetOrAdd(current, computed);
-        }
-        return parent ?? throw new IOException("无法核对完整 ACL 父目录链。");
     }
 
     private async Task<FileManifestEntry> CaptureEntryAsync(FileSystemInfo info, string root, VerificationMode mode,
@@ -1268,27 +1239,177 @@ public sealed class CopyVerificationService
         return new ManifestHardLinkAnalysis(internalGroups.ToArray(), externalPaths.ToArray());
     }
 
-    private static void Compare(FileManifest expected, FileManifest actual, bool compareIdentity,
+    internal static void Compare(FileManifest expected, FileManifest actual, bool compareIdentity,
         string scope, List<string> mismatches)
     {
+        int diagnosticsChars = 0;
+        bool diagnosticsTruncated = false;
+        void AddDiagnostic(string line)
+        {
+            if (diagnosticsTruncated) return;
+            if (diagnosticsChars + line.Length > DiagnosticTextCharLimit && diagnosticsChars > 0)
+            {
+                diagnosticsTruncated = true;
+                mismatches.Add($"{scope}：诊断文本超过 {DiagnosticTextCharLimit / 1024} KiB 上限，其余不一致已省略（不影响核对结论）。");
+                return;
+            }
+            diagnosticsChars += line.Length;
+            mismatches.Add(line);
+        }
+
         foreach (var pair in expected.Entries)
         {
             if (!actual.Entries.TryGetValue(pair.Key, out FileManifestEntry? found))
             {
-                mismatches.Add($"{scope}：缺少 {pair.Key}");
+                AddDiagnostic($"{scope}：缺少 {EntryLabel(pair.Key)}");
                 continue;
             }
             FileManifestEntry item = pair.Value;
-            if (!SameEntry(item, found, compareIdentity))
-                mismatches.Add($"{scope}：类型/长度/时间/属性/ADS/ACL/内容或身份不符 {pair.Key}");
+            // 成功路径只做 SameEntry 比较，不展开逐字段细节。
+            if (SameEntry(item, found, compareIdentity)) continue;
+            AppendEntryMismatches(scope, item, found, compareIdentity, AddDiagnostic);
         }
         foreach (string path in actual.Entries.Keys)
-            if (!expected.Entries.ContainsKey(path)) mismatches.Add($"{scope}：出现未知额外项 {path}");
+            if (!expected.Entries.ContainsKey(path)) AddDiagnostic($"{scope}：出现未知额外项 {EntryLabel(path)}");
 
         // 核对目标盘内部硬链接拓扑：确保源中共享同一 FileId 的内部硬链接组在目标卷上仍然共享同一 FileId（未被拆成独立副本）
         if (!compareIdentity)
         {
             VerifyHardLinkTopology(expected, actual, scope, mismatches);
+        }
+    }
+
+    private static string EntryLabel(string relativePath) => relativePath.Length == 0 ? "根目录" : relativePath;
+
+    private static string TruncateDiagnostic(string text, int limit) =>
+        text.Length <= limit ? text : text[..limit] + $"…（截断，原长 {text.Length} 字符）";
+
+    private static void AppendEntryMismatches(string scope, FileManifestEntry expected, FileManifestEntry actual,
+        bool compareIdentity, Action<string> addDiagnostic)
+    {
+        string label = TruncateDiagnostic(EntryLabel(expected.RelativePath), DiagnosticPathCharLimit);
+        void Add(string field, string expectedText, string actualText) =>
+            addDiagnostic($"{scope}：{label}：{field} 预期 " +
+                $"{TruncateDiagnostic(expectedText, DiagnosticValueCharLimit)}；实际 " +
+                $"{TruncateDiagnostic(actualText, DiagnosticValueCharLimit)}");
+
+        if (expected.IsDirectory != actual.IsDirectory)
+            Add("类型", expected.IsDirectory ? "目录" : "文件", actual.IsDirectory ? "目录" : "文件");
+        if (expected.Length != actual.Length)
+            Add("长度", expected.Length.ToString(), actual.Length.ToString());
+        // DateTime 相等只比较 Ticks，这里原样输出 Ticks，避免格式化精度丢失。
+        if (expected.LastWriteTimeUtc != actual.LastWriteTimeUtc)
+            Add("最后写入时间(UTC ticks)", expected.LastWriteTimeUtc.Ticks.ToString(), actual.LastWriteTimeUtc.Ticks.ToString());
+        if (expected.Attributes != actual.Attributes)
+            Add("属性", FormatAttributes(expected.Attributes), FormatAttributes(actual.Attributes));
+        if (expected.Hash != actual.Hash)
+            Add("内容 SHA-256", expected.Hash ?? "未采集", actual.Hash ?? "未采集");
+        if (!expected.AlternateStreams.SequenceEqual(actual.AlternateStreams))
+            Add("备用数据流", FormatStreams(expected.AlternateStreams), FormatStreams(actual.AlternateStreams));
+        if (compareIdentity && expected.Identity != actual.Identity)
+            Add("身份", FormatIdentity(expected.Identity), FormatIdentity(actual.Identity));
+
+        AppendAclMismatches(scope, label, expected, actual, compareIdentity, addDiagnostic);
+    }
+
+    private static string FormatAttributes(FileAttributes attributes) => $"{attributes} ({(int)attributes})";
+
+    private static string FormatStreams(AlternateStreamManifest[] streams)
+    {
+        if (streams.Length == 0) return "无";
+        var parts = new string[streams.Length];
+        for (int i = 0; i < streams.Length; i++)
+        {
+            AlternateStreamManifest stream = streams[i];
+            parts[i] = $"{stream.Name}(长度={stream.Length},SHA-256={stream.Hash ?? "未采集"})";
+        }
+        return string.Join(", ", parts);
+    }
+
+    private static string FormatIdentity(DirectoryIdentity identity) =>
+        $"卷={identity.VolumeGuid},序列={identity.VolumeSerial},FileId={identity.FileId},重解析点={identity.IsReparsePoint},目录={identity.IsDirectory}";
+
+    private static void AppendAclMismatches(string scope, string label, FileManifestEntry expected,
+        FileManifestEntry actual, bool compareIdentity, Action<string> addDiagnostic)
+    {
+        if (string.Equals(expected.AclSddl, actual.AclSddl, StringComparison.Ordinal)) return;
+
+        // 与 SameEntry 完全一致的根目录允许变换：目标侧冻结继承边界后可与源根目录 ACL 等价。
+        string effectiveExpected = expected.AclSddl;
+        bool rootCanonicalized = !compareIdentity && expected.RelativePath.Length == 0;
+        if (rootCanonicalized)
+            effectiveExpected = RootSecuritySnapshot.Create(expected.AclSddl).GetSddlForm(SecuritySections);
+        if (string.Equals(effectiveExpected, actual.AclSddl, StringComparison.Ordinal)) return;
+
+        if (rootCanonicalized)
+            addDiagnostic($"{scope}：{label}：ACL 预期（根目录继承边界规范后） {TruncateDiagnostic(effectiveExpected, DiagnosticValueCharLimit)}");
+        else
+            addDiagnostic($"{scope}：{label}：ACL 预期 {TruncateDiagnostic(effectiveExpected, DiagnosticValueCharLimit)}");
+        if (rootCanonicalized)
+            addDiagnostic($"{scope}：{label}：ACL 原始预期 {TruncateDiagnostic(expected.AclSddl, DiagnosticValueCharLimit)}");
+        addDiagnostic($"{scope}：{label}：ACL 实际 {TruncateDiagnostic(actual.AclSddl, DiagnosticValueCharLimit)}");
+
+        RawSecurityDescriptor expectedDescriptor;
+        RawSecurityDescriptor actualDescriptor;
+        try
+        {
+            expectedDescriptor = new RawSecurityDescriptor(effectiveExpected);
+            actualDescriptor = new RawSecurityDescriptor(actual.AclSddl);
+        }
+        catch (ArgumentException)
+        {
+            // SDDL 无法解析时上面的完整预期/实际字符串已经保留了差异（超出上限的部分带截断标记）。
+            return;
+        }
+
+        void AddAcl(string field, string expectedText, string actualText)
+        {
+            if (!string.Equals(expectedText, actualText, StringComparison.Ordinal))
+                addDiagnostic($"{scope}：{label}：ACL {field} 预期 " +
+                    $"{TruncateDiagnostic(expectedText, DiagnosticValueCharLimit)}；实际 " +
+                    $"{TruncateDiagnostic(actualText, DiagnosticValueCharLimit)}");
+        }
+
+        AddAcl("Owner", expectedDescriptor.Owner?.Value ?? "未设置", actualDescriptor.Owner?.Value ?? "未设置");
+        AddAcl("Group", expectedDescriptor.Group?.Value ?? "未设置", actualDescriptor.Group?.Value ?? "未设置");
+        AddAcl("控制标志", FormatControlFlags(expectedDescriptor.ControlFlags), FormatControlFlags(actualDescriptor.ControlFlags));
+        AddAcl("DACL",
+            FormatAcl(expectedDescriptor.DiscretionaryAcl, system: false),
+            FormatAcl(actualDescriptor.DiscretionaryAcl, system: false));
+        AddAcl("SACL",
+            FormatAcl(expectedDescriptor.SystemAcl, system: true),
+            FormatAcl(actualDescriptor.SystemAcl, system: true));
+    }
+
+    private static string FormatControlFlags(ControlFlags flags) => $"{flags} (0x{(int)flags:X})";
+
+    private static string FormatAcl(RawAcl? acl, bool system)
+    {
+        if (acl is null) return "未设置(NULL)";
+        if (acl.Count == 0) return "空";
+        var parts = new string[acl.Count];
+        for (int i = 0; i < acl.Count; i++) parts[i] = FormatAce(acl[i], system);
+        return string.Join(" ", parts);
+    }
+
+    private static string FormatAce(GenericAce ace, bool system)
+    {
+        try
+        {
+            var single = new RawAcl(ace is ObjectAce ? GenericAcl.AclRevisionDS : GenericAcl.AclRevision, 1);
+            single.InsertAce(0, ace);
+            var descriptor = new RawSecurityDescriptor(
+                system ? ControlFlags.SystemAclPresent : ControlFlags.DiscretionaryAclPresent,
+                null, null, system ? single : null, system ? null : single);
+            string sddl = descriptor.GetSddlForm(system ? AccessControlSections.Audit : AccessControlSections.Access);
+            int colon = sddl.IndexOf(':');
+            return colon >= 0 ? sddl[(colon + 1)..].Trim() : sddl.Trim();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            byte[] binary = new byte[ace.BinaryLength];
+            ace.GetBinaryForm(binary, 0);
+            return $"ACE类型={(int)ace.AceType},标志={(int)ace.AceFlags},二进制={Convert.ToHexString(binary)}";
         }
     }
 
