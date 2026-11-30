@@ -45,6 +45,7 @@ internal static class Program
             await RunGroupAsync("Phase3CleanupCases", Phase3CleanupCases.RunAsync),
             await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),
             await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync),
+            await RunGroupAsync("VerificationCaptureBoundaryCases", VerificationCaptureBoundaryCases.RunAsync),
             await RunGroupAsync("Phase4McpCases", Phase4McpCases.RunAsync),
             RunGroup("AppStateDirectoryCases", AppStateDirectoryCases.Run),
             await RunGroupAsync("AppUpdateCases", AppUpdateCases.RunAsync),

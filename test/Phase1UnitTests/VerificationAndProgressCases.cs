@@ -1250,6 +1250,30 @@ internal static class VerificationAndProgressCases
                             && !vm.StatsMessage.Contains("不能统计未知重解析目录", StringComparison.Ordinal),
                             $"还原扫描统计文本异常：{vm.StatsMessage}");
 
+                        // 2b. 迁移模式目标盘空间不足只能提示，不得标红禁用第 2 步
+                        string spaceSource = Path.Combine(tempRoot, "space_source");
+                        Directory.CreateDirectory(spaceSource);
+                        File.WriteAllBytes(Path.Combine(spaceSource, "space.bin"), new byte[1024]);
+                        string unavailableDrive = Enumerable.Range('D', 'Z' - 'D' + 1)
+                            .Select(code => $"{(char)code}:\\")
+                            .First(root => !Directory.Exists(root));
+                        vm.SourcePath = spaceSource;
+                        Require(vm.MigrationMode == MigrationMode.Migrate && !vm.IsRestoreMode,
+                            $"普通目录源应保持迁移模式：mode={vm.MigrationMode}, isRestore={vm.IsRestoreMode}");
+                        vm.TargetPath = unavailableDrive;
+                        var spaceScanMethod = typeof(MainViewModel).GetMethod(
+                            "ScanAsync",
+                            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                            ?? throw new InvalidOperationException("找不到 MainViewModel.ScanAsync");
+                        ((Task)spaceScanMethod.Invoke(vm, null)!).GetAwaiter().GetResult();
+                        Require(!vm.HasScanError && vm.CanStartFromStep2
+                            && vm.StatsMessage.Contains("可用空间低于预估值", StringComparison.Ordinal),
+                            $"空间不足只应警告并允许开始：hasScanError={vm.HasScanError}, canStart={vm.CanStartFromStep2}, stats={vm.StatsMessage}");
+
+                        // 恢复还原模式，确保后续扫描失败用例扫描不存在的目标而不是仍存在的源
+                        vm.SourcePath = linkDir;
+                        Require(vm.IsRestoreMode, $"恢复链接源后应切回还原模式：mode={vm.MigrationMode}");
+
                         // 3. 扫描失败时应标红并禁用第 2 步「开始还原」按钮
                         string missingTarget = Path.Combine(tempRoot, "missing_target_dir");
                         vm.TargetPath = missingTarget;
@@ -1415,14 +1439,83 @@ internal static class VerificationAndProgressCases
 
                 var dummyDirId = new DirectoryIdentity(@"\\?\Volume{11111111-1111-1111-1111-111111111111}\", 1, 1, false, true);
                 var dummyFileId = new DirectoryIdentity(@"\\?\Volume{11111111-1111-1111-1111-111111111111}\", 1, 2, false, false);
+                FileManifestEntry MakeFile(string relative) =>
+                    new(relative, false, 10, DateTime.UnixEpoch, FileAttributes.Normal, "", [], null, dummyFileId, 1);
                 var partialRecordWithFolded = saved with { BackupState = BackupState.PartiallyDeleted, LastDeletionResult = compactPartial };
-                var remainingManifest = new FileManifest(backupRoot, dummyDirId, VerificationMode.Basic,
-                    new Dictionary<string, FileManifestEntry>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        [""] = new FileManifestEntry("", true, 0, DateTime.UnixEpoch, FileAttributes.Directory, "", [], null, dummyDirId, 1),
-                        ["rem_20005.dat"] = new FileManifestEntry("rem_20005.dat", false, 10, DateTime.UnixEpoch, FileAttributes.Normal, "", [], null, dummyFileId, 1)
-                    });
+                var remainingEntries = new Dictionary<string, FileManifestEntry>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [""] = new FileManifestEntry("", true, 0, DateTime.UnixEpoch, FileAttributes.Directory, "", [], null, dummyDirId, 1),
+                    ["locked_a.dat"] = MakeFile("locked_a.dat"),
+                    ["locked_b.dat"] = MakeFile("locked_b.dat")
+                };
+                for (int i = 20_002; i < hugePartialItems.Length; i++)
+                    remainingEntries[$"rem_{i}.dat"] = MakeFile($"rem_{i}.dat");
+                var remainingManifest = new FileManifest(backupRoot, dummyDirId, VerificationMode.Basic, remainingEntries);
                 BackupManagementService.RequireRemainingSubsetOfPartialHistory(partialRecordWithFolded, remainingManifest);
+
+                // 2a. 折叠清单不得成为根目录白名单：任何未登记新增对象都必须拒绝
+                var foldedWithAddition = new Dictionary<string, FileManifestEntry>(remainingEntries, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["unexpected_added.dat"] = MakeFile("unexpected_added.dat")
+                };
+                bool foldedAdditionRejected = false;
+                try
+                {
+                    BackupManagementService.RequireRemainingSubsetOfPartialHistory(partialRecordWithFolded,
+                        new FileManifest(backupRoot, dummyDirId, VerificationMode.Basic, foldedWithAddition));
+                }
+                catch (IOException) { foldedAdditionRejected = true; }
+                Require(foldedAdditionRejected, "折叠剩余清单发现未登记新增对象时必须拒绝继续清理");
+
+                // 2b. 旧版折叠记录没有可核验摘要，不得按根标记放行
+                var legacyFoldedRecord = partialRecordWithFolded with
+                {
+                    LastDeletionResult = new BackupDeletionResult
+                    {
+                        RequestId = reqId,
+                        TransactionId = txId,
+                        Status = BackupDeletionStatus.Partial,
+                        Items =
+                        [
+                            new BackupDeletionItem(backupRoot, BackupItemOutcome.Retained,
+                                $"{BackupManagementService.FoldedRetainedMarker}其余 15,217 项已保留（旧版无摘要）。")
+                        ]
+                    }
+                };
+                bool legacyFoldRejected = false;
+                try { BackupManagementService.RequireRemainingSubsetOfPartialHistory(legacyFoldedRecord, remainingManifest); }
+                catch (IOException) { legacyFoldRejected = true; }
+                Require(legacyFoldRejected, "旧版折叠剩余清单缺少摘要时必须拒绝继续清理");
+
+                // 2c. 崩溃根占位记录：剩余备份与冻结请求完整基线一致才放行，出现新增对象必须拒绝
+                var placeholderRecord = partialRecordWithFolded with
+                {
+                    LastDeletionResult = new BackupDeletionResult
+                    {
+                        RequestId = reqId,
+                        TransactionId = txId,
+                        Status = BackupDeletionStatus.Partial,
+                        Items = [new BackupDeletionItem(backupRoot, BackupItemOutcome.Retained, "授权已消费，处理中；中断时不得视为完整备份。")]
+                    },
+                    DeletionRequest = new BackupDeletionRequest
+                    {
+                        RequestId = reqId,
+                        TransactionId = txId,
+                        Mode = BackupDeletionMode.Permanent,
+                        Consumed = true,
+                        ConsumedAtUtc = DateTimeOffset.UtcNow,
+                        ManifestDigest = CopyVerificationService.Fingerprint(remainingManifest, includeIdentity: true)
+                    }
+                };
+                BackupManagementService.RequireRemainingSubsetOfPartialHistory(placeholderRecord, remainingManifest);
+                bool placeholderChangedRejected = false;
+                try
+                {
+                    BackupManagementService.RequireRemainingSubsetOfPartialHistory(placeholderRecord,
+                        new FileManifest(backupRoot, dummyDirId, VerificationMode.Basic, foldedWithAddition));
+                }
+                catch (IOException) { placeholderChangedRejected = true; }
+                Require(placeholderChangedRejected, "崩溃根占位记录在备份出现新增对象时必须拒绝继续清理");
 
                 // 3. 小目录结果（≤ 2000 项）保持原样逐项记录，不折叠
                 var smallDeleted = new BackupDeletionResult

@@ -415,15 +415,14 @@ public partial class MainViewModel
                           $"总大小: {FileStatsService.FormatBytes(_scannedStats.TotalBytes)}\n" +
                           $"大文件 (≥{LargeFileThresholdMB}MB): {_scannedStats.LargeFiles} 个";
 
-            // 检查磁盘空间（迁移检查目标盘，还原检查源盘）
+            // 扫描按路径统计，同一硬链接数据可能重复计入。复制器会在写入前核算实际所需空间。
             var (sufficient, available, required) = PathValidator.CheckDiskSpace(spaceCheckPath, _scannedStats.TotalBytes);
             StatsMessage += $"\n\n{spaceDriveLabel}可用: {FileStatsService.FormatBytes(available)}\n" +
-                           $"所需空间: {FileStatsService.FormatBytes(required)}";
+                           $"预估所需空间: {FileStatsService.FormatBytes(required)}";
 
             if (!sufficient)
             {
-                HasScanError = true;
-                StatsMessage += $"\n\n❌ {spaceDriveLabel}空间不足！";
+                StatsMessage += $"\n\n{spaceDriveLabel}可用空间低于预估值。开始后将按实际复制清单复核空间。";
             }
         }
         catch (Exception ex)

@@ -109,8 +109,13 @@ public sealed class CopyVerificationService
             root, itemCount: 64, minBatchForParallel: 1,
             maxNtfsSsdWorkers: 8, maxOtherSsdWorkers: 4, hddWorkers: 2);
 
-        // 阶段 1：Win32 64KiB 批量并发枚举目录树（严格 OPEN_REPARSE_POINT 不跟随符号链接）
-        EnumerateTreeForCapture(root, directories, files, seenRelativePaths, maxWorkers, ct);
+        // 阶段 1：Win32 64KiB 批量并发枚举目录树（严格 OPEN_REPARSE_POINT 不跟随符号链接）。
+        // 必须在线程池执行并强制让出：Basic 后续阶段没有真正的 await，若此处内联跑完整个采集，
+        // VerifyAsync/SnapshotAsync 会等第一棵目录树完成后才开始第二棵，源/目标/备份异盘并发将完全丢失。
+        // 工作线程数仍由 maxWorkers 与 SafeFileOperations 的卷类型判定约束，取消令牌在启动前和执行中均生效。
+        await Task.Run(
+            () => EnumerateTreeForCapture(root, directories, files, seenRelativePaths, maxWorkers, ct),
+            ct).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
         int totalItems = directories.Count + files.Count;
         int processedItems = 0;
@@ -298,7 +303,8 @@ public sealed class CopyVerificationService
             throw new IOException($"目录身份在核对期间变化：{dir.FullPath}");
 
         string acl = ResolveAndStoreDirectoryAcl(dir, captured.descriptor, directorySecurity, dirAclCache);
-        AlternateStreamManifest[] streams = await BuildStreamManifestsAsync(dir.FullPath, captured.rawStreams, mode, ct).ConfigureAwait(false);
+        AlternateStreamManifest[] streams = await BuildStreamManifestsAsync(
+            dir.FullPath, captured.rawStreams, mode, LockedDirectoryStreamShare, ct).ConfigureAwait(false);
         return new FileManifestEntry(dir.RelativePath, true, 0, captured.lastWriteUtc, captured.attributes, acl, streams, null, captured.id, 1u);
     }
 
@@ -364,7 +370,8 @@ public sealed class CopyVerificationService
         ValidateCapturedFileMetadata(file, captured.id, captured.attributes, captured.length, captured.lastWriteUtc);
 
         string acl = ResolveFileAcl(file.ParentPath, captured.descriptor, directorySecurity, fileAclCache);
-        AlternateStreamManifest[] streams = await BuildStreamManifestsAsync(file.FullPath, captured.rawStreams, VerificationMode.ContentHash, ct).ConfigureAwait(false);
+        AlternateStreamManifest[] streams = await BuildStreamManifestsAsync(
+            file.FullPath, captured.rawStreams, VerificationMode.ContentHash, FileShare.Read, ct).ConfigureAwait(false);
         string contentHash = await HashAsync(file.FullPath, captured.length, ct, FileShare.Read).ConfigureAwait(false);
         _identity.RequireSameDirect(file.FullPath, captured.id, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial);
 
@@ -418,10 +425,15 @@ public sealed class CopyVerificationService
             throw new IOException($"文件元数据在核对期间变化：{file.FullPath}");
     }
 
-    private static async Task<AlternateStreamManifest[]> BuildStreamManifestsAsync(
+    // 永久删除会先对备份目录持有 DELETE 句柄（share=READ）；目录 ADS 的哈希读取必须同时共享 DELETE，
+    // 否则持锁期间的 ContentHash 快照会被判为共享冲突。工作线程只读，保持不含 WRITE。
+    internal const FileShare LockedDirectoryStreamShare = FileShare.Read | FileShare.Delete;
+
+    internal static async Task<AlternateStreamManifest[]> BuildStreamManifestsAsync(
         string fullPath,
         List<(string Name, long Length)>? rawStreams,
         VerificationMode mode,
+        FileShare streamShare,
         CancellationToken ct)
     {
         if (rawStreams is null || rawStreams.Count == 0) return [];
@@ -432,7 +444,7 @@ public sealed class CopyVerificationService
         {
             ct.ThrowIfCancellationRequested();
             var stream = rawStreams[i];
-            string hash = await HashAsync(ToExtendedStreamPath(fullPath, stream.Name), stream.Length, ct, FileShare.Read).ConfigureAwait(false);
+            string hash = await HashAsync(ToExtendedStreamPath(fullPath, stream.Name), stream.Length, ct, streamShare).ConfigureAwait(false);
             result[i] = new AlternateStreamManifest(stream.Name, stream.Length, hash);
         }
         if (result.Length > 1)
@@ -990,7 +1002,7 @@ public sealed class CopyVerificationService
         bool directory = id.IsDirectory;
         string relative = path.Equals(root, StringComparison.OrdinalIgnoreCase) ? "" : Path.GetRelativePath(root, path);
 
-        byte[] descriptor = GetSecurityBinaryForm(path, directory);
+        byte[] descriptor = GetSecurityBinaryFormFromHandle(handle, path);
         string parentPath = Path.GetDirectoryName(path) ?? throw new IOException("无法定位 ACL 父目录。");
         byte[] parentSecurity = GetOrAddCanonicalDirectorySecurity(parentPath, root, aclCache.DirectorySecurity);
         var sddlTable = directory ? aclCache.DirSddlByParent : aclCache.FileSddlByParent;
@@ -1110,6 +1122,36 @@ public sealed class CopyVerificationService
                   pair.First.Name == pair.Second.Name && pair.First.Length == pair.Second.Length))
         && (!identity || expected.Identity == actual.Identity);
 
+    /// <summary>
+    /// 判断异常是否可由核对摘要承载：同步 Parallel.ForEach 会把工作线程的 I/O 异常聚合为 AggregateException，
+    /// 只有全部由可预期 I/O 异常组成的聚合才转换为失败摘要；取消与任何未知异常继续向上抛出，避免掩盖真实故障。
+    /// </summary>
+    internal static bool TryGetExpectedVerificationFailure(Exception ex, out string message)
+    {
+        if (ex is AggregateException aggregate)
+        {
+            var inner = aggregate.Flatten().InnerExceptions;
+            if (inner.Count == 0) { message = ""; return false; }
+            foreach (Exception item in inner)
+            {
+                if (item is not (IOException or UnauthorizedAccessException or Win32Exception))
+                {
+                    message = "";
+                    return false;
+                }
+            }
+            message = inner.Count == 1 ? inner[0].Message : $"{inner[0].Message}（并行失败 {inner.Count} 项）";
+            return true;
+        }
+        if (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            message = ex.Message;
+            return true;
+        }
+        message = "";
+        return false;
+    }
+
     public Task<VerificationSummary> VerifyAsync(FileManifest sourceBefore, string sourceRoot, string targetRoot,
         VerificationMode mode, CancellationToken ct) =>
         VerifyAsync(sourceBefore, sourceRoot, targetRoot, mode, ct, progress: null);
@@ -1154,9 +1196,9 @@ public sealed class CopyVerificationService
             Compare(sourceBefore, sourceAfter, true, "源在复制期间变化", mismatches);
             Compare(sourceBefore, target, false, "目标核对失败", mismatches);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        catch (Exception ex) when (TryGetExpectedVerificationFailure(ex, out string failure))
         {
-            mismatches.Add($"无法完成必要核对：{ex.Message}");
+            mismatches.Add($"无法完成必要核对：{failure}");
         }
         return new VerificationSummary { Mode = mode, IsMatch = mismatches.Count == 0, Mismatches = mismatches.ToArray() };
     }

@@ -2,6 +2,9 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 using MigrationCore.Models;
@@ -14,6 +17,7 @@ public sealed class BackupManagementService
 {
     internal const int MaxPersistedDeletionItems = 2000;
     internal const string FoldedRetainedMarker = "[已折叠剩余清单]";
+    internal const string FoldedRemainingDigestTag = "[剩余范围摘要:v1:";
     private const int MaxPersistedHistoryEntries = 16;
     private const int MaxPersistedHistoryItems = 64;
 
@@ -260,8 +264,10 @@ public sealed class BackupManagementService
             }
             else
             {
+                // 删除前逐项 ACL/ADS 复核需要 READ_CONTROL + ACCESS_SYSTEM_SECURITY，一次性启用 SeSecurityPrivilege 后并发复用。
+                using SafeAccessTokenHandle securityToken = CopyVerificationService.CreateSecurityPrivilegeToken();
                 var ctx = new PermanentDeletionContext(
-                    record, snapshot.Backup, directories, preLockedDirectories is not null,
+                    record, snapshot.Backup, directories, preLockedDirectories is not null, securityToken,
                     results, removed, failedItems, progress, ct);
                 try
                 {
@@ -386,6 +392,7 @@ public sealed class BackupManagementService
         int failedCount = 0;
         int retainedCount = 0;
         var nonSucceeded = new List<BackupDeletionItem>(Math.Min(result.Items.Length, maxPersistedItems + 1));
+        var remainingPaths = new List<string>(Math.Min(result.Items.Length, 64 * 1024));
         var failedOnly = new List<BackupDeletionItem>(Math.Min(512, maxPersistedItems));
         int maxFailedKeep = Math.Min(512, Math.Max(1, maxPersistedItems - 1));
 
@@ -396,6 +403,8 @@ public sealed class BackupManagementService
                 succeededCount++;
                 continue;
             }
+
+            remainingPaths.Add(item.Path);
 
             if (item.Outcome is BackupItemOutcome.Failed or BackupItemOutcome.Unsupported)
             {
@@ -418,11 +427,39 @@ public sealed class BackupManagementService
             return result with { Items = nonSucceeded.ToArray() };
         }
 
+        string remainingDigest = ComputeRemainingPathSetDigest(backupRoot, remainingPaths);
         failedOnly.Add(new BackupDeletionItem(
             backupRoot,
             BackupItemOutcome.Retained,
-            $"{FoldedRetainedMarker}其余 {retainedCount:N0} 项已保留（已处理 {succeededCount:N0} 项，失败 {failedCount:N0} 项；因超出事务快照容量上限已折叠逐项清单）。"));
+            $"{FoldedRetainedMarker}其余 {retainedCount:N0} 项已保留（已处理 {succeededCount:N0} 项，失败 {failedCount:N0} 项；因超出事务快照容量上限已折叠逐项清单）。{FoldedRemainingDigestTag}{remainingDigest}]"));
         return result with { Items = failedOnly.ToArray() };
+    }
+
+    /// <summary>
+    /// 折叠清单只保留根摘要时，用完整剩余相对路径集合的 SHA-256 摘要锁定授权范围；
+    /// 续清理必须与当前剩余备份逐路径完全一致，折叠记录不得据此扩展任何允许路径。
+    /// </summary>
+    internal static string ComputeRemainingPathSetDigest(string backupRoot, IEnumerable<string> fullPaths)
+    {
+        string normalizedRoot = PathIdentityService.Normalize(backupRoot);
+        // 根目录始终属于剩余范围（其条目相对路径为空），两侧摘要都固定包含它，避免折叠记录与快照口径漂移。
+        var relatives = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { string.Empty };
+        foreach (string fullPath in fullPaths)
+        {
+            string normalized = PathIdentityService.Normalize(fullPath);
+            relatives.Add(normalized.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : Path.GetRelativePath(normalizedRoot, normalized));
+        }
+        string[] ordered = relatives.ToArray();
+        Array.Sort(ordered, StringComparer.OrdinalIgnoreCase);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string relative in ordered)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(relative));
+            hash.AppendData([0]);
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     internal static BackupDeletionResult[] CompactHistoryForPersistence(BackupDeletionResult[] history, string backupRoot)
@@ -442,6 +479,7 @@ public sealed class BackupManagementService
         FileManifest backupManifest,
         Dictionary<string, SafeFileHandle> directories,
         bool hasPreLockedDirectories,
+        SafeAccessTokenHandle securityToken,
         List<BackupDeletionItem> results,
         ConcurrentDictionary<string, byte> removed,
         ConcurrentDictionary<string, string> failedItems,
@@ -454,9 +492,8 @@ public sealed class BackupManagementService
         public string BackupRoot { get; } = record.BackupPath!;
         public Dictionary<string, SafeFileHandle> Directories { get; } = directories;
         public bool HasPreLockedDirectories { get; } = hasPreLockedDirectories;
-        public bool UseLightweightHandleCheck { get; } = record.VerificationMode == VerificationMode.Basic;
-        public CopyVerificationService.DeletionAclCache? AclCache { get; } =
-            record.VerificationMode == VerificationMode.Basic ? null : new CopyVerificationService.DeletionAclCache();
+        public SafeAccessTokenHandle SecurityToken { get; } = securityToken;
+        public CopyVerificationService.DeletionAclCache AclCache { get; } = new();
         public List<BackupDeletionItem> Results { get; } = results;
         public ConcurrentDictionary<string, byte> Removed { get; } = removed;
         public ConcurrentDictionary<string, string> FailedItems { get; } = failedItems;
@@ -530,15 +567,9 @@ public sealed class BackupManagementService
             return;
         }
 
-        if (ctx.UseLightweightHandleCheck)
-        {
-            RunParallelDeleteBatchSync(ctx, fileItems, maxWorkers, item => item.RelativePath,
-                (item, _) => DeleteFileBasicSync(FullPath(ctx.Record, item.RelativePath), ctx.RootIdentity, item));
-            return;
-        }
-
         await RunParallelDeleteBatchAsync(ctx, fileItems, maxWorkers, item => item.RelativePath,
-            (item, token) => DeleteEntryAsync(FullPath(ctx.Record, item.RelativePath), ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, token))
+            (item, token) => DeleteEntryAsync(FullPath(ctx.Record, item.RelativePath), ctx.BackupRoot, ctx.RootIdentity, item,
+                ctx.Record.VerificationMode, ctx.AclCache, ctx.SecurityToken, token))
             .ConfigureAwait(false);
     }
 
@@ -549,10 +580,8 @@ public sealed class BackupManagementService
             ctx.Ct.ThrowIfCancellationRequested();
             string path = FullPath(ctx.Record, item.RelativePath);
             ctx.CurrentPath = path;
-            if (ctx.UseLightweightHandleCheck)
-                DeleteFileBasicSync(path, ctx.RootIdentity, item);
-            else
-                await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, ctx.Ct).ConfigureAwait(false);
+            await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode,
+                ctx.AclCache, ctx.SecurityToken, ctx.Ct).ConfigureAwait(false);
 
             ctx.Removed.TryAdd(item.RelativePath, 0);
             ctx.Results.Add(new BackupDeletionItem(path, BackupItemOutcome.Deleted));
@@ -576,16 +605,7 @@ public sealed class BackupManagementService
                 continue;
             }
 
-            if (ctx.UseLightweightHandleCheck)
-            {
-                DeleteDirectoryLevelBasicParallel(ctx, levelDirs, maxWorkers);
-                continue;
-            }
-
-            ReleaseLevelDirectoryGuards(ctx, levelDirs);
-            await RunParallelDeleteBatchAsync(ctx, levelDirs, maxWorkers, item => item.RelativePath,
-                (item, token) => DeleteEntryAsync(FullPath(ctx.Record, item.RelativePath), ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, token))
-                .ConfigureAwait(false);
+            await DeleteDirectoryLevelParallelAsync(ctx, levelDirs, maxWorkers).ConfigureAwait(false);
         }
     }
 
@@ -611,21 +631,12 @@ public sealed class BackupManagementService
         string path,
         SafeFileHandle? guard)
     {
-        if (ctx.UseLightweightHandleCheck)
-        {
-            bool isRoot = item.RelativePath.Length == 0;
-            if (guard is not null)
-                DeleteLockedDirectoryBasicSync(guard, path, ctx.RootIdentity, item, isRoot);
-            else
-                DeleteDirectoryBasicSync(path, ctx.RootIdentity, item, isRoot);
-            return;
-        }
-
-        guard?.Dispose();
-        await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode, ctx.AclCache!, ctx.Ct).ConfigureAwait(false);
+        bool isRoot = item.RelativePath.Length == 0;
+        await DeleteEntryAsync(path, ctx.BackupRoot, ctx.RootIdentity, item, ctx.Record.VerificationMode,
+            ctx.AclCache, ctx.SecurityToken, ctx.Ct, guard, isRoot).ConfigureAwait(false);
     }
 
-    private void DeleteDirectoryLevelBasicParallel(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs, int maxWorkers)
+    private async Task DeleteDirectoryLevelParallelAsync(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs, int maxWorkers)
     {
         var pairs = new (FileManifestEntry Entry, SafeFileHandle? Guard)[levelDirs.Length];
         for (int i = 0; i < levelDirs.Length; i++)
@@ -636,15 +647,9 @@ public sealed class BackupManagementService
 
         try
         {
-            RunParallelDeleteBatchSync(ctx, pairs, maxWorkers, pair => pair.Entry.RelativePath, (pair, _) =>
-            {
-                string path = FullPath(ctx.Record, pair.Entry.RelativePath);
-                bool isRoot = pair.Entry.RelativePath.Length == 0;
-                if (pair.Guard is not null)
-                    DeleteLockedDirectoryBasicSync(pair.Guard, path, ctx.RootIdentity, pair.Entry, isRoot);
-                else
-                    DeleteDirectoryBasicSync(path, ctx.RootIdentity, pair.Entry, isRoot);
-            });
+            await RunParallelDeleteBatchAsync(ctx, pairs, maxWorkers, pair => pair.Entry.RelativePath,
+                (pair, _) => DeleteSingleDirectoryEntryAsync(
+                    ctx, pair.Entry, FullPath(ctx.Record, pair.Entry.RelativePath), pair.Guard)).ConfigureAwait(false);
         }
         finally
         {
@@ -652,58 +657,6 @@ public sealed class BackupManagementService
             for (int i = 0; i < pairs.Length; i++)
                 pairs[i].Guard?.Dispose();
         }
-    }
-
-    private static void ReleaseLevelDirectoryGuards(PermanentDeletionContext ctx, FileManifestEntry[] levelDirs)
-    {
-        for (int i = 0; i < levelDirs.Length; i++)
-        {
-            ctx.Directories.Remove(levelDirs[i].RelativePath, out SafeFileHandle? guard);
-            guard?.Dispose();
-        }
-    }
-
-    private static void RunParallelDeleteBatchSync<T>(
-        PermanentDeletionContext ctx,
-        T[] items,
-        int maxWorkers,
-        Func<T, string> getRelativePath,
-        Action<T, CancellationToken> deleteItem)
-    {
-        var deletedPaths = new ConcurrentBag<string>();
-        using var failCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Ct);
-        Exception? firstError = null;
-        string? firstErrorPath = null;
-        var options = new ParallelOptions { MaxDegreeOfParallelism = maxWorkers, CancellationToken = failCts.Token };
-
-        try
-        {
-            Parallel.ForEach(items, options, item =>
-            {
-                string rel = getRelativePath(item);
-                string path = FullPath(ctx.Record, rel);
-                try
-                {
-                    failCts.Token.ThrowIfCancellationRequested();
-                    deleteItem(item, failCts.Token);
-                    ctx.Removed.TryAdd(rel, 0);
-                    deletedPaths.Add(path);
-                    ctx.ReportItemDeleted();
-                }
-                catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && Volatile.Read(ref firstError) is not null)
-                {
-                }
-                catch (Exception ex)
-                {
-                    RecordParallelFailure(ctx, rel, path, ex, ref firstError, ref firstErrorPath, failCts);
-                }
-            });
-        }
-        catch (OperationCanceledException) when (!ctx.Ct.IsCancellationRequested && firstError is not null)
-        {
-        }
-
-        FlushParallelBatchResults(ctx, deletedPaths, firstError, firstErrorPath);
     }
 
     private static async Task RunParallelDeleteBatchAsync<T>(
@@ -791,84 +744,52 @@ public sealed class BackupManagementService
         FileManifestEntry expected,
         VerificationMode mode,
         CopyVerificationService.DeletionAclCache aclCache,
-        CancellationToken ct)
+        SafeAccessTokenHandle securityToken,
+        CancellationToken ct,
+        SafeFileHandle? lockedGuard = null,
+        bool isRoot = false)
     {
         bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
         bool usedPosix;
-        using (SafeFileHandle handle = OpenGuardDirect(path, expected.Identity, rootIdentity, delete: true, writeAttributes: isReadOnly))
+        SafeFileHandle handle = lockedGuard ?? OpenGuardDirect(path, expected.Identity, rootIdentity, delete: true, writeAttributes: isReadOnly);
+        try
         {
-            FileManifestEntry actual = await _verification.CaptureDeletionEntryFromHandleAsync(
-                handle, path, root, rootIdentity, mode, aclCache, ct).ConfigureAwait(false);
+            // 校验句柄永远独立于待删句柄，并显式申请 READ_CONTROL|ACCESS_SYSTEM_SECURITY：
+            // 目录守卫的 share=READ 不会阻塞它，也不会用“已置待删”的同一句柄自证 ACL/ADS 未被替换。
+            FileManifestEntry actual = await WindowsIdentity.RunImpersonatedAsync(securityToken, async () =>
+            {
+                using SafeFileHandle validation = OpenValidationHandle(path);
+                return await _verification.CaptureDeletionEntryFromHandleAsync(
+                    validation, path, root, rootIdentity, mode, aclCache, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
             if (!CopyVerificationService.SameEntry(expected, actual, identity: true, writeTime: !expected.IsDirectory))
-                throw new IOException($"对象元数据或内容已变化，停止删除：{path}");
+                throw new IOException($"对象元数据、ACL/ADS 或内容已变化，停止删除：{path}");
             ct.ThrowIfCancellationRequested();
             MarkHandleForDeletionCore(handle, path, actual.Attributes, out usedPosix);
         }
-        if (!usedPosix && _identity.ReadDirectIfExists(path) is not null)
-            throw new IOException($"删除尚未完成，停止后续操作：{path}");
-    }
-
-    /// <summary>
-    /// Basic 模式单句柄轻量核验删除热路径：
-    /// 全树目录已持锁且刚完成锁后完整 ACL/ADS/身份基线核验，此处 1 次 CreateFileW + 1 次 GetFileInformationByHandle
-    /// 严格核对 FileId/卷/属性/大小/修改时间，再调用 POSIX 语义原子移除目录项，零二次路径重开。
-    /// </summary>
-    private void DeleteFileBasicSync(string path, DirectoryIdentity rootIdentity, FileManifestEntry expected)
-    {
-        MigrationRuntime.AssertDataPath(path);
-        bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
-        bool usedPosix;
-        using (SafeFileHandle handle = OpenDeleteHandleRaw(path, writeAttributes: isReadOnly))
+        finally
         {
-            var (actualId, _, actualAttrs, actualLength, actualWriteUtc) = _identity.ReadMetadataFromHandle(
-                handle, path, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
-            if (actualId != expected.Identity
-                || actualId.IsReparsePoint
-                || actualId.IsDirectory
-                || (actualAttrs & ~CopyVerificationService.SupportedAttributes) != 0
-                || actualAttrs != expected.Attributes
-                || actualLength != expected.Length
-                || actualWriteUtc != expected.LastWriteTimeUtc)
-            {
-                throw new IOException($"对象元数据或身份已变化，停止删除：{path}");
-            }
-            MarkHandleForDeletionCore(handle, path, actualAttrs, out usedPosix);
-        }
-        if (!usedPosix && _identity.ReadDirectIfExists(path) is not null)
-            throw new IOException($"删除尚未完成，停止后续操作：{path}");
-    }
-
-    private void DeleteLockedDirectoryBasicSync(
-        SafeFileHandle guard,
-        string path,
-        DirectoryIdentity rootIdentity,
-        FileManifestEntry expected,
-        bool isRoot)
-    {
-        bool usedPosix;
-        using (guard)
-        {
-            var (actualId, _, actualAttrs, _, _) = _identity.ReadMetadataFromHandle(
-                guard, path, rootIdentity.VolumeGuid, rootIdentity.VolumeSerial, followLink: false);
-            if (actualId != expected.Identity
-                || actualId.IsReparsePoint
-                || !actualId.IsDirectory
-                || (actualAttrs & ~CopyVerificationService.SupportedAttributes) != 0
-                || actualAttrs != expected.Attributes)
-            {
-                throw new IOException($"目录元数据或身份已变化，停止删除：{path}");
-            }
-            MarkHandleForDeletionCore(guard, path, actualAttrs, out usedPosix);
+            handle.Dispose();
         }
         if ((isRoot || !usedPosix) && _identity.ReadDirectIfExists(path) is not null)
             throw new IOException($"删除尚未完成，停止后续操作：{path}");
     }
 
-    private void DeleteDirectoryBasicSync(string path, DirectoryIdentity rootIdentity, FileManifestEntry expected, bool isRoot)
+    private static SafeFileHandle OpenValidationHandle(string path)
     {
-        bool isReadOnly = (expected.Attributes & FileAttributes.ReadOnly) != 0;
-        SafeFileHandle handle = OpenGuardDirect(path, expected.Identity, rootIdentity, delete: true, writeAttributes: isReadOnly);
-        DeleteLockedDirectoryBasicSync(handle, path, rootIdentity, expected, isRoot);
+        MigrationRuntime.AssertDataPath(path);
+        SafeFileHandle handle = CreateFileW(@"\\?\" + path,
+            0x80U | 0x20000U | 0x1000000U, // FILE_READ_ATTRIBUTES | READ_CONTROL | ACCESS_SYSTEM_SECURITY
+            7, IntPtr.Zero, 3, 0x02200000U, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            int code = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            if (code == 1314) throw new PrivilegeNotHeldException("SeSecurityPrivilege");
+            if (code == 5) throw new UnauthorizedAccessException($"无法打开删除前核验句柄：{path}");
+            throw new Win32Exception(code, $"不能打开删除前核验句柄：{path}");
+        }
+        return handle;
     }
 
     private static SafeFileHandle OpenDeleteHandleRaw(string path, bool writeAttributes)
@@ -1403,21 +1324,39 @@ public sealed class BackupManagementService
             throw new IOException("缺少部分删除的逐项记录，无法核验剩余备份范围。");
 
         string normalizedRoot = PathIdentityService.Normalize(record.BackupPath!);
-        // 兼容执行中途异常中断、仅落盘根占位记录的极端场景，以及超大容量部分删除自动折叠剩余清单的安全标记（根身份已由 BackupIdentity 核验且无重解析点）。
+        // 新版折叠清单携带完整剩余相对路径集合摘要：续清理必须与当前剩余备份逐路径一致，绝不放宽为根目录白名单。
+        string? foldedDigest = null;
+        foreach (BackupDeletionItem item in last.Items)
+        {
+            if (item.Outcome != BackupItemOutcome.Retained
+                || item.Error is null
+                || !item.Error.StartsWith(FoldedRetainedMarker, StringComparison.Ordinal)
+                || !PathIdentityService.Normalize(item.Path).Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
+                continue;
+            foldedDigest = ParseFoldedRemainingDigest(item.Error);
+            break;
+        }
+
+        if (foldedDigest is not null)
+        {
+            string actualDigest = ComputeRemainingPathSetDigest(
+                record.BackupPath!,
+                remainingBackup.Entries.Keys.Select(relative => FullPath(record, relative)));
+            if (!string.Equals(foldedDigest, actualDigest, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("折叠清单的剩余范围摘要与当前备份不一致，已拒绝继续删除。");
+            return;
+        }
+
+        // 执行中途崩溃只会留下单条根占位记录；只有当前备份与冻结请求的完整基线完全一致（一项未删）才允许续清理。
         if (last.Items.Length == 1
             && last.Items[0].Outcome == BackupItemOutcome.Retained
             && PathIdentityService.Normalize(last.Items[0].Path).Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
-            return;
-
-        foreach (BackupDeletionItem item in last.Items)
         {
-            if (item.Outcome == BackupItemOutcome.Retained
-                && item.Error is not null
-                && item.Error.StartsWith(FoldedRetainedMarker, StringComparison.Ordinal)
-                && PathIdentityService.Normalize(item.Path).Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
+            string? frozenDigest = record.DeletionRequest?.ManifestDigest;
+            if (string.IsNullOrEmpty(frozenDigest))
+                throw new IOException("中断占位记录缺少冻结的完整备份基线，已拒绝继续删除。");
+            RequireDigest(remainingBackup, frozenDigest);
+            return;
         }
 
         var allowedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { normalizedRoot };
@@ -1433,6 +1372,24 @@ public sealed class BackupManagementService
             if (!allowedPaths.Contains(full))
                 throw new IOException($"部分删除备份中发现未登记的新增对象，已拒绝继续删除：{full}");
         }
+    }
+
+    private static string ParseFoldedRemainingDigest(string error)
+    {
+        int tag = error.IndexOf(FoldedRemainingDigestTag, StringComparison.Ordinal);
+        if (tag < 0)
+            throw new IOException("部分删除记录为旧版折叠清单，缺少可核验的剩余范围摘要，已拒绝继续删除。");
+        int start = tag + FoldedRemainingDigestTag.Length;
+        int end = error.IndexOf(']', start);
+        if (end != start + 64)
+            throw new IOException("部分删除折叠清单的剩余范围摘要格式无效，已拒绝继续删除。");
+        for (int i = start; i < end; i++)
+        {
+            char c = error[i];
+            if (!char.IsAsciiHexDigit(c))
+                throw new IOException("部分删除折叠清单的剩余范围摘要格式无效，已拒绝继续删除。");
+        }
+        return error.Substring(start, 64);
     }
 
     private async Task<MigrationTransactionRecord> FindRequestAsync(Guid requestId, CancellationToken ct)
