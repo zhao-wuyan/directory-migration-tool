@@ -316,7 +316,7 @@ internal static class AppUpdateCases
                         "v2.9.9",
                         new Version(2, 9, 9),
                         "v2.9.9",
-                        "测试更新说明",
+                        "## v2.9.9 更新说明\n\n### 新特性\n- **支持 Markdown 渲染** 与 `SHA-256` 校验",
                         "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/tag/v2.9.9",
                         DateTimeOffset.UtcNow,
                         UpdateSourceKind.GitHub,
@@ -340,7 +340,20 @@ internal static class AppUpdateCases
                         AppDistributionEdition.Lite,
                         updateResult,
                         autoRefreshOnOpen: false);
-                    win.Close();
+                    try
+                    {
+                        var scroll = win.FindName("ReleaseNotesScrollViewer") as ScrollViewer;
+                        var mdViewer = win.FindName("ReleaseNotesViewer") as MoveWithSymlinkWPF.Controls.SafeMarkdownViewer;
+                        var urlBox = win.FindName("DirectUrlTextBox") as TextBox;
+                        Require(scroll is not null && scroll.MinHeight >= 120 && scroll.MaxHeight >= 220,
+                            "更新说明滚动区必须具备合理展开高度，避免被折叠为单行");
+                        Require(mdViewer is not null, "更新说明必须使用 SafeMarkdownViewer 渲染 Markdown");
+                        Require(urlBox is not null && urlBox.Style is not null, "直链框必须使用显式样式脱离全局 TextBox Height=40 约束");
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
 
                     // 回归检查：主窗口顶栏版本号与更新徽章按钮必须显式声明 Style，严禁回退到 App.xaml 隐式缩放动画样式
                     var mainWindow = new MainWindow();

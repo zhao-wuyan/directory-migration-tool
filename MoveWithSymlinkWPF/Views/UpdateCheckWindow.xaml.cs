@@ -205,16 +205,18 @@ public partial class UpdateCheckWindow : Window
 
             if (!string.IsNullOrWhiteSpace(release.ReleaseNotes))
             {
-                ReleaseNotesTextBox.Text = release.ReleaseNotes.Trim();
+                ReleaseNotesViewer.MarkdownText = release.ReleaseNotes.Trim();
             }
             else if (release.IsRedirectFallback)
             {
-                ReleaseNotesTextBox.Text = "GitHub API 当前触发了匿名限流，已通过跳转方式获取到最新版本号。\n可点击下方「打开 Release 页」查看完整更新日志。";
+                ReleaseNotesViewer.MarkdownText = "GitHub API 当前触发了匿名限流，已通过跳转方式获取到最新版本号。\n\n可点击下方 **「打开 GitHub Release」** 查看完整更新日志。";
             }
             else
             {
-                ReleaseNotesTextBox.Text = "该版本暂未填写更新说明，可点击「打开 Release 页」查看详情。";
+                ReleaseNotesViewer.MarkdownText = "该版本暂未填写更新说明，可点击 **「打开 Release 页」** 查看详情。";
             }
+
+            ReleaseNotesScrollViewer.ScrollToHome();
 
             OpenReleasePageButton.Visibility = Visibility.Visible;
             OpenReleasePageButton.Content = release.Source == UpdateSourceKind.AtomGit
