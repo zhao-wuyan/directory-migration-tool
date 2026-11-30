@@ -984,19 +984,117 @@
     },
     {
       "ruleId": "dev-docker-logs",
-      "groupId": "dev-packages",
       "displayName": "Docker Desktop 过期运行日志（>24 小时）",
-      "shortDescription": "仅清 LocalAppData\\Docker\\log 下的过期运行日志，绝不触碰 WSL2 虚拟磁盘（ext4.vhdx）、镜像与容器卷。",
-      "category": "SoftwareAndDeveloperCache",
+      "shortDescription": "仅清 LocalAppData\\Docker\\log 下的过期运行日志，绝不触碰 WSL2 虚拟磁盘（ext4.vhdx / docker_data.vhdx）、镜像与容器卷；Docker 未启动时也可正常扫描。",
+      "category": "DockerAndContainer",
       "tier": "Recommended",
       "channel": "FileQuarantine",
       "targetSpecs": [
         { "rootKind": "LocalAppData", "relativeSubPath": "Docker\\log", "minAgeHoursOverride": 24 }
       ],
       "minAgeHours": 24,
-      "costAndReclaimNote": "仅清理 24 小时前的 Docker 诊断日志；容器、镜像与卷数据完全不受影响。",
+      "costAndReclaimNote": "仅清理 24 小时前的 Docker 诊断日志；容器、镜像与卷数据完全不受影响，支持同卷隔离恢复。",
       "channelBadgeText": "同卷隔离可恢复",
       "isRebuildable": true
+    },
+    {
+      "ruleId": "docker-dangling-images",
+      "displayName": "Docker 悬空镜像（<none>）",
+      "shortDescription": "仅清理无标签且无容器引用的悬空镜像层（<none>:<none>）；不影响任何带标签镜像与容器。",
+      "category": "DockerAndContainer",
+      "tier": "Recommended",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerDanglingImages",
+      "targetSpecs": [],
+      "costAndReclaimNote": "调用官方 docker image prune -f 仅清理无标签悬空镜像；释放的是 Docker 虚拟磁盘内部空间，若未启用 WSL2 稀疏磁盘，需退出 Docker 后压缩 VHDX 才会反映到 Windows 可用空间。",
+      "channelBadgeText": "Docker CLI · 不可恢复",
+      "isRebuildable": true
+    },
+    {
+      "ruleId": "docker-build-cache",
+      "displayName": "Docker 构建缓存（Build Cache）",
+      "shortDescription": "清理 docker build 产生的 BuildKit 构建层缓存；安全可重建，但下次构建镜像会重新编译或拉取依赖。",
+      "category": "DockerAndContainer",
+      "tier": "OnDemand",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerBuildCache",
+      "targetSpecs": [],
+      "costAndReclaimNote": "调用官方 docker builder prune -af 释放全部可回收构建缓存；不影响已有镜像与容器，仅使后续首次 docker build 变慢。释放的是 Docker 虚拟磁盘内部空间，如需立刻缩小 VHDX 物理体积需退出 Docker 后压缩。",
+      "channelBadgeText": "Docker CLI · 不可恢复",
+      "isRebuildable": true
+    },
+    {
+      "ruleId": "docker-unused-images",
+      "displayName": "Docker 其他未使用镜像（有标签）",
+      "shortDescription": "仅清理有标签且未被任何容器（含已停止容器）引用的镜像，不重复计入悬空镜像；再次使用需重新拉取。",
+      "category": "DockerAndContainer",
+      "tier": "OnDemand",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerUnusedImages",
+      "targetSpecs": [],
+      "costAndReclaimNote": "按本次扫描冻结的未使用镜像列表逐个调用 docker image rm 精确移除，严格保留运行中与已停止容器引用的镜像；后续再次使用相关镜像需重新 docker pull。",
+      "channelBadgeText": "Docker CLI · 不可恢复",
+      "isRebuildable": true
+    },
+    {
+      "ruleId": "docker-stopped-containers",
+      "displayName": "Docker 已停止容器与未使用网络",
+      "shortDescription": "删除已停止/退出容器及其可写层，并清理未使用自定义网络；容器内未挂载卷的数据将永久丢失。",
+      "category": "DockerAndContainer",
+      "tier": "Caution",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerStoppedContainers",
+      "targetSpecs": [],
+      "costAndReclaimNote": "按扫描冻结的已停止容器 ID 逐个调用 docker container rm 移除（不强删运行中容器），并执行 docker network prune -f 清理未使用网络；不可进入隔离区恢复。",
+      "channelBadgeText": "Docker CLI · 不可恢复",
+      "isRebuildable": false,
+      "cautionReason": {
+        "oneLineImpact": "将永久删除已停止容器及其可写层修改（含未挂载卷的文件）与未使用网络，不可恢复。",
+        "hoverSummary": "高危但可自选：仅移除本次扫描确认的已停止容器与未使用网络，运行中容器不受影响。",
+        "riskCause": "已停止容器的可写层中可能保存着尚未导出或未写入持久化卷的配置、日志或临时业务数据。",
+        "possibleImpact": "清理后这些已停止容器无法再通过 docker start 启动，容器内未挂载数据卷的改动将永久丢失。",
+        "protectionStrategy": "默认折叠且绝不自动勾选；仅按扫描冻结的停止容器 ID 逐个移除（不使用 -f 强删运行中容器），执行前强制高危确认。"
+      }
+    },
+    {
+      "ruleId": "docker-unused-anonymous-volumes",
+      "displayName": "Docker 未挂载匿名数据卷",
+      "shortDescription": "清理无显式名称（64 位哈希/匿名标记）且未被任何容器挂载的残留卷；请先在右侧核对明细。",
+      "category": "DockerAndContainer",
+      "tier": "Caution",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerUnusedAnonymousVolumes",
+      "targetSpecs": [],
+      "costAndReclaimNote": "仅按本次扫描冻结的未挂载匿名卷名逐个调用 docker volume rm 移除，保留所有命名卷与在用卷；不进入隔离区且不可恢复。",
+      "channelBadgeText": "Docker CLI · 不可恢复",
+      "isRebuildable": false,
+      "cautionReason": {
+        "oneLineImpact": "将永久删除未挂载的匿名数据卷，若数据库镜像曾隐式写入匿名卷则数据无法找回。",
+        "hoverSummary": "高危但可自选：仅删本次扫描确认的匿名残留卷，完整保留命名数据卷与所有被容器引用的卷。",
+        "riskCause": "部分官方镜像（如 PostgreSQL/MySQL/MongoDB）自带匿名 VOLUME 声明，未显式绑定目录或命名卷时数据会写入匿名卷。",
+        "possibleImpact": "清理后匿名卷内文件将永久销毁，无法从本工具隔离区或 Docker 找回。",
+        "protectionStrategy": "与命名数据卷彻底分离、默认折叠且绝不自动勾选；仅按扫描冻结卷名逐个调用 docker volume rm（被容器引用的卷会被引擎拒删），执行前强制高危确认。"
+      }
+    },
+    {
+      "ruleId": "docker-unused-named-volumes",
+      "displayName": "Docker 未挂载命名数据卷",
+      "shortDescription": "清理用户或 Compose 显式命名且当前无容器挂载的业务数据卷（极高风险，请务必核对右侧卷名并确认备份）。",
+      "category": "DockerAndContainer",
+      "tier": "Caution",
+      "channel": "OfficialSystemApi",
+      "officialApiKind": "DockerUnusedNamedVolumes",
+      "targetSpecs": [],
+      "costAndReclaimNote": "仅按本次扫描冻结的未挂载命名卷名逐个调用 docker volume rm 移除；常见于数据库或对象存储卷，删除后彻底不可恢复。",
+      "channelBadgeText": "Docker CLI · 极高风险不可恢复",
+      "isRebuildable": false,
+      "cautionReason": {
+        "oneLineImpact": "将永久删除未挂载的命名数据卷（常含数据库或项目业务数据），删除后彻底无法恢复。",
+        "hoverSummary": "极高风险：命名数据卷通常存放数据库、配置或业务持久化文件，请务必先核对右侧卷名并备份。",
+        "riskCause": "执行 docker compose down 或移除旧容器后，命名数据卷会保持未挂载状态以保留业务数据供下次启动复用。",
+        "possibleImpact": "一旦删除，卷内所有数据库表、上传文件与持久化状态将永久丢失，既无法通过隔离区恢复，也无法由 Docker 还原。",
+        "protectionStrategy": "独立拆分、默认折叠且绝不自动勾选；仅按扫描冻结卷名逐个调用 docker volume rm（任何被运行或停止容器引用的卷会被引擎拒删），执行前强制高危确认。"
+      }
     },
     {
       "ruleId": "caution-winsxs-resetbase",

@@ -108,7 +108,9 @@ public partial class CleanupRuleItemViewModel : ObservableObject
 
     public string SizeText => TotalBytes > 0
         ? FileStatsService.FormatBytes(TotalBytes)
-        : (Channel == CleanupExecutionChannel.OfficialSystemApi && IsAvailable ? "官方接口" : (MatchedCount > 0 ? "0 B" : "无缓存"));
+        : (Channel == CleanupExecutionChannel.OfficialSystemApi && IsAvailable
+            ? (MatchedCount > 0 ? $"{MatchedCount} 项" : "官方接口")
+            : (MatchedCount > 0 ? "0 B" : "无缓存"));
 
     public string TierBadgeText => Tier switch
     {

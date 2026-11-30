@@ -355,12 +355,13 @@ public partial class CleanupViewModel
 
         foreach (CleanupCategoryNavItem cat in CategoryNavItems)
         {
-            int count = allRules.Count(r => r.Category == cat.Category);
+            int count = allRules.Count(r => MatchesCategoryFilter(r, cat.Category));
             cat.Subtitle = cat.Category switch
             {
                 CleanupCategory.SystemTempAndShader => $"内置 {count} 项 · 建议清理",
                 CleanupCategory.SystemUpdateAndComponent => $"内置 {count} 项 · 官方接口",
                 CleanupCategory.SoftwareAndDeveloperCache => $"内置 {count} 款 · 支持跨盘",
+                CleanupCategory.DockerAndContainer => $"内置 {count} 项 · 镜像/缓存/卷",
                 CleanupCategory.CautionItems => $"内置 {count} 项 · 含全盘回收站",
                 _ => $"内置 {count} 项 · 待扫描"
             };
@@ -381,7 +382,7 @@ public partial class CleanupViewModel
 
         IReadOnlyList<CleanupRuleDefinition> allRules = BuiltInCleanupRules.All;
         IEnumerable<CleanupRuleDefinition> scoped = SelectedCategoryFilter is CleanupCategory filter
-            ? allRules.Where(r => r.Category == filter)
+            ? allRules.Where(r => MatchesCategoryFilter(r, filter))
             : allRules;
 
         var crossByRule = CrossDriveDiscoveries
@@ -395,7 +396,22 @@ public partial class CleanupViewModel
         }
         else
         {
-            IdleScopeHeaderText = $"本次扫描覆盖范围（内置 {allRules.Count} 项规则 · 覆盖系统与 6 大软件生态）";
+            IdleScopeHeaderText = $"本次扫描覆盖范围（内置 {allRules.Count} 项规则 · 覆盖系统、Docker 与 6 大软件生态）";
+        }
+
+        if (SelectedCategoryFilter == CleanupCategory.CautionItems)
+        {
+            var allCaution = scoped.ToArray();
+            if (allCaution.Length > 0)
+            {
+                VisibleIdleScopePreviews.Add(BuildIdlePreviewCard(
+                    CleanupCategory.CautionItems,
+                    "谨慎清理项（默认折叠 · 含全盘回收站与 Docker 卷/容器）",
+                    allCaution,
+                    "谨慎清理", "#FFFBEB", "#FDE68A", "#B45309",
+                    crossByRule));
+            }
+            return;
         }
 
         // 1. 系统临时与着色器
@@ -443,7 +459,19 @@ public partial class CleanupViewModel
                 crossByRule));
         }
 
-        // 4. 谨慎清理项（含全盘回收站）
+        // 4. Docker 镜像与缓存（含日志、镜像、构建缓存、容器与数据卷）
+        var dockerRules = scoped.Where(r => r.Category == CleanupCategory.DockerAndContainer).ToArray();
+        if (dockerRules.Length > 0)
+        {
+            VisibleIdleScopePreviews.Add(BuildIdlePreviewCard(
+                CleanupCategory.DockerAndContainer,
+                "Docker 镜像、构建缓存与容器卷",
+                dockerRules,
+                "三档分级", "#EBF5FF", "#BFDBFE", "#0078D4",
+                crossByRule));
+        }
+
+        // 5. 谨慎清理项（含全盘回收站）
         var caution = scoped.Where(r => r.Category == CleanupCategory.CautionItems).ToArray();
         if (caution.Length > 0)
         {
@@ -479,7 +507,12 @@ public partial class CleanupViewModel
 
         string crossHint = crossDrives.Length > 0
             ? $"已探测到 {string.Join("/", crossDrives)} 跨盘缓存"
-            : (category == CleanupCategory.CautionItems ? "支持 C/D/E… 全盘回收站" : string.Empty);
+            : category switch
+            {
+                CleanupCategory.CautionItems => "支持 C/D/E… 全盘回收站",
+                CleanupCategory.DockerAndContainer => "Docker 未启动时自动跳过引擎扫描",
+                _ => string.Empty
+            };
 
         return new CleanupIdleScopePreviewItem
         {
@@ -798,14 +831,10 @@ public partial class CleanupViewModel
             ? string.Join(" · ", _liveDiscoveredDrives.OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
             : string.Empty;
 
-        _liveCategoryBytes[hit.Category] = _liveCategoryBytes.GetValueOrDefault(hit.Category) + hit.TotalBytes;
-        CleanupCategoryNavItem? nav = CategoryNavItems.FirstOrDefault(c => c.Category == hit.Category);
-        if (nav is not null)
+        UpdateLiveCategoryNavSubtitle(hit.Category, hit.TotalBytes);
+        if (hit.Category != CleanupCategory.CautionItems && hit.Tier == CleanupRecommendationTier.Caution)
         {
-            long catBytes = _liveCategoryBytes[hit.Category];
-            nav.Subtitle = catBytes > 0
-                ? $"已发现 {FileStatsService.FormatBytes(catBytes)}"
-                : "已发现官方可清理项";
+            UpdateLiveCategoryNavSubtitle(CleanupCategory.CautionItems, hit.TotalBytes);
         }
         CategoryHeaderText = $"清理分类（已发现 {FileStatsService.FormatBytes(LiveDiscoveredBytes)}）";
 
@@ -842,6 +871,18 @@ public partial class CleanupViewModel
         {
             LiveScanHits.Add(r);
         }
+    }
+
+    private void UpdateLiveCategoryNavSubtitle(CleanupCategory category, long addedBytes)
+    {
+        _liveCategoryBytes[category] = _liveCategoryBytes.GetValueOrDefault(category) + addedBytes;
+        CleanupCategoryNavItem? nav = CategoryNavItems.FirstOrDefault(c => c.Category == category);
+        if (nav is null) return;
+
+        long catBytes = _liveCategoryBytes[category];
+        nav.Subtitle = catBytes > 0
+            ? $"已发现 {FileStatsService.FormatBytes(catBytes)}"
+            : "已发现官方可清理项";
     }
 
     public void ApplyScanSnapshot(CleanupScanSnapshot snapshot)

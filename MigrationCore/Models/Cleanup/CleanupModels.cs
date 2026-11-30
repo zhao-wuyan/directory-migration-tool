@@ -19,14 +19,15 @@ public enum CleanupRecommendationTier
 }
 
 /// <summary>
-/// 垃圾清理左侧分类导航（严格对齐画板 07 Categories）。
+/// 垃圾清理左侧分类导航（严格对齐画板 07 Categories，新增 Docker 容器与缓存独立主类）。
 /// </summary>
 public enum CleanupCategory
 {
     SystemTempAndShader = 0,
     SystemUpdateAndComponent = 1,
     SoftwareAndDeveloperCache = 2,
-    CautionItems = 3
+    CautionItems = 3,
+    DockerAndContainer = 4
 }
 
 /// <summary>
@@ -58,7 +59,7 @@ public enum CleanupFileAction
 }
 
 /// <summary>
-/// 通道 B 与特殊检测规则的白名单官方系统接口类型（禁止拼接任意外部命令）。
+/// 通道 B 与特殊检测规则的白名单官方接口类型（含 Windows 官方工具与 Docker CLI，禁止拼接任意外部命令）。
 /// </summary>
 public enum CleanupOfficialApiKind
 {
@@ -70,7 +71,13 @@ public enum CleanupOfficialApiKind
     WindowsOldOfficial = 5,
     PnpUtilSupersededDrivers = 6,
     OrphanedInstallerMsi = 7,
-    RecycleBinAllDrives = 8
+    RecycleBinAllDrives = 8,
+    DockerDanglingImages = 9,
+    DockerBuildCache = 10,
+    DockerUnusedImages = 11,
+    DockerStoppedContainers = 12,
+    DockerUnusedAnonymousVolumes = 13,
+    DockerUnusedNamedVolumes = 14
 }
 
 /// <summary>

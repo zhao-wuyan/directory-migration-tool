@@ -25,6 +25,7 @@ public sealed class CleanupService
     private readonly CleanupRootPathResolver _rootResolver;
     private readonly CleanupRuleScanner _scanner;
     private readonly CleanupOfficialApiHandlers _officialHandlers;
+    private readonly CleanupDockerHandlers _dockerHandlers;
     private readonly CleanupChannelAExecutor _channelAExecutor;
 
     public QuarantineStore QuarantineStore => _quarantineStore;
@@ -38,6 +39,23 @@ public sealed class CleanupService
         Func<string, bool>? processRunningOverride = null,
         Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride = null,
         VolumeSnapshotCache? snapshotCache = null)
+        : this(
+            quarantineStore, identity, verifier, policyEnvironment,
+            transactionStateDirectory, processRunningOverride, officialApiExecutorOverride,
+            snapshotCache, dockerHandlers: null)
+    {
+    }
+
+    internal CleanupService(
+        QuarantineStore? quarantineStore,
+        PathIdentityService? identity,
+        TargetedPathVerifier? verifier,
+        SafetyPolicyEnvironment? policyEnvironment,
+        string? transactionStateDirectory,
+        Func<string, bool>? processRunningOverride,
+        Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride,
+        VolumeSnapshotCache? snapshotCache,
+        CleanupDockerHandlers? dockerHandlers)
     {
         PathIdentityService resolvedIdentity = identity ?? new PathIdentityService();
         _quarantineStore = quarantineStore ?? new QuarantineStore(resolvedIdentity);
@@ -51,11 +69,13 @@ public sealed class CleanupService
             policyEnvironment,
             _rootResolver,
             processRunningOverride);
+        _dockerHandlers = dockerHandlers ?? new CleanupDockerHandlers();
         _officialHandlers = new CleanupOfficialApiHandlers(
             resolvedIdentity,
             policyEnvironment,
             _scanner,
-            officialApiExecutorOverride);
+            officialApiExecutorOverride,
+            _dockerHandlers);
         _channelAExecutor = new CleanupChannelAExecutor(
             _quarantineStore,
             resolvedIdentity,
@@ -75,6 +95,7 @@ public sealed class CleanupService
         DateTimeOffset scannedAt = DateTimeOffset.UtcNow;
         var (protectedTxPaths, completedMigrations) = CleanupExclusionPolicy.LoadBuiltInRuleTransactionContext(_transactionStateDirectory);
         var rootCache = new CleanupRootResolutionCache();
+        var dockerCache = new DockerScanSessionCache();
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
         var results = new List<CleanupRuleScanResult>(activeRules.Count);
@@ -103,7 +124,7 @@ public sealed class CleanupService
                 {
                     return ScanSingleRule(
                         rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
-                        rootCache, runningProcesses, combinedRuleProgress, ct);
+                        rootCache, dockerCache, runningProcesses, combinedRuleProgress, ct);
                 }
                 catch (OperationCanceledException)
                 {
@@ -156,9 +177,24 @@ public sealed class CleanupService
             return existingSnapshot;
         }
 
+        // 若本次执行了任一 Docker CLI 清理项（例如删除停止容器后，镜像/卷引用会同步变化），共享一次轻量探测同步刷新全部 Docker 规则
+        bool hasDockerCliTarget = existingSnapshot.Rules.Any(r =>
+            targetIdSet.Contains(r.Rule.RuleId) && CleanupDockerHandlers.IsDockerApiKind(r.Rule.OfficialApiKind));
+        if (hasDockerCliTarget)
+        {
+            foreach (CleanupRuleScanResult r in existingSnapshot.Rules)
+            {
+                if (CleanupDockerHandlers.IsDockerApiKind(r.Rule.OfficialApiKind))
+                {
+                    targetIdSet.Add(r.Rule.RuleId);
+                }
+            }
+        }
+
         DateTimeOffset scannedAt = DateTimeOffset.UtcNow;
         var (protectedTxPaths, completedMigrations) = CleanupExclusionPolicy.LoadBuiltInRuleTransactionContext(_transactionStateDirectory);
         var rootCache = new CleanupRootResolutionCache();
+        var dockerCache = new DockerScanSessionCache();
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
         var updatedRules = new CleanupRuleScanResult[existingSnapshot.Rules.Length];
@@ -185,7 +221,7 @@ public sealed class CleanupService
                 {
                     return ScanSingleRule(
                         rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, Math.Max(1, totalTargets),
-                        rootCache, runningProcesses, progress: null, ct);
+                        rootCache, dockerCache, runningProcesses, progress: null, ct);
                 }
                 catch (OperationCanceledException)
                 {
@@ -271,6 +307,21 @@ public sealed class CleanupService
                     };
 
                     items.Add(new CrossDriveDiscoveryItem(driveLabel, sourceKind, rule.RuleId, rule.DisplayName, dir));
+                }
+            }
+        }
+
+        // 若 Docker 虚拟磁盘（VHDX）配置在非系统盘，同样纳入跨盘源探测（纯本地文件元数据检查，绝不拉起 Docker）
+        DockerVhdxInfo? vhdx = _dockerHandlers.ProbeVhdx();
+        if (vhdx is not null && !vhdx.DriveLabel.Equals(sysDrive, StringComparison.OrdinalIgnoreCase))
+        {
+            CleanupRuleDefinition? dockerRule = activeRules.FirstOrDefault(r => r.Category == CleanupCategory.DockerAndContainer);
+            if (dockerRule is not null)
+            {
+                string vhdxDir = Path.GetDirectoryName(vhdx.FullPath) ?? vhdx.FullPath;
+                if (seen.Add($"docker-vhdx|{vhdxDir}"))
+                {
+                    items.Add(new CrossDriveDiscoveryItem(vhdx.DriveLabel, "Docker 虚拟磁盘 (VHDX)", dockerRule.RuleId, "Docker 镜像与缓存", vhdxDir));
                 }
             }
         }
@@ -534,6 +585,7 @@ public sealed class CleanupService
         int stepIndex,
         int totalRules,
         CleanupRootResolutionCache rootCache,
+        DockerScanSessionCache dockerCache,
         IReadOnlySet<string>? runningProcesses,
         IProgress<string>? progress,
         CancellationToken ct)
@@ -542,7 +594,7 @@ public sealed class CleanupService
 
         return rule.OfficialApiKind == CleanupOfficialApiKind.None
             ? _scanner.ScanChannelAFiles(rule, protectedTxPaths, completedMigrations, blockingProcesses, scannedAt, stepIndex, totalRules, rootCache, progress, ct)
-            : _officialHandlers.ScanOfficialRule(rule, protectedTxPaths, blockingProcesses, scannedAt, stepIndex, totalRules, rootCache, progress, ct);
+            : _officialHandlers.ScanOfficialRule(rule, protectedTxPaths, blockingProcesses, scannedAt, stepIndex, totalRules, rootCache, progress, ct, dockerCache);
     }
 
     private static CleanupScanSnapshot BuildScanSnapshot(

@@ -1378,7 +1378,7 @@ internal static class Phase3CleanupCases
         {
             // 1. 内嵌 JSON 清理规则加载与 4 种模板展开完整性断言
             IReadOnlyList<CleanupRuleDefinition> allCleanup = BuiltInCleanupRules.All;
-            Require(allCleanup.Count == 80, $"Expected 80 embedded cleanup rules, got {allCleanup.Count}");
+            Require(allCleanup.Count == 86, $"Expected 86 embedded cleanup rules, got {allCleanup.Count}");
             Require(BuiltInCleanupRules.LoadedManifestVersion == BuiltInCleanupRules.CurrentRuleVersion,
                 "Loaded manifest version must match CurrentRuleVersion");
 
@@ -1400,8 +1400,8 @@ internal static class Phase3CleanupCases
                 $"Electron template includeLogs mismatch: slack={slack.TargetSpecs.Length}, discord={discord.TargetSpecs.Length}");
 
             CleanupRuleDefinition[] cautionRules = allCleanup.Where(r => r.Tier == CleanupRecommendationTier.Caution).ToArray();
-            Require(cautionRules.Length == 5 && cautionRules.All(r => r.CautionReason is not null),
-                "All 5 Caution rules must declare CautionReason");
+            Require(cautionRules.Length == 8 && cautionRules.All(r => r.CautionReason is not null),
+                $"All 8 Caution rules (5 system + 3 Docker) must declare CautionReason, got {cautionRules.Length}");
 
             // 2. 内嵌 JSON 应用迁移规则完整性断言
             Require(BuiltInApplicationRules.All.Count == 7
@@ -2821,6 +2821,209 @@ internal static class Phase3CleanupCases
                 }
                 catch { }
             }
+        });
+
+        await test("DockerCleanup-catalog-daemon-stopped-skip-atomic-scan-and-frozen-cli-execution", async () =>
+        {
+            // 1. 验证 Docker 独立主分类规则目录、档位分级与风险原因完整性
+            CleanupRuleDefinition[] dockerRules = BuiltInCleanupRules.All
+                .Where(r => r.Category == CleanupCategory.DockerAndContainer)
+                .ToArray();
+            Require(dockerRules.Length == 7, $"Expected 7 DockerAndContainer rules, got {dockerRules.Length}");
+
+            Require(BuiltInCleanupRules.FindById("dev-docker-logs") is { Category: CleanupCategory.DockerAndContainer, Tier: CleanupRecommendationTier.Recommended, Channel: CleanupExecutionChannel.FileQuarantine },
+                "dev-docker-logs must be migrated to DockerAndContainer as 1-tier FileQuarantine");
+            Require(BuiltInCleanupRules.FindById("docker-dangling-images") is { Tier: CleanupRecommendationTier.Recommended, OfficialApiKind: CleanupOfficialApiKind.DockerDanglingImages },
+                "docker-dangling-images must be 1-tier Recommended");
+            Require(BuiltInCleanupRules.FindById("docker-build-cache") is { Tier: CleanupRecommendationTier.OnDemand, OfficialApiKind: CleanupOfficialApiKind.DockerBuildCache },
+                "docker-build-cache must be 2-tier OnDemand");
+            Require(BuiltInCleanupRules.FindById("docker-unused-images") is { Tier: CleanupRecommendationTier.OnDemand, OfficialApiKind: CleanupOfficialApiKind.DockerUnusedImages },
+                "docker-unused-images must be 2-tier OnDemand");
+            Require(BuiltInCleanupRules.FindById("docker-stopped-containers") is { Tier: CleanupRecommendationTier.Caution, CautionReason: not null },
+                "docker-stopped-containers must be 3-tier Caution with CautionReason");
+            Require(BuiltInCleanupRules.FindById("docker-unused-anonymous-volumes") is { Tier: CleanupRecommendationTier.Caution, CautionReason: not null },
+                "docker-unused-anonymous-volumes must be 3-tier Caution with CautionReason");
+            Require(BuiltInCleanupRules.FindById("docker-unused-named-volumes") is { Tier: CleanupRecommendationTier.Caution, CautionReason: not null },
+                "docker-unused-named-volumes must be 3-tier Caution with CautionReason");
+
+            CleanupRuleDefinition[] dockerCliRules = dockerRules
+                .Where(r => r.Channel == CleanupExecutionChannel.OfficialSystemApi)
+                .ToArray();
+            var mockVhdx = new DockerVhdxInfo(@"D:\DockerData\disk\docker_data.vhdx", 40_000_000_000L, "D:");
+
+            // 2. 验证 Docker 未启动时：仅做 1 次轻量探测，绝不拉起 system df，所有 CLI 项跳过且保留 VHDX 物理诊断
+            var stoppedCalls = new List<string>();
+            var stoppedHandlers = new CleanupDockerHandlers(
+                readOnlyRunnerOverride: (args, _, _) =>
+                {
+                    stoppedCalls.Add(string.Join(" ", args));
+                    return (1, string.Empty, "error during connect: pipe/docker_engine not found");
+                },
+                vhdxProbeOverride: () => mockVhdx,
+                dockerExeResolverOverride: () => @"C:\Program Files\Docker\Docker\resources\bin\docker.exe");
+            var stoppedSvc = new CleanupService(null, null, null, null, null, null, null, null, stoppedHandlers);
+
+            CleanupScanSnapshot stoppedSnap = await stoppedSvc.ScanAsync(dockerCliRules);
+            Require(stoppedCalls.Count == 1 && stoppedCalls[0].StartsWith("info ", StringComparison.Ordinal),
+                $"Daemon-stopped scan must only run 1 docker info probe across all 6 rules, got {stoppedCalls.Count}: [{string.Join("; ", stoppedCalls)}]");
+            Require(stoppedSnap.TotalReclaimableBytes == 0 && stoppedSnap.Rules.All(r => !r.IsAvailable && r.StatusNote.Contains("未运行") && r.StatusNote.Contains("D:")),
+                "All Docker CLI rules must be unavailable with daemon-stopped + VHDX note when Docker is not running");
+
+            var stoppedVm = new CleanupViewModel(stoppedSvc);
+            stoppedVm.ApplyScanSnapshot(stoppedSnap);
+            CleanupCategoryNavItem dockerNavStopped = stoppedVm.CategoryNavItems.Single(c => c.Category == CleanupCategory.DockerAndContainer);
+            Require(dockerNavStopped.Subtitle == "Docker 未运行",
+                $"Expected 'Docker 未运行' subtitle when daemon stopped, got '{dockerNavStopped.Subtitle}'");
+
+            // 3. 验证 Docker 运行中：单次扫描缓存复用、零重复计重、匿名卷/命名卷精准拆分、跨盘 VHDX 归属 D:
+            int dfSummaryCalls = 0;
+            int dfVerboseCalls = 0;
+            const string anonVolName = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+            const string namedVolName = "myapp_postgres_data";
+            const string danglingImgId = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+            const string unusedImgId = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+            const string inUseImgId = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+            const string stoppedContId = "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aaaa1111bbbb2222";
+            const string runningContId = "9999888877776666555544443333222211110000aaaabbbbccccddddeeeeffff";
+
+            string verboseJson = $$"""
+            {
+              "Images": [
+                { "ID": "{{danglingImgId}}", "Repository": "<none>", "Tag": "<none>", "Size": "500MB", "UniqueSize": "500MB", "Containers": "0" },
+                { "ID": "{{unusedImgId}}", "Repository": "nginx", "Tag": "1.27", "Size": "2GB", "UniqueSize": "1.5GB", "Containers": "0" },
+                { "ID": "{{inUseImgId}}", "Repository": "postgres", "Tag": "16", "Size": "1GB", "UniqueSize": "1GB", "Containers": "1" }
+              ],
+              "Containers": [
+                { "ID": "{{stoppedContId}}", "Names": "old-worker", "Image": "alpine:3.20", "State": "exited", "Status": "Exited (0) 3 days ago", "Size": "200MB (virtual 250MB)" },
+                { "ID": "{{runningContId}}", "Names": "live-db", "Image": "postgres:16", "State": "running", "Status": "Up 2 hours", "Size": "50MB (virtual 1.05GB)" }
+              ],
+              "Volumes": [
+                { "Name": "{{anonVolName}}", "Size": "300MB", "Links": "0" },
+                { "Name": "{{namedVolName}}", "Size": "1.2GB", "Links": "0" },
+                { "Name": "active_pg_vol", "Size": "5GB", "Links": "1" }
+              ],
+              "BuildCache": [
+                { "ID": "bc01", "CacheType": "regular", "Description": "RUN dotnet build", "Size": "3GB", "InUse": false },
+                { "ID": "bc02", "CacheType": "regular", "Description": "active cache", "Size": "1GB", "InUse": true }
+              ]
+            }
+            """;
+
+            var execCommands = new List<string>();
+            var runningHandlers = new CleanupDockerHandlers(
+                readOnlyRunnerOverride: (args, _, _) =>
+                {
+                    string joined = string.Join(" ", args);
+                    if (joined.StartsWith("info ", StringComparison.Ordinal))
+                    {
+                        return (0, "27.3.1\n", string.Empty);
+                    }
+                    if (joined.StartsWith("system df --format", StringComparison.Ordinal))
+                    {
+                        dfSummaryCalls++;
+                        return (0,
+                            "Images|3.5GB|2GB (57%)\nContainers|250MB|200MB (80%)\nLocal Volumes|6.5GB|1.5GB (23%)\nBuild Cache|4GB|3GB (75%)\n",
+                            string.Empty);
+                    }
+                    if (joined.StartsWith("system df -v --format json", StringComparison.Ordinal))
+                    {
+                        dfVerboseCalls++;
+                        return (0, verboseJson, string.Empty);
+                    }
+                    if (joined.StartsWith("volume ls --filter dangling=true", StringComparison.Ordinal))
+                    {
+                        return (0, $"{anonVolName}|com.docker.volume.anonymous=\n{namedVolName}|com.docker.compose.volume=postgres_data\n", string.Empty);
+                    }
+                    return (1, string.Empty, "unexpected query: " + joined);
+                },
+                execRunnerOverride: (args, _, _) =>
+                {
+                    string joined = string.Join(" ", args);
+                    execCommands.Add(joined);
+                    if (joined == "image prune -f") return Task.FromResult((0, "Total reclaimed space: 500MB\n"));
+                    if (joined == "builder prune -af") return Task.FromResult((0, "Total: 3GB\n"));
+                    return Task.FromResult((0, "ok\n"));
+                },
+                vhdxProbeOverride: () => mockVhdx,
+                dockerExeResolverOverride: () => @"C:\Program Files\Docker\Docker\resources\bin\docker.exe");
+
+            var runningSvc = new CleanupService(null, null, null, null, null, null, null, null, runningHandlers);
+            CleanupScanSnapshot runningSnap = await runningSvc.ScanAsync(dockerCliRules);
+
+            Require(dfSummaryCalls == 1 && dfVerboseCalls == 1,
+                $"Session cache must invoke docker system df once each across 6 rules, got summary={dfSummaryCalls}, verbose={dfVerboseCalls}");
+
+            CleanupRuleScanResult danglingRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-dangling-images");
+            CleanupRuleScanResult unusedImgRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-unused-images");
+            CleanupRuleScanResult buildCacheRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-build-cache");
+            CleanupRuleScanResult stoppedContRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-stopped-containers");
+            CleanupRuleScanResult anonVolRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-unused-anonymous-volumes");
+            CleanupRuleScanResult namedVolRes = runningSnap.Rules.Single(r => r.Rule.RuleId == "docker-unused-named-volumes");
+
+            Require(danglingRes.TotalBytes == 500_000_000L && unusedImgRes.TotalBytes == 1_500_000_000L,
+                $"Dangling + unused tagged images must sum to exact 2GB without overlap, got {danglingRes.TotalBytes} + {unusedImgRes.TotalBytes}");
+            Require(buildCacheRes.TotalBytes == 3_000_000_000L, $"Expected 3GB build cache, got {buildCacheRes.TotalBytes}");
+            Require(stoppedContRes.TotalBytes == 200_000_000L && stoppedContRes.MatchedCount == 1,
+                $"Expected 1 stopped container (200MB), got count={stoppedContRes.MatchedCount}, bytes={stoppedContRes.TotalBytes}");
+            Require(anonVolRes.TotalBytes == 300_000_000L && anonVolRes.PreviewItems.Single().DisplayName == anonVolName,
+                "Anonymous volume rule must isolate only the anonymous volume");
+            Require(namedVolRes.TotalBytes == 1_200_000_000L && namedVolRes.PreviewItems.Single().DisplayName == namedVolName,
+                "Named volume rule must isolate only the named volume");
+            Require(runningSnap.TotalReclaimableBytes == 6_700_000_000L,
+                $"Total reclaimable bytes must be exact sum 6.7GB with zero double-counting, got {runningSnap.TotalReclaimableBytes}");
+            Require(danglingRes.GetAffectedDrives().SequenceEqual(["D:"]),
+                $"Docker rules must inherit VHDX drive D:, got [{string.Join(",", danglingRes.GetAffectedDrives())}]");
+            Require(danglingRes.StatusNote.Contains("VHDX 物理磁盘（D:）") && danglingRes.StatusNote.Contains("压缩 VHDX"),
+                $"StatusNote must include VHDX physical diagnosis: {danglingRes.StatusNote}");
+
+            // 4. 验证执行链路：普通项直接 CLI 清理，3 档谨慎项强制短语确认且按冻结快照逐项删除（不误删命名卷与运行中容器）
+            bool cautionBlockedWithoutPhrase = false;
+            try
+            {
+                await runningSvc.ExecuteRuleCleanupAsync(runningSnap, ["docker-unused-anonymous-volumes"]);
+            }
+            catch (InvalidOperationException)
+            {
+                cautionBlockedWithoutPhrase = true;
+            }
+            Require(cautionBlockedWithoutPhrase, "3-tier Docker volume rule must reject execution without caution confirmation phrase");
+
+            CleanupExecutionResult execRes = await runningSvc.ExecuteRuleCleanupAsync(
+                runningSnap,
+                ["docker-dangling-images", "docker-build-cache", "docker-unused-images", "docker-stopped-containers", "docker-unused-anonymous-volumes"],
+                cautionConfirmationPhrase: "确认清理");
+            Require(execRes.Items.All(i => i.Status == CleanupItemExecutionStatus.ReclaimedByOfficialApi),
+                $"All selected Docker CLI rules should succeed: {execRes.SummaryMessage}");
+            Require(execCommands.Contains("image prune -f")
+                && execCommands.Contains("builder prune -af")
+                && execCommands.Contains($"image rm {unusedImgId}")
+                && execCommands.Contains($"container rm {stoppedContId}")
+                && execCommands.Contains("network prune -f")
+                && execCommands.Contains($"volume rm {anonVolName}")
+                && !execCommands.Any(c => c.Contains(namedVolName, StringComparison.Ordinal))
+                && !execCommands.Any(c => c.Contains(runningContId, StringComparison.Ordinal)),
+                $"Unexpected Docker CLI command sequence: [{string.Join("; ", execCommands)}]");
+
+            // 5. 验证 ViewModel 左侧 Docker 主类与「谨慎清理项」主类的折叠/聚合联动
+            var vm = new CleanupViewModel(runningSvc);
+            vm.ApplyScanSnapshot(runningSnap);
+            CleanupCategoryNavItem dockerNav = vm.CategoryNavItems.Single(c => c.Category == CleanupCategory.DockerAndContainer);
+            CleanupCategoryNavItem cautionNav = vm.CategoryNavItems.Single(c => c.Category == CleanupCategory.CautionItems);
+
+            // 默认隐藏谨慎项时，选中 Docker 分类只展示 1/2 档（3 项），隐藏 3 档（3 项）
+            vm.SelectCategoryCommand.Execute(dockerNav);
+            Require(!vm.ShowCautionItems && vm.VisibleRuleItems.Count == 3 && vm.VisibleRuleItems.All(r => !r.IsCaution),
+                $"Docker category with hidden caution items must show only 3 non-caution rules, got {vm.VisibleRuleItems.Count}");
+
+            // 展开谨慎项后，Docker 分类展示全部 6 项
+            vm.ToggleShowCautionItemsCommand.Execute(null);
+            Require(vm.ShowCautionItems && vm.VisibleRuleItems.Count == 6,
+                $"Docker category with expanded caution items must show all 6 rules, got {vm.VisibleRuleItems.Count}");
+
+            // 点击左栏「谨慎清理项」必须聚合展示 Docker 3 档谨慎项
+            vm.SelectCategoryCommand.Execute(cautionNav);
+            Require(vm.VisibleRuleItems.Count == 3 && vm.VisibleRuleItems.All(r => r.IsCaution),
+                $"CautionItems category must aggregate Docker 3-tier caution rules, got {vm.VisibleRuleItems.Count}");
         });
     }
 

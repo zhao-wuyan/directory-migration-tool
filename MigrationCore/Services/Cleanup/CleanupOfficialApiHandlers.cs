@@ -21,18 +21,21 @@ internal sealed class CleanupOfficialApiHandlers
     private readonly PathIdentityService _identity;
     private readonly SafetyPolicyEnvironment? _policyEnvironment;
     private readonly CleanupRuleScanner _channelAScanner;
+    private readonly CleanupDockerHandlers _dockerHandlers;
     private readonly Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? _officialApiExecutorOverride;
 
     public CleanupOfficialApiHandlers(
         PathIdentityService identity,
         SafetyPolicyEnvironment? policyEnvironment,
         CleanupRuleScanner channelAScanner,
-        Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride = null)
+        Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride = null,
+        CleanupDockerHandlers? dockerHandlers = null)
     {
         _identity = identity;
         _policyEnvironment = policyEnvironment;
         _channelAScanner = channelAScanner;
         _officialApiExecutorOverride = officialApiExecutorOverride;
+        _dockerHandlers = dockerHandlers ?? new CleanupDockerHandlers();
     }
 
     public CleanupRuleScanResult ScanOfficialRule(
@@ -44,8 +47,15 @@ internal sealed class CleanupOfficialApiHandlers
         int totalRules,
         CleanupRootResolutionCache? rootCache,
         IProgress<string>? progress,
-        CancellationToken ct) =>
-        rule.OfficialApiKind switch
+        CancellationToken ct,
+        DockerScanSessionCache? dockerSessionCache = null)
+    {
+        if (CleanupDockerHandlers.IsDockerApiKind(rule.OfficialApiKind))
+        {
+            return _dockerHandlers.ScanDockerRule(rule, blockingProcesses, scannedAt, dockerSessionCache, ct);
+        }
+
+        return rule.OfficialApiKind switch
         {
             CleanupOfficialApiKind.PnpUtilSupersededDrivers => ScanSupersededDrivers(rule, blockingProcesses, scannedAt, ct),
             CleanupOfficialApiKind.OrphanedInstallerMsi => ScanOrphanedInstallerPackages(rule, protectedTxPaths, blockingProcesses, scannedAt, ct),
@@ -55,6 +65,7 @@ internal sealed class CleanupOfficialApiHandlers
             CleanupOfficialApiKind.RecycleBinAllDrives => ScanRecycleBinAllDrives(rule, blockingProcesses, scannedAt, ct),
             _ => CleanupRuleScanner.EmptyRuleResult(rule, blockingProcesses, scannedAt, "未注册的官方清理接口。")
         };
+    }
 
     public async Task<CleanupExecutionItemResult> ExecuteChannelBRuleAsync(
         CleanupRuleScanResult ruleScan,
@@ -65,17 +76,19 @@ internal sealed class CleanupOfficialApiHandlers
         CancellationToken ct)
     {
         CleanupRuleDefinition rule = ruleScan.Rule;
+        bool isDockerRule = CleanupDockerHandlers.IsDockerApiKind(rule.OfficialApiKind);
+        string phaseText = isDockerRule ? "调用 Docker CLI" : "调用 Windows 官方接口";
         detailedProgress?.Report(new CleanupExecutionProgress(
             CompletedRules: ruleIndex,
             TotalRules: totalRules,
             CurrentRuleName: rule.DisplayName,
-            PhaseText: "调用 Windows 官方接口",
+            PhaseText: phaseText,
             ProcessedFiles: 0,
             TotalFiles: ruleScan.MatchedCount,
             ProcessedBytes: 0,
             OverallPercent: (ruleIndex + 0.2) * 100.0 / Math.Max(1, totalRules),
             IsIndeterminate: true,
-            Message: $"正在调用 Windows 官方接口：{rule.DisplayName}…"));
+            Message: $"正在{phaseText}：{rule.DisplayName}…"));
 
         if (_officialApiExecutorOverride is not null)
         {
@@ -92,6 +105,11 @@ internal sealed class CleanupOfficialApiHandlers
                 null,
                 msg,
                 det);
+        }
+
+        if (isDockerRule)
+        {
+            return await _dockerHandlers.ExecuteDockerRuleAsync(ruleScan, progress, ct).ConfigureAwait(false);
         }
 
         string sys32 = Environment.SystemDirectory;

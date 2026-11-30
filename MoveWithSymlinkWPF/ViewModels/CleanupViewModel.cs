@@ -586,6 +586,7 @@ public partial class CleanupViewModel : ObservableObject
         CategoryNavItems.Add(new CleanupCategoryNavItem(CleanupCategory.SystemTempAndShader, "系统临时与着色器缓存", "IconCpu"));
         CategoryNavItems.Add(new CleanupCategoryNavItem(CleanupCategory.SystemUpdateAndComponent, "系统更新与组件回收", "IconRefreshCw"));
         CategoryNavItems.Add(new CleanupCategoryNavItem(CleanupCategory.SoftwareAndDeveloperCache, "软件与开发者缓存", "IconLayers"));
+        CategoryNavItems.Add(new CleanupCategoryNavItem(CleanupCategory.DockerAndContainer, "Docker 镜像与缓存", "IconBox"));
         CategoryNavItems.Add(new CleanupCategoryNavItem(CleanupCategory.CautionItems, "谨慎清理项（需展开）", "IconTriangleAlert"));
 
         OperationExecutionGate.Shared.StateChanged += (_, _) =>
@@ -933,7 +934,7 @@ public partial class CleanupViewModel : ObservableObject
         {
             ShowEmptyRules = true;
         }
-        if (SelectedCategoryFilter is not null && SelectedCategoryFilter != target.Category)
+        if (SelectedCategoryFilter is not null && !MatchesCategoryFilter(target.Rule, SelectedCategoryFilter.Value))
         {
             SelectedCategoryFilter = null;
             foreach (CleanupCategoryNavItem nav in CategoryNavItems) nav.IsSelected = false;
@@ -1014,11 +1015,16 @@ public partial class CleanupViewModel : ObservableObject
         CustomMessageBox.ShowInformation(ExecutionReceiptDetailText, "清理执行完整回执");
     }
 
+    private static bool MatchesCategoryFilter(CleanupRuleDefinition rule, CleanupCategory filter) =>
+        filter == CleanupCategory.CautionItems
+            ? rule.Category == CleanupCategory.CautionItems || rule.Tier == CleanupRecommendationTier.Caution
+            : rule.Category == filter;
+
     private void UpdateCategorySubtitles(CleanupScanSnapshot snapshot)
     {
         foreach (CleanupCategoryNavItem cat in CategoryNavItems)
         {
-            CleanupRuleScanResult[] matching = snapshot.Rules.Where(r => r.Rule.Category == cat.Category).ToArray();
+            CleanupRuleScanResult[] matching = snapshot.Rules.Where(r => MatchesCategoryFilter(r.Rule, cat.Category)).ToArray();
             long bytes = matching.Sum(r => r.TotalBytes);
             int availableCount = matching.Count(r => r.IsAvailable || r.TotalBytes > 0 || r.MatchedCount > 0);
             string sizeLabel = bytes > 0 ? FileStatsService.FormatBytes(bytes) : $"{availableCount} 项可用";
@@ -1028,10 +1034,37 @@ public partial class CleanupViewModel : ObservableObject
                 CleanupCategory.SystemTempAndShader => $"{sizeLabel} · 建议清理",
                 CleanupCategory.SystemUpdateAndComponent => $"{sizeLabel} · 官方接口",
                 CleanupCategory.SoftwareAndDeveloperCache => availableCount > 0 ? $"{sizeLabel} · {availableCount} 款命中" : "暂无可清缓存",
+                CleanupCategory.DockerAndContainer => FormatDockerCategorySubtitle(matching, bytes, availableCount, sizeLabel),
                 CleanupCategory.CautionItems => $"{sizeLabel} · 附风险说明",
                 _ => sizeLabel
             };
         }
+    }
+
+    private static string FormatDockerCategorySubtitle(
+        CleanupRuleScanResult[] matching, long bytes, int availableCount, string sizeLabel)
+    {
+        CleanupRuleScanResult[] cliRules = matching
+            .Where(r => r.Rule.Channel == CleanupExecutionChannel.OfficialSystemApi)
+            .ToArray();
+        bool dockerNotRunning = cliRules.Length > 0 && cliRules.All(r =>
+            !r.IsAvailable && r.StatusNote.Contains("未运行", StringComparison.Ordinal));
+        bool dockerNotInstalled = cliRules.Length > 0 && cliRules.All(r =>
+            !r.IsAvailable && r.StatusNote.Contains("未检测到 Docker CLI", StringComparison.Ordinal));
+
+        if (availableCount == 0)
+        {
+            if (dockerNotInstalled) return "未检测到 Docker";
+            if (dockerNotRunning) return "Docker 未运行";
+            return "暂无可清资源";
+        }
+
+        if (dockerNotRunning || dockerNotInstalled)
+        {
+            return $"{sizeLabel} · 仅日志";
+        }
+
+        return bytes > 0 ? $"{sizeLabel} · {availableCount} 项命中" : $"{availableCount} 项可用";
     }
 
     private void RebuildVisibleRules()
@@ -1042,7 +1075,7 @@ public partial class CleanupViewModel : ObservableObject
         IEnumerable<CleanupRuleItemViewModel> scoped = AllRuleItems;
         if (SelectedCategoryFilter is CleanupCategory filter)
         {
-            scoped = scoped.Where(r => r.Category == filter);
+            scoped = scoped.Where(r => MatchesCategoryFilter(r.Rule, filter));
         }
 
         if (!string.IsNullOrWhiteSpace(SelectedDriveFilter))
@@ -1183,18 +1216,23 @@ public partial class CleanupViewModel : ObservableObject
         if (driveHits.Length > 0)
         {
             CleanupRuleItemViewModel[] cautionHits = driveHits.Where(r => r.IsCaution).ToArray();
+            CleanupRuleItemViewModel[] currentCatCautionHits = cat is CleanupCategory currentCat
+                ? cautionHits.Where(r => MatchesCategoryFilter(r.Rule, currentCat)).ToArray()
+                : cautionHits;
             CleanupRuleItemViewModel[] nonCautionOtherCatHits = cat is null
                 ? []
-                : driveHits.Where(r => r.Category != cat && (ShowCautionItems || !r.IsCaution)).ToArray();
+                : driveHits.Where(r => !MatchesCategoryFilter(r.Rule, cat.Value) && (ShowCautionItems || !r.IsCaution)).ToArray();
 
-            // 1. 仅因「显示谨慎项」未展开导致列表为空（全部分类下选中了只含回收站等谨慎项的磁盘，例如 E:）
-            if (!ShowCautionItems && (cat is null || cat == CleanupCategory.CautionItems) && cautionHits.Length > 0)
+            // 1. 仅因「显示谨慎项」未展开导致当前范围列表为空（如全部分类下仅含回收站，或 Docker 分类下仅含停止容器/数据卷）
+            if (!ShowCautionItems && currentCatCautionHits.Length > 0)
             {
-                long cautionBytes = cautionHits.Sum(r => r.GetBytesForDrive(drive));
-                string sizePart = cautionBytes > 0 ? FileStatsService.FormatBytes(cautionBytes) : $"{cautionHits.Length} 项";
-                NoVisibleRulesHintText = string.IsNullOrWhiteSpace(drive)
-                    ? $"检测到 {sizePart} 可清理内容，均属于默认折叠的「谨慎清理项」（如全盘回收站）。"
-                    : $"磁盘 {drive} 下检测到 {sizePart} 可清理内容（如回收站等），属于默认折叠的「谨慎清理项」。";
+                long cautionBytes = currentCatCautionHits.Sum(r => r.GetBytesForDrive(drive));
+                string sizePart = cautionBytes > 0 ? FileStatsService.FormatBytes(cautionBytes) : $"{currentCatCautionHits.Length} 项";
+                NoVisibleRulesHintText = cat is null || cat == CleanupCategory.CautionItems
+                    ? (string.IsNullOrWhiteSpace(drive)
+                        ? $"检测到 {sizePart} 可清理内容，均属于默认折叠的「谨慎清理项」（如全盘回收站或 Docker 卷/容器）。"
+                        : $"磁盘 {drive} 下检测到 {sizePart} 可清理内容（如回收站或 Docker 卷/容器），属于默认折叠的「谨慎清理项」。")
+                    : $"「{catTitle}」下检测到 {sizePart} 可清理内容，均属于默认折叠的「谨慎清理项」（如已停止容器或未挂载数据卷）。";
                 NoVisibleRulesActionText = "展开谨慎项查看";
                 NoVisibleRulesHintBg = "#FFFBEB";
                 NoVisibleRulesHintBorder = "#FDE68A";
@@ -1247,6 +1285,23 @@ public partial class CleanupViewModel : ObservableObject
             return;
         }
 
+        if (cat == CleanupCategory.DockerAndContainer && string.IsNullOrWhiteSpace(drive))
+        {
+            CleanupRuleItemViewModel[] dockerCliItems = AllRuleItems
+                .Where(r => r.Category == CleanupCategory.DockerAndContainer && r.Channel == CleanupExecutionChannel.OfficialSystemApi)
+                .ToArray();
+            if (dockerCliItems.Length > 0 && dockerCliItems.All(r => !r.IsAvailable && r.StatusNote.Contains("未运行", StringComparison.Ordinal)))
+            {
+                NoVisibleRulesHintText = "Docker 服务当前未运行，已跳过需要 Docker 引擎的扫描项（工具不会自动启动 Docker Desktop；过期日志如存在仍会自动列出）。";
+                NoVisibleRulesActionText = string.Empty;
+                NoVisibleRulesHintBg = "#F8FAFC";
+                NoVisibleRulesHintBorder = "#E2E8F0";
+                NoVisibleRulesHintFg = "#64748B";
+                _noVisibleRulesActionKind = NoVisibleRulesActionKind.None;
+                return;
+            }
+        }
+
         NoVisibleRulesHintText = "当前分类下未检测到可清理缓存文件，系统或软件已经很干净。";
         NoVisibleRulesActionText = string.Empty;
         NoVisibleRulesHintBg = "#F8FAFC";
@@ -1295,7 +1350,7 @@ public partial class CleanupViewModel : ObservableObject
     private IEnumerable<CleanupRuleItemViewModel> GetCurrentScopeRuleItems()
     {
         return SelectedCategoryFilter is CleanupCategory filter
-            ? AllRuleItems.Where(r => r.Category == filter)
+            ? AllRuleItems.Where(r => MatchesCategoryFilter(r.Rule, filter))
             : AllRuleItems;
     }
 

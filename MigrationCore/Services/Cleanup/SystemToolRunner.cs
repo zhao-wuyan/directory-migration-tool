@@ -146,6 +146,32 @@ internal static partial class SystemToolRunner
         }
     }
 
+    internal static (int ExitCode, string StdOut, string StdErr) RunReadOnlyCommandWithExitCode(
+        string exePath, string[] args, TimeSpan timeout, CancellationToken ct)
+    {
+        using var job = new OwnedProcessJob();
+        job.Start(exePath, args, Environment.SystemDirectory, Encoding.UTF8);
+        job.Resume();
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(timeout);
+
+        Task<string> outTask = job.Output.ReadToEndAsync(cts.Token);
+        Task<string> errTask = job.Error.ReadToEndAsync(cts.Token);
+        try
+        {
+            job.WaitForExitAsync(cts.Token).GetAwaiter().GetResult();
+            string stdOut = outTask.GetAwaiter().GetResult();
+            string stdErr = errTask.GetAwaiter().GetResult();
+            return (job.ExitCode, stdOut, stdErr);
+        }
+        catch
+        {
+            try { job.Stop(); } catch { }
+            throw;
+        }
+    }
+
     internal static async Task<(int ExitCode, string Output)> RunManagedSystemCommandAsync(
         string exePath, string[] args, CancellationToken ct, Action<string>? onOutput = null)
     {
