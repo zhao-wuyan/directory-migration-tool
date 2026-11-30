@@ -33,6 +33,11 @@ public partial class MainWindow : Window
             }
             finally { _checkingClose = false; }
         };
-        Closed += (_, _) => ViewModel.ShutdownMcpServer();
+        Loaded += (_, _) => ViewModel.StartBackgroundUpdateCheckIfNeeded();
+        Closed += (_, _) =>
+        {
+            ViewModel.CancelUpdateCheck();
+            ViewModel.ShutdownMcpServer();
+        };
     }
 }

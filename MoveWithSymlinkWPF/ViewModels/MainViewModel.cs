@@ -1,7 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MigrationCore.Models;
+using MigrationCore.Models.Update;
 using MigrationCore.Services;
+using MigrationCore.Services.Update;
 using MoveWithSymlinkWPF.Helpers;
 using MoveWithSymlinkWPF.Services;
 using MoveWithSymlinkWPF.Views;
@@ -201,12 +203,47 @@ public partial class MainViewModel : ObservableObject
     private FileStats? _scannedStats;
     private CancellationTokenSource? _cancellationTokenSource;
 
+    /// <summary>
+    /// 单元测试中禁用启动自动联网检测更新，避免污染离线冒烟用例。
+    /// </summary>
+    public static bool SuppressAutoUpdateCheckForTests { get; set; }
+
+    private readonly AppUpdateService _updateService = new();
+    private CancellationTokenSource? _updateCheckCts;
+    private int _updateCheckSequence;
+    private bool _startupUpdateCheckStarted;
+
     public string VersionText { get; }
+    public AppDistributionEdition DistributionEdition { get; }
+    public UpdateCheckResult? LastUpdateCheckResult { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VersionButtonToolTip))]
+    private bool _hasAppUpdate;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VersionButtonToolTip))]
+    private string _availableUpdateVersionText = string.Empty;
+
+    [ObservableProperty]
+    private string _updateBadgeToolTip = "发现新版本，点击查看更新";
+
+    public string VersionButtonToolTip
+    {
+        get
+        {
+            string editionName = AppUpdateService.GetEditionDisplayName(DistributionEdition);
+            return HasAppUpdate && !string.IsNullOrWhiteSpace(AvailableUpdateVersionText)
+                ? $"当前版本 {VersionText}（{editionName}）· 发现新版本 {AvailableUpdateVersionText}（左键查看更新，右键重新核对）"
+                : $"当前版本 {VersionText}（{editionName}）· 点击检查更新";
+        }
+    }
 
     public MainViewModel()
     {
-        // 从 version.json 或程序集获取版本号
+        // 从 version.json 或程序集获取版本号与当前运行形态（完整版 / Lite 轻量版）
         VersionText = VersionService.GetVersion();
+        DistributionEdition = VersionService.GetDistributionEdition();
 
         OperationExecutionGate.Shared.StateChanged += (_, _) =>
         {
@@ -668,6 +705,136 @@ public partial class MainViewModel : ObservableObject
     public void ShutdownMcpServer()
     {
         AiAssistantViewModel.ShutdownMcpServer();
+    }
+
+    /// <summary>
+    /// 主窗口加载完成后触发一次后台静默更新检测（默认命中 6 小时本地缓存，短超时且不阻塞 UI 线程）。
+    /// </summary>
+    public void StartBackgroundUpdateCheckIfNeeded()
+    {
+        if (_startupUpdateCheckStarted || SuppressAutoUpdateCheckForTests || MigrationRuntime.IsTestLab)
+        {
+            return;
+        }
+
+        _startupUpdateCheckStarted = true;
+        _ = CheckForUpdatesInBackgroundAsync(forceRefresh: false, initialDelayMs: 1200);
+    }
+
+    public void CancelUpdateCheck()
+    {
+        try
+        {
+            _updateCheckCts?.Cancel();
+            _updateCheckCts?.Dispose();
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _updateCheckCts = null;
+        }
+    }
+
+    private async Task CheckForUpdatesInBackgroundAsync(bool forceRefresh, int initialDelayMs)
+    {
+        CancelUpdateCheck();
+        var cts = new CancellationTokenSource();
+        _updateCheckCts = cts;
+        CancellationToken ct = cts.Token;
+        int seq = Interlocked.Increment(ref _updateCheckSequence);
+
+        try
+        {
+            if (initialDelayMs > 0)
+            {
+                await Task.Delay(initialDelayMs, ct).ConfigureAwait(false);
+            }
+
+            UpdateCheckResult result = await _updateService
+                .CheckForUpdatesAsync(VersionText, DistributionEdition, forceRefresh, ct)
+                .ConfigureAwait(false);
+
+            if (ct.IsCancellationRequested || seq != Volatile.Read(ref _updateCheckSequence))
+            {
+                return;
+            }
+
+            DispatchToUi(() => ApplyUpdateCheckResult(result));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            // 启动后台静默检测异常绝不打扰用户
+        }
+    }
+
+    internal void ApplyUpdateCheckResult(UpdateCheckResult result)
+    {
+        LastUpdateCheckResult = result;
+
+        if (result.HasUpdate && result.LatestRelease is { } release)
+        {
+            HasAppUpdate = true;
+            AvailableUpdateVersionText = release.VersionText;
+            string editionName = AppUpdateService.GetEditionDisplayName(result.CurrentEdition);
+            UpdateBadgeToolTip = $"发现新版本 {release.VersionText}（{release.SourceDisplayName} · 已匹配{editionName}），点击查看更新";
+        }
+        else if (result.Status == UpdateCheckStatus.UpToDate)
+        {
+            HasAppUpdate = false;
+            AvailableUpdateVersionText = string.Empty;
+            UpdateBadgeToolTip = string.Empty;
+        }
+    }
+
+    private static void DispatchToUi(Action action)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+
+        dispatcher.BeginInvoke(action);
+    }
+
+    [RelayCommand]
+    private void OpenUpdateDialog()
+    {
+        ShowUpdateCheckWindow(autoRefreshOnOpen: LastUpdateCheckResult is null);
+    }
+
+    [RelayCommand]
+    private void OpenVersionUpdate()
+    {
+        // 若已知有新版本，直接弹出详情；否则打开弹窗并立即联网核对
+        ShowUpdateCheckWindow(autoRefreshOnOpen: !HasAppUpdate);
+    }
+
+    [RelayCommand]
+    private void CheckForUpdatesManually()
+    {
+        ShowUpdateCheckWindow(autoRefreshOnOpen: true);
+    }
+
+    private void ShowUpdateCheckWindow(bool autoRefreshOnOpen)
+    {
+        var window = new UpdateCheckWindow(
+            _updateService,
+            VersionText,
+            DistributionEdition,
+            LastUpdateCheckResult,
+            autoRefreshOnOpen,
+            onResultUpdated: result => DispatchToUi(() => ApplyUpdateCheckResult(result)))
+        {
+            Owner = Application.Current?.MainWindow
+        };
+        window.ShowDialog();
     }
 
     public void CancelCurrentOperations()

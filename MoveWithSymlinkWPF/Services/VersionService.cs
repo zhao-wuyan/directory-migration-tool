@@ -1,6 +1,8 @@
 using System.IO;
-using System.Text.Json;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using MigrationCore.Models.Update;
 
 namespace MoveWithSymlinkWPF.Services;
 
@@ -10,6 +12,7 @@ namespace MoveWithSymlinkWPF.Services;
 public static class VersionService
 {
     private static string? _cachedVersion;
+    private static AppDistributionEdition? _cachedEdition;
 
     /// <summary>
     /// 版本信息数据模型
@@ -160,6 +163,76 @@ public static class VersionService
         }
 
         return (version, description);
+    }
+
+    /// <summary>
+    /// 检测当前运行形态（完整版 Self-Contained 或轻量版 Lite），用于确保「lite 更新 lite，非 lite 更新非 lite」。
+    /// </summary>
+    public static AppDistributionEdition GetDistributionEdition()
+    {
+        if (_cachedEdition.HasValue)
+        {
+            return _cachedEdition.Value;
+        }
+
+        Assembly? assembly = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        string? selfContainedMetadata = assembly?
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attr => string.Equals(attr.Key, "SelfContained", StringComparison.OrdinalIgnoreCase))
+            ?.Value;
+
+        string? runtimeDir = null;
+        try
+        {
+            runtimeDir = RuntimeEnvironment.GetRuntimeDirectory();
+        }
+        catch
+        {
+        }
+
+        _cachedEdition = ResolveDistributionEdition(selfContainedMetadata, runtimeDir, Environment.ProcessPath);
+        return _cachedEdition.Value;
+    }
+
+    /// <summary>
+    /// 纯逻辑解析分发形态（便于单元测试覆盖所有构建/改名场景）：
+    /// 1. 优先信任打包时写入的 AssemblyMetadata("SelfContained")（即使用户改名 exe 仍 100% 准确）；
+    /// 2. 元数据为空（如本地开发 dotnet run）时，检查可执行文件名与共享运行时目录特征。
+    /// </summary>
+    public static AppDistributionEdition ResolveDistributionEdition(
+        string? selfContainedMetadata,
+        string? runtimeDirectory,
+        string? processPath)
+    {
+        if (!string.IsNullOrWhiteSpace(selfContainedMetadata))
+        {
+            if (bool.TryParse(selfContainedMetadata.Trim(), out bool isSelfContained))
+            {
+                return isSelfContained
+                    ? AppDistributionEdition.SelfContained
+                    : AppDistributionEdition.Lite;
+            }
+        }
+
+        string fileName = string.IsNullOrWhiteSpace(processPath)
+            ? string.Empty
+            : Path.GetFileName(processPath);
+        if (fileName.Contains("-lite", StringComparison.OrdinalIgnoreCase))
+        {
+            return AppDistributionEdition.Lite;
+        }
+
+        if (!string.IsNullOrWhiteSpace(runtimeDirectory))
+        {
+            string normalizedRuntimeDir = runtimeDirectory.Replace('/', '\\');
+            if (normalizedRuntimeDir.Contains(@"\shared\Microsoft.NETCore.App\", StringComparison.OrdinalIgnoreCase)
+                || normalizedRuntimeDir.Contains(@"\dotnet\shared\", StringComparison.OrdinalIgnoreCase))
+            {
+                return AppDistributionEdition.Lite;
+            }
+        }
+
+        return AppDistributionEdition.SelfContained;
     }
 }
 

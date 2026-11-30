@@ -26,8 +26,9 @@ internal static class Program
 
     private static async Task<int> Main()
     {
-        // 严禁单元测试中构造 MainViewModel 时读写生产 mcp-settings.json 或覆盖运行中主程序的 mcp-session.dat
+        // 严禁单元测试中构造 MainViewModel 时读写生产 mcp-settings.json、覆盖 mcp-session.dat 或发起外网更新检测
         AiAssistantViewModel.SuppressAutoInitializeMcpHostForTests = true;
+        MainViewModel.SuppressAutoUpdateCheckForTests = true;
 
         var results = new List<GroupResult>
         {
@@ -45,7 +46,8 @@ internal static class Program
             await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),
             await RunGroupAsync("VerificationAndProgressCases", VerificationAndProgressCases.RunAsync),
             await RunGroupAsync("Phase4McpCases", Phase4McpCases.RunAsync),
-            RunGroup("AppStateDirectoryCases", AppStateDirectoryCases.Run)
+            RunGroup("AppStateDirectoryCases", AppStateDirectoryCases.Run),
+            await RunGroupAsync("AppUpdateCases", AppUpdateCases.RunAsync)
         };
 
         int totalPassed = results.Sum(r => r.Passed);
