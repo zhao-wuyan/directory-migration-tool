@@ -16,23 +16,29 @@ param(
     [switch]$SkipVersionIncrement,
 
     [Parameter(Mandatory=$false)]
+    [Alias("v")]
+    [string]$CustomVersion = "",
+
+    [Parameter(Mandatory=$false)]
     [Alias("h")]
     [switch]$Help
 )
 
 function Show-PublishHelp {
-    Write-Host "Usage: .\publish.ps1 [-Mode|-m <all|selfcontained|lite|both|debug>] [-s|-SkipVersionIncrement] [-h|-Help]" -ForegroundColor Cyan
+    Write-Host "Usage: .\publish.ps1 [-Mode|-m <all|selfcontained|lite|both|debug>] [-s|-SkipVersionIncrement] [-CustomVersion|-v <X.Y.Z>] [-h|-Help]" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "Options:" -ForegroundColor Yellow
-    Write-Host "  -Mode, -m <value>         选择发布模式 (all/selfcontained/lite/both/debug)" -ForegroundColor White
-    Write-Host "  -s, -SkipVersionIncrement  跳过版本号自增 (调试场景推荐启用)" -ForegroundColor White
-    Write-Host "  -h, -Help                 显示此帮助信息并退出" -ForegroundColor White
+    Write-Host "  -Mode, -m <value>           选择发布模式 (all/selfcontained/lite/both/debug)" -ForegroundColor White
+    Write-Host "  -s, -SkipVersionIncrement    跳过版本号自增 (调试场景推荐启用)" -ForegroundColor White
+    Write-Host "  -CustomVersion, -v <X.Y.Z>   使用自定义版本号打包（不修改仓库文件，适合本地测更新）" -ForegroundColor White
+    Write-Host "  -h, -Help                    显示此帮助信息并退出" -ForegroundColor White
     Write-Host ""
     Write-Host "示例:" -ForegroundColor Yellow
     Write-Host "  .\publish.ps1                          # 默认发布自包含版本" -ForegroundColor Gray
     Write-Host "  .\publish.ps1 -Mode lite               # 发布轻量框架依赖版本" -ForegroundColor Gray
     Write-Host "  .\publish.ps1 -Mode both               # 同时发布两个版本" -ForegroundColor Gray
     Write-Host "  .\publish.ps1 -Mode debug -s           # 发布带控制台的调试版本" -ForegroundColor Gray
+    Write-Host "  .\publish.ps1 -Mode lite -v 2.0.1      # 临时以 v2.0.1 打包轻量版测更新（自动还原仓库版本文件）" -ForegroundColor Gray
 }
 
 if ($Help) {
@@ -59,30 +65,65 @@ $versionData = Get-Content $versionFile -Encoding UTF8 -Raw | ConvertFrom-Json
 $currentVersion = "$($versionData.major).$($versionData.minor).$($versionData.patch)"
 Write-Host "Current version: $currentVersion" -ForegroundColor Green
 
-# Increment patch version unless skipped
-$newVersion = $currentVersion
-$shouldIncrementVersion = (-not $SkipVersionIncrement) -and ($modeLower -ne "debug")
+$managedProjectFiles = @(
+    "MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj",
+    "MoveFolder.McpBridge\MoveFolder.McpBridge.csproj"
+)
+$isCustomVersionBuild = -not [string]::IsNullOrWhiteSpace($CustomVersion)
+$fileBackups = @{}
 
-if ($shouldIncrementVersion) {
-    $versionData.patch++
-    $newVersion = "$($versionData.major).$($versionData.minor).$($versionData.patch)"
-    Write-Host "New version: $newVersion" -ForegroundColor Cyan
-    
-    # Save updated version
-    $versionData | ConvertTo-Json | Set-Content $versionFile -Encoding UTF8
-    Write-Host "Version file updated" -ForegroundColor Green
-} else {
-    if ($SkipVersionIncrement) {
-        Write-Host "Skipping version increment, using current version: $newVersion" -ForegroundColor Yellow
+if ($isCustomVersionBuild) {
+    $trimmedCustom = $CustomVersion.Trim()
+    if ($trimmedCustom -notmatch '^[vV]?(\d+)\.(\d+)\.(\d+)$') {
+        Write-Error "Invalid -CustomVersion '$CustomVersion'. Expected format: X.Y.Z or vX.Y.Z (e.g. 2.0.1)"
+        exit 1
     }
-    if ($modeLower -eq "debug") {
-        Write-Host "Debug mode selected, version number not incremented" -ForegroundColor Yellow
+
+    $customMajor = [int]$matches[1]
+    $customMinor = [int]$matches[2]
+    $customPatch = [int]$matches[3]
+    $newVersion = "$customMajor.$customMinor.$customPatch"
+    Write-Host "Custom version mode enabled: v$newVersion (version.json & .csproj will be restored automatically)" -ForegroundColor Magenta
+
+    # 备份原始字节，确保打包结束后（含异常退出）无损还原，不污染工作区
+    foreach ($backupTarget in (@($versionFile) + $managedProjectFiles)) {
+        if (Test-Path $backupTarget) {
+            $fullBackupPath = (Resolve-Path $backupTarget).Path
+            $fileBackups[$fullBackupPath] = [System.IO.File]::ReadAllBytes($fullBackupPath)
+        }
+    }
+
+    $versionData.major = $customMajor
+    $versionData.minor = $customMinor
+    $versionData.patch = $customPatch
+    $versionData | ConvertTo-Json | Set-Content $versionFile -Encoding UTF8
+} else {
+    # Increment patch version unless skipped
+    $newVersion = $currentVersion
+    $shouldIncrementVersion = (-not $SkipVersionIncrement) -and ($modeLower -ne "debug")
+
+    if ($shouldIncrementVersion) {
+        $versionData.patch++
+        $newVersion = "$($versionData.major).$($versionData.minor).$($versionData.patch)"
+        Write-Host "New version: $newVersion" -ForegroundColor Cyan
+        
+        # Save updated version
+        $versionData | ConvertTo-Json | Set-Content $versionFile -Encoding UTF8
+        Write-Host "Version file updated" -ForegroundColor Green
+    } else {
+        if ($SkipVersionIncrement) {
+            Write-Host "Skipping version increment, using current version: $newVersion" -ForegroundColor Yellow
+        }
+        if ($modeLower -eq "debug") {
+            Write-Host "Debug mode selected, version number not incremented" -ForegroundColor Yellow
+        }
     }
 }
 
+try {
 # Always update .csproj files to sync with version.json
 Write-Host "Updating project files with version $newVersion..." -ForegroundColor Yellow
-foreach ($csprojFile in @("MoveWithSymlinkWPF\MoveWithSymlinkWPF.csproj", "MoveFolder.McpBridge\MoveFolder.McpBridge.csproj")) {
+foreach ($csprojFile in $managedProjectFiles) {
     if (Test-Path $csprojFile) {
         $csprojContent = Get-Content $csprojFile -Encoding UTF8 -Raw
         $csprojContent = $csprojContent -replace '<Version>[\d.]+</Version>', "<Version>$newVersion</Version>"
@@ -409,6 +450,17 @@ Write-Host ""
 Write-Host "  # 不增加版本号:" -ForegroundColor White
 Write-Host "  .\publish.ps1 -s" -ForegroundColor Gray
 Write-Host ""
+Write-Host "  # 使用自定义版本号打包（不污染仓库，适合本地测更新）:" -ForegroundColor White
+Write-Host "  .\publish.ps1 -Mode lite -v 2.0.1" -ForegroundColor Gray
+Write-Host ""
 Write-Host "  # 查看脚本帮助:" -ForegroundColor White
 Write-Host "  .\publish.ps1 -h" -ForegroundColor Gray
 Write-Host ""
+} finally {
+    if ($isCustomVersionBuild -and $fileBackups.Count -gt 0) {
+        foreach ($entry in $fileBackups.GetEnumerator()) {
+            [System.IO.File]::WriteAllBytes($entry.Key, $entry.Value)
+        }
+        Write-Host "Restored original version.json and .csproj files (custom version build left workspace clean)." -ForegroundColor Cyan
+    }
+}

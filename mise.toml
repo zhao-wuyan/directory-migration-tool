@@ -21,3 +21,11 @@ run = "$ErrorActionPreference = 'Stop'; & ./publish.ps1 -Mode both"
 [tasks."package:debug"]
 description = "打包带控制台的 Debug 版本（不递增版本号）"
 run = "$ErrorActionPreference = 'Stop'; & ./publish.ps1 -Mode debug"
+
+[tasks."package:custom"]
+description = "使用自定义版本号打包（自动还原仓库版本文件，适合本地测更新）"
+usage = '''
+arg "<version>" help="自定义版本号，例如 2.0.1 或 v2.0.1"
+flag "-m --mode <mode>" help="打包模式：selfcontained / lite / both / debug" default="lite"
+'''
+run = "$ErrorActionPreference = 'Stop'; & ./publish.ps1 -Mode $env:usage_mode -CustomVersion $env:usage_version"
