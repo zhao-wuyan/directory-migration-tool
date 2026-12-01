@@ -1,40 +1,40 @@
 {
   "repo": "zhao-wuyan/ShiftSpaceTool",
-  "version": "v2.1.0",
-  "name": "v2.1.0",
-  "publishedAt": "2026-11-30T15:27:07Z",
-  "publishedDate": "2026-11-30",
-  "htmlUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/tag/v2.1.0",
+  "version": "v2.1.1",
+  "name": "v2.1.1",
+  "publishedAt": "2026-12-01T11:03:31Z",
+  "publishedDate": "2026-12-01",
+  "htmlUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/tag/v2.1.1",
   "atomgitUrl": "https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases",
   "fullAsset": {
-    "name": "ShiftSpace-v2.1.0.exe",
-    "sizeBytes": 65471574,
-    "sizeLabel": "62.4 MB",
-    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.0/ShiftSpace-v2.1.0.exe"
+    "name": "ShiftSpace-v2.1.1.exe",
+    "sizeBytes": 65513951,
+    "sizeLabel": "62.5 MB",
+    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.1/ShiftSpace-v2.1.1.exe"
   },
   "liteAsset": {
-    "name": "ShiftSpace-v2.1.0-lite.exe",
-    "sizeBytes": 7900820,
-    "sizeLabel": "7.5 MB",
-    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.0/ShiftSpace-v2.1.0-lite.exe"
+    "name": "ShiftSpace-v2.1.1-lite.exe",
+    "sizeBytes": 8037012,
+    "sizeLabel": "7.7 MB",
+    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.1/ShiftSpace-v2.1.1-lite.exe"
   },
   "highlights": [
     {
-      "title": "独立 Docker 清理分类",
-      "detail": "支持扫描并清理悬空镜像、未使用镜像、构建缓存、已停止容器及未挂载数据卷，补充 VHDX 空间占用诊断与高风险确认提示。"
+      "title": "13 类语言构建产物精准清理",
+      "detail": "基于同级项目锚点识别 Java、Node.js、.NET、Rust 等 13 类常见项目编译产物，支持多模块 Maven 展示名、活跃项目保护…"
     },
     {
-      "title": "Maven / npm 私有依赖默认保护",
-      "detail": "自动识别包缓存来源，默认保护本地安装、私有仓库及来源不明依赖；支持在清理确认中显式包含，且包含后严格仅走同卷隔离、绝不直接永久删除。"
+      "title": "运行时与包工具目录零误伤",
+      "detail": "自动识别并排除 npm、Bun、Cargo、JVM 等工具缓存、全局依赖及 SDK 运行时目录，跳过隐藏点目录与 Java 标准源码子树。"
     },
     {
-      "title": "全面支持 >260 字符超长路径",
-      "detail": "在应用清单启用 longPathAware，并将文件复制、ACL 读写、符号链接与 ADS 枚举链路全面切换至扩展路径…"
+      "title": "全新 Fluent 编译产物设置体验",
+      "detail": "左侧「软件与开发者缓存」卡片新增标准 Lucide 齿轮快捷设置入口；设置弹窗全面升级为 Fluent 胶囊开关、圆角分段阈值选择与细胶囊滚动条。"
     },
     {
-      "title": "还原模式与目录遍历提速",
-      "detail": "还原扫描改为统计数据实体目录并校核源盘空间，修复符号链接源被拒扫及按钮状态异常；目录枚举与统计切换为介质感知并发遍历，显著优化窄根宽目录树扫描耗时。"
+      "title": "Windows 11/WPF 风格交互沙盒",
+      "detail": "全新上线官方站点与模块化桌面沙盒演示，通过 11 幕真实剧本直观呈现扫描迁移、清理隔离、手动还原/修复、AI 思考滑块/MCP 审阅及备份释放全流程。"
     }
   ],
-  "generatedAt": "2026-12-01T00:40:22.402Z"
+  "generatedAt": "2026-12-01T11:05:30.000Z"
 }

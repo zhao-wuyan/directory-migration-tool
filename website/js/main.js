@@ -38,8 +38,19 @@ const TIER_DATA = {
       { name: 'AI 疑似残留目录（规则库外）', sub: '经人工审阅导入后仅允许移入同卷隔离区', tag: '仅限同卷隔离', cls: 'amber' }
     ]
   },
+  build: {
+    title: 'v2.1.1 新增 · 多语言项目编译产物安全清理',
+    badgeClass: 'blue',
+    badgeText: '同级锚点 + 双重指纹拦截',
+    desc: '基于同级项目锚点精准识别 13 类语言构建产物；支持自定义代码目录与排除目录，活跃项目默认受保护，全流程整目录同卷隔离可一键恢复。',
+    items: [
+      { name: '13 类构建产物（Maven / Gradle / .NET / Rust / 前端等）', sub: '支持 3 层嵌套工作区、多模块 Maven 展示名与逐项目明细勾选', tag: '整目录同卷隔离', cls: 'green' },
+      { name: '活跃项目与父级 Git 活跃度保护', sub: '默认跳过近期修改项目；项目锚点智能发现与非 NTFS 卷默认关闭', tag: '按需精准扫描', cls: 'blue' },
+      { name: '工具运行时与桌面软件指纹双重拦截', sub: '动态排除 npm/Bun/Cargo/JVM 路径，拦截 Electron 与 JetBrains IDE', tag: '扫描+执行双核验', cls: 'amber' }
+    ]
+  },
   docker: {
-    title: 'v2.1.0 新增 · Docker 独立资源清理',
+    title: 'Docker 独立资源清理',
     badgeClass: 'blue',
     badgeText: '冻结快照精准删除',
     desc: '按冻结快照逐项删除目标 Docker 资源，严格保留运行中或被引用的容器、镜像与数据卷，并补充 VHDX 空间占用诊断。',

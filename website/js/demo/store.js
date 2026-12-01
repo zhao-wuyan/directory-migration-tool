@@ -237,6 +237,23 @@ export const INITIAL_CLEANUP_ITEMS = [
     ]
   },
   {
+    id: 'dev-build-artifacts',
+    category: 'dev',
+    title: '项目编译产物（Java / .NET / Rust / 前端等）',
+    subtitle: '基于同级项目锚点识别 13 类构建目录；默认跳过活跃项目、运行时目录与桌面软件指纹。',
+    tier: 2,
+    tierText: '按需清理',
+    disks: ['D:'],
+    sizeGb: 5.42,
+    channel: '整目录同卷隔离可恢复 · 左侧齿轮可配置',
+    safetyNote: '扫描与执行前双重校验同级项目锚点及桌面软件/Electron/IDE 指纹，排除 npm/Bun/Cargo/JVM 运行时与近期活跃项目，整目录移入同卷隔离区随时可恢复。',
+    hits: [
+      { name: 'D:\\Code\\order-platform [order-api]\\target', meta: 'Maven · 2.14 GB' },
+      { name: 'D:\\Code\\shiftspace\\MigrationCore\\obj & bin', meta: '.NET · 1.86 GB' },
+      { name: 'D:\\Code\\web-portal\\.next', meta: 'Next.js · 1.42 GB' }
+    ]
+  },
+  {
     id: 'sys-winsxs',
     category: 'system',
     title: '被取代的 WinSxS 组件（标准模式）',
@@ -549,7 +566,15 @@ function createInitialState() {
       executing: false,
       execProgress: 0,
       quarantine: INITIAL_QUARANTINE.map((q) => ({ ...q })),
-      aiResidualCount: 3
+      aiResidualCount: 3,
+      buildSettingsOpen: false,
+      buildSettings: {
+        smartDiscovery: false,
+        scanNonNtfs: false,
+        activeDays: 7,
+        customDirs: ['D:\\Code'],
+        excludeDirs: ['D:\\Code\\active-prod']
+      }
     },
 
     // 3. Manual Mode (4 real steps)
@@ -877,6 +902,31 @@ export class DemoStore {
     const b = this.state.cleanup.quarantine.find((q) => q.id === batchId);
     if (!b) return;
     b.checked = !b.checked;
+    this.emit();
+  }
+
+  openBuildSettingsModal(open = true) {
+    this.state.cleanup.buildSettingsOpen = open;
+    this.emit();
+  }
+
+  toggleBuildSetting(key) {
+    if (key !== 'smartDiscovery' && key !== 'scanNonNtfs') return;
+    this.state.cleanup.buildSettings[key] = !this.state.cleanup.buildSettings[key];
+    this.emit();
+  }
+
+  setBuildActiveDays(days) {
+    const n = Number(days);
+    if (![3, 7, 14].includes(n)) return;
+    this.state.cleanup.buildSettings.activeDays = n;
+    this.emit();
+  }
+
+  saveBuildSettings() {
+    this.state.cleanup.buildSettingsOpen = false;
+    this.state.cleanup.selectedItemId = 'dev-build-artifacts';
+    this.showToast('已保存编译产物扫描配置，并局部刷新项目构建产物与 AI 诊断快照', 'success');
     this.emit();
   }
 

@@ -176,3 +176,74 @@ export function renderBackupConfirmModal(store) {
     </div>
   `;
 }
+
+export function renderBuildArtifactSettingsModal(store) {
+  const { cleanup } = store.getState();
+  if (!cleanup.buildSettingsOpen) return '';
+  const cfg = cleanup.buildSettings;
+
+  return `
+    <div class="ss-modal-backdrop" id="demoBuildSettingsModal" data-action="close-modal-backdrop">
+      <div class="ss-modal-window md" role="dialog" aria-modal="true" aria-label="项目编译产物扫描设置">
+        <div class="ss-modal-titlebar">
+          <div class="ss-modal-tb-left">
+            <img src="assets/app-icon.svg" alt="" width="15" height="15">
+            <span>项目编译产物安全清理设置（v2.1.1 Fluent UI）</span>
+          </div>
+          <button type="button" class="ss-modal-close-x" data-action="clean-close-build-settings" aria-label="关闭设置窗">${icon('x')}</button>
+        </div>
+
+        <div class="ss-modal-body bs-modal-body">
+          <div class="bs-setting-row" data-action="clean-toggle-build-setting" data-key="smartDiscovery">
+            <div class="bs-setting-copy">
+              <strong>启用项目锚点智能发现（默认关闭）</strong>
+              <span>开启后在常见工作区按同级项目锚点（pom.xml / package.json / Cargo.toml / *.csproj 等）自动发现 13 类构建产物；自定义代码目录始终精准扫描。</span>
+            </div>
+            <span class="ss-switch ${cfg.smartDiscovery ? 'is-on' : ''}" role="switch" aria-checked="${cfg.smartDiscovery}"><span></span></span>
+          </div>
+
+          <div class="bs-setting-row" data-action="clean-toggle-build-setting" data-key="scanNonNtfs">
+            <div class="bs-setting-copy">
+              <strong>智能发现包含非 NTFS 卷（ReFS / Dev Drive / exFAT）</strong>
+              <span>默认关闭以减少外置盘扫描开销；按物理盘号严格单路限流。</span>
+            </div>
+            <span class="ss-switch ${cfg.scanNonNtfs ? 'is-on' : ''}" role="switch" aria-checked="${cfg.scanNonNtfs}"><span></span></span>
+          </div>
+
+          <div class="bs-segment-box">
+            <div class="bs-segment-head">
+              <strong>活跃项目保护阈值（含父级 Git 活跃度检测）</strong>
+              <span>近期修改过的项目构建目录默认跳过</span>
+            </div>
+            <div class="bs-seg-pills">
+              ${[3, 7, 14].map((d) => `
+                <button type="button" class="ss-filter-pill ${cfg.activeDays === d ? 'is-active' : ''}" data-action="clean-set-build-days" data-days="${d}">
+                  近 ${d} 天内跳过
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="bs-dirs-grid">
+            <div class="ss-card bs-dir-card">
+              <div class="bs-dir-lbl">自定义代码目录（支持 3 层嵌套工作区）</div>
+              ${cfg.customDirs.map((dir) => `<div class="bs-dir-item mono">${escapeHtml(dir)}</div>`).join('')}
+            </div>
+            <div class="ss-card bs-dir-card">
+              <div class="bs-dir-lbl">排除目录（叠加运行时与桌面软件指纹拦截）</div>
+              ${cfg.excludeDirs.map((dir) => `<div class="bs-dir-item mono">${escapeHtml(dir)}</div>`).join('')}
+            </div>
+          </div>
+
+          <div class="bak-modal-foot">
+            <span class="bs-foot-note">${icon('shieldCheck', 'ss-ico xs')} 整目录同卷隔离可一键恢复 · 自动排除 npm/Bun/Cargo/JVM 与 Electron/IDE</span>
+            <div class="rev-foot-btns">
+              <button type="button" class="ss-btn secondary sm" data-action="clean-close-build-settings">取消</button>
+              <button type="button" class="ss-btn primary sm" data-action="clean-save-build-settings">保存并刷新编译产物</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}

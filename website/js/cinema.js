@@ -14,7 +14,7 @@ import { renderCleanupView } from './demo/views/cleanup.js';
 import { renderManualView } from './demo/views/manual.js';
 import { renderAiCenterView } from './demo/views/aiCenter.js';
 import { renderBackupCenterView } from './demo/views/backupCenter.js';
-import { renderAiReviewModal, renderBackupConfirmModal } from './demo/views/modals.js';
+import { renderAiReviewModal, renderBackupConfirmModal, renderBuildArtifactSettingsModal } from './demo/views/modals.js';
 import { DEMO_MODULES, DEMO_ACTS, TOTAL_DURATION } from './demo/script.js';
 
 const APP_BASE_WIDTH = 1120;
@@ -39,7 +39,7 @@ function formatTime(sec) {
 
 function getReleaseVersionText() {
   const el = document.querySelector('[data-release-version]');
-  return (el && el.textContent.trim()) || 'v2.1.0';
+  return (el && el.textContent.trim()) || 'v2.1.1';
 }
 
 export function initProductCinema() {
@@ -291,6 +291,7 @@ export function initProductCinema() {
         ${renderActivePageHtml()}
         ${renderAiReviewModal(store)}
         ${renderBackupConfirmModal(store)}
+        ${renderBuildArtifactSettingsModal(store)}
         ${toastHtml}
       </div>
 
@@ -700,6 +701,21 @@ export function initProductCinema() {
       case 'clean-execute':
         store.executeCleanupNow();
         break;
+      case 'clean-open-build-settings':
+        store.openBuildSettingsModal(true);
+        break;
+      case 'clean-close-build-settings':
+        store.openBuildSettingsModal(false);
+        break;
+      case 'clean-toggle-build-setting':
+        store.toggleBuildSetting(actionEl.dataset.key);
+        break;
+      case 'clean-set-build-days':
+        store.setBuildActiveDays(actionEl.dataset.days);
+        break;
+      case 'clean-save-build-settings':
+        store.saveBuildSettings();
+        break;
       case 'quar-toggle-check':
         store.toggleQuarantineCheck(actionEl.dataset.id);
         break;
@@ -795,6 +811,7 @@ export function initProductCinema() {
       case 'close-modal-backdrop':
         store.openAiReviewModal(false);
         store.closeBackupConfirmModal();
+        store.openBuildSettingsModal(false);
         break;
       default:
         break;

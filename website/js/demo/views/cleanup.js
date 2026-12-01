@@ -181,10 +181,15 @@ function renderRulesSubView(store) {
               ${icon('refresh')}
               <div><strong>系统更新与组件回收</strong><span>${calcCatTotal('system').toFixed(2)} GB · 官方接口</span></div>
             </button>
-            <button type="button" class="clean-cat-btn ${cleanup.category === 'dev' ? 'is-active' : ''}" data-action="clean-set-cat" data-cat="dev">
-              ${icon('layers')}
-              <div><strong>软件与开发者缓存</strong><span>${calcCatTotal('dev').toFixed(2)} GB · 私有源护航</span></div>
-            </button>
+            <div class="clean-cat-row ${cleanup.category === 'dev' ? 'is-active' : ''}">
+              <button type="button" class="clean-cat-btn clean-cat-main ${cleanup.category === 'dev' ? 'is-active' : ''}" data-action="clean-set-cat" data-cat="dev">
+                ${icon('layers')}
+                <div><strong>软件与开发者缓存</strong><span>${calcCatTotal('dev').toFixed(2)} GB · 含编译产物</span></div>
+              </button>
+              <button type="button" class="clean-cat-gear" id="demoOpenBuildSettingsBtn" data-action="clean-open-build-settings" title="配置项目编译产物扫描（自定义代码目录 / 活跃保护）" aria-label="配置项目编译产物扫描">
+                ${icon('settings', 'ss-ico sm')}
+              </button>
+            </div>
             <button type="button" class="clean-cat-btn is-caution ${cleanup.category === 'caution' ? 'is-active' : ''}" data-action="clean-set-cat" data-cat="caution">
               ${icon('alertTriangle')}
               <div><strong>谨慎清理项（需展开）</strong><span>${calcCatTotal('caution').toFixed(2)} GB · 附风险说明</span></div>

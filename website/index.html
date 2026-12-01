@@ -46,7 +46,7 @@
             <span data-gh-star-count></span>
           </span>
         </a>
-        <a href="#download" class="btn btn-primary btn-sm">下载 <span data-release-version>v2.1.0</span></a>
+        <a href="#download" class="btn btn-primary btn-sm">下载 <span data-release-version>v2.1.1</span></a>
         <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="展开导航菜单" aria-expanded="false">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <line x1="4" y1="7" x2="20" y2="7"/>
@@ -63,7 +63,7 @@
       <a href="#safety">L0–L3 安全</a>
       <a href="#ai-mcp">AI / MCP</a>
       <a href="#gallery">真实界面</a>
-      <a href="#download">下载 <span data-release-version>v2.1.0</span></a>
+      <a href="#download">下载 <span data-release-version>v2.1.1</span></a>
       <a href="#faq">常见问题</a>
     </div>
   </header>
@@ -84,7 +84,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" y1="15" x2="12" y2="3"/>
               </svg>
-              <span>下载完整版 <span data-release-version>v2.1.0</span></span>
+              <span>下载完整版 <span data-release-version>v2.1.1</span></span>
             </a>
             <a href="https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -95,7 +95,7 @@
               <span>国内 AtomGit 加速</span>
             </a>
           </div>
-          <p class="hero-meta"><span data-release-version>v2.1.0</span> MIT 开源免费 · Windows 10/11 免安装双击即用 · <a href="https://github.com/zhao-wuyan/ShiftSpaceTool" target="_blank" rel="noopener noreferrer" class="hero-star-link">去 GitHub 点颗 Star ⭐</a> </p>
+          <p class="hero-meta"><span data-release-version>v2.1.1</span> MIT 开源免费 · Windows 10/11 免安装双击即用 · <a href="https://github.com/zhao-wuyan/ShiftSpaceTool" target="_blank" rel="noopener noreferrer" class="hero-star-link">去 GitHub 点颗 Star ⭐</a> </p>
         </div>
       </div>
 
@@ -222,15 +222,19 @@
             </div>
           </article>
 
-          <!-- Panel 2: Interactive 3-Tier Cleanup + Docker & Maven/npm Protection -->
+          <!-- Panel 2: Interactive 3-Tier Cleanup + Docker, Maven/npm & Build Artifacts Protection -->
           <article class="workflow-panel reversed">
             <div class="workflow-copy">
-              <h3>三档分级安全清理，开发缓存默认护航</h3>
-              <p>内置声明式规则库覆盖系统临时、显卡着色器、Windows 更新、浏览器、IDE、开发者包管理器及 v2.1.0 全新独立 Docker 资源清理，支持跨盘探测与分桶并发扫描。</p>
+              <h3>三档分级安全清理，开发缓存与编译产物护航</h3>
+              <p>内置声明式规则库覆盖系统临时、显卡着色器、Windows 更新、浏览器、IDE、开发者包管理器、独立 Docker 资源清理，以及 v2.1.1 全新多语言项目编译产物安全清理，支持跨盘探测与按盘限流并发扫描。</p>
               <ul class="spec-list">
                 <li>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span><strong>双通道隔离架构</strong>：文件缓存默认原子移入同卷受 ACL 保护的<strong>隔离区</strong>随时可一键还原；系统组件仅走 DISM 等白名单官方接口并显示实时进度。</span>
+                  <span><strong>双通道隔离架构</strong>：文件缓存与编译产物默认原子移入同卷受 ACL 保护的<strong>隔离区</strong>随时可一键还原；系统组件仅走 DISM 等白名单官方接口并显示实时进度。</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><strong>多语言项目编译产物清理（v2.1.1）</strong>：基于同级项目锚点识别 Java、Node.js、.NET、Rust 等 13 类构建目录，默认保护活跃项目（含父级 Git 活跃度）、排除 npm/Bun/Cargo/JVM 运行时并双重拦截桌面软件与 IDE 指纹。</span>
                 </li>
                 <li>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
@@ -238,7 +242,7 @@
                 </li>
                 <li>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span><strong>Docker 冻结快照清理（v2.1.0）</strong>：按冻结快照精准清理悬空镜像、构建缓存、已停止容器与未挂载卷，绝不碰运行中资源。</span>
+                  <span><strong>Docker 冻结快照清理</strong>：按冻结快照精准清理悬空镜像、构建缓存、已停止容器与未挂载卷，绝不碰运行中资源。</span>
                 </li>
               </ul>
             </div>
@@ -248,6 +252,7 @@
                 <button type="button" class="tier-tab is-active" data-tier="t1" role="tab" aria-selected="true">1 档建议清理</button>
                 <button type="button" class="tier-tab" data-tier="t2" role="tab" aria-selected="false">2 档按需清理</button>
                 <button type="button" class="tier-tab" data-tier="t3" role="tab" aria-selected="false">3 档谨慎清理</button>
+                <button type="button" class="tier-tab" data-tier="build" role="tab" aria-selected="false">编译产物 (v2.1.1)</button>
                 <button type="button" class="tier-tab" data-tier="docker" role="tab" aria-selected="false">Docker 专项</button>
               </div>
               <div class="tier-detail-box" id="tierDetailBox"></div>
@@ -539,7 +544,7 @@
     <section class="page-section" id="download">
       <div class="container">
         <div class="section-header centered">
-          <h2 class="section-title">获取清移空间助手 <span data-release-version>v2.1.0</span></h2>
+          <h2 class="section-title">获取清移空间助手 <span data-release-version>v2.1.1</span></h2>
           <p class="section-desc">开源免费、单文件免安装、双击即用。应用内置 GitHub 优先 + AtomGit 自动降级的双源版本检测与形态严格匹配更新。</p>
         </div>
 
@@ -548,7 +553,7 @@
             <div>
               <div class="download-card-head">
                 <h3>完整版（自包含单文件）</h3>
-                <span class="sc-pill blue tabular" data-release-full-size>推荐 · 62.4 MB</span>
+                <span class="sc-pill blue tabular" data-release-full-size>推荐 · 62.5 MB</span>
               </div>
               <p>内置完整 .NET 10 运行时与 NativeAOT <span class="mono">ShiftSpace.McpBridge.exe</span>，下载后无需配置任何环境，直接双击即可运行。</p>
               <ul class="download-meta-list">
@@ -567,7 +572,7 @@
               </ul>
             </div>
             <div class="download-actions">
-              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" data-release-full-link>直接下载完整版 <span data-release-version>v2.1.0</span></a>
+              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg" data-release-full-link>直接下载完整版 <span data-release-version>v2.1.1</span></a>
               <a href="https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">AtomGit 国内镜像</a>
             </div>
           </div>
@@ -576,7 +581,7 @@
             <div>
               <div class="download-card-head">
                 <h3>轻量版（框架依赖）</h3>
-                <span class="sc-pill green tabular" data-release-lite-size>体积更小 · 7.5 MB</span>
+                <span class="sc-pill green tabular" data-release-lite-size>体积更小 · 7.7 MB</span>
               </div>
               <p>适合本机已安装或愿意安装 .NET 10.0 Desktop Runtime (x64) 的开发者与极客用户，所有功能与完整版完全一致。</p>
               <div class="winget-bar">
@@ -595,7 +600,7 @@
               </ul>
             </div>
             <div class="download-actions">
-              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" data-release-lite-link>直接下载轻量版 <span data-release-version>v2.1.0</span></a>
+              <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" data-release-lite-link>直接下载轻量版 <span data-release-version>v2.1.1</span></a>
               <a href="https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg" data-release-page-link>查看 Release 详情</a>
             </div>
           </div>
@@ -603,14 +608,14 @@
 
         <div class="release-notes-strip">
           <div class="release-ver-col">
-            <strong class="tabular"><span data-release-version>v2.1.0</span> 更新亮点</strong>
-            <span class="tabular" data-release-date-line>2026-11-30 · MIT License</span>
+            <strong class="tabular"><span data-release-version>v2.1.1</span> 更新亮点</strong>
+            <span class="tabular" data-release-date-line>2026-12-01 · MIT License</span>
           </div>
           <ul class="release-bullets" id="releaseHighlightsList">
-            <li><strong>独立 Docker 清理分类</strong>：支持扫描并清理悬空镜像、未使用镜像、构建缓存、已停止容器及未挂载数据卷。</li>
-            <li><strong>Maven / npm 私有依赖默认保护</strong>：自动识别包缓存来源，默认保护本地安装、私有仓库及来源不明依赖。</li>
-            <li><strong>全面支持 &gt;260 字符超长路径</strong>：启用 longPathAware 扩展路径全链路护航，修复深层目录迁移与核对失败。</li>
-            <li><strong>还原模式与目录遍历提速</strong>：切换介质感知并发遍历，DISM 系统组件清理新增实时进度与耗时反馈。</li>
+            <li><strong>13 类语言构建产物精准清理</strong>：基于同级项目锚点识别 Java、Node.js、.NET、Rust 等常见项目编译产物，支持活跃项目保护与逐项目勾选清理。</li>
+            <li><strong>运行时与包工具目录零误伤</strong>：自动排除 npm、Bun、Cargo、JVM 运行时目录，并双重拦截桌面软件、Electron 与 JetBrains IDE 指纹。</li>
+            <li><strong>全新 Fluent 编译产物设置体验</strong>：左侧开发者缓存卡片新增标准 Lucide 齿轮快捷入口，设置窗与明细搜索弹窗全面升级联动。</li>
+            <li><strong>官方站点与可交互产品剧场</strong>：上线 Windows 11/WPF 风格桌面沙盒演示，接入 GitHub 最新 Release 自动同步。</li>
           </ul>
         </div>
 
@@ -686,6 +691,16 @@
             </summary>
             <div class="faq-answer">
               <strong>还原模式</strong>会把目标盘的数据完整复制回原路径并移除符号链接（同时把原目标目录改名留作还原备份，确认正常后再处理）；<strong>修复模式</strong>不拷贝数据，仅基于目标盘里已有的数据目录原地重建丢失或损坏的符号链接。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>项目编译产物清理会不会误删源码、活跃项目或已安装软件？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-answer">
+              不会。v2.1.1 的多语言项目编译产物清理仅在校验到同级项目锚点（如 <span class="mono">pom.xml</span>、<span class="mono">package.json</span>、<span class="mono">Cargo.toml</span>、<span class="mono">*.csproj</span> 等）后才纳入对应构建目录，且跳过隐藏点目录与 Java 标准源码子树；同时默认保护近期活跃项目（含父级 Git 活跃度）、自动排除 npm/Bun/Cargo/JVM 工具运行时目录，并在扫描与执行前双重拦截已安装桌面软件、Electron（<span class="mono">resources\app</span>）与 JetBrains IDE 指纹。此外「项目锚点智能发现」与「非 NTFS 卷发现」默认关闭，所有清理均采用整目录同卷隔离，随时可一键原位恢复。
             </div>
           </details>
 
