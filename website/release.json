@@ -1,0 +1,40 @@
+{
+  "repo": "zhao-wuyan/ShiftSpaceTool",
+  "version": "v2.1.0",
+  "name": "v2.1.0",
+  "publishedAt": "2026-11-30T15:27:07Z",
+  "publishedDate": "2026-11-30",
+  "htmlUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/tag/v2.1.0",
+  "atomgitUrl": "https://atomgit.com/zhao-wuyan/ShiftSpaceTool/releases",
+  "fullAsset": {
+    "name": "ShiftSpace-v2.1.0.exe",
+    "sizeBytes": 65471574,
+    "sizeLabel": "62.4 MB",
+    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.0/ShiftSpace-v2.1.0.exe"
+  },
+  "liteAsset": {
+    "name": "ShiftSpace-v2.1.0-lite.exe",
+    "sizeBytes": 7900820,
+    "sizeLabel": "7.5 MB",
+    "downloadUrl": "https://github.com/zhao-wuyan/ShiftSpaceTool/releases/download/v2.1.0/ShiftSpace-v2.1.0-lite.exe"
+  },
+  "highlights": [
+    {
+      "title": "独立 Docker 清理分类",
+      "detail": "支持扫描并清理悬空镜像、未使用镜像、构建缓存、已停止容器及未挂载数据卷，补充 VHDX 空间占用诊断与高风险确认提示。"
+    },
+    {
+      "title": "Maven / npm 私有依赖默认保护",
+      "detail": "自动识别包缓存来源，默认保护本地安装、私有仓库及来源不明依赖；支持在清理确认中显式包含，且包含后严格仅走同卷隔离、绝不直接永久删除。"
+    },
+    {
+      "title": "全面支持 >260 字符超长路径",
+      "detail": "在应用清单启用 longPathAware，并将文件复制、ACL 读写、符号链接与 ADS 枚举链路全面切换至扩展路径…"
+    },
+    {
+      "title": "还原模式与目录遍历提速",
+      "detail": "还原扫描改为统计数据实体目录并校核源盘空间，修复符号链接源被拒扫及按钮状态异常；目录枚举与统计切换为介质感知并发遍历，显著优化窄根宽目录树扫描耗时。"
+    }
+  ],
+  "generatedAt": "2026-12-01T00:40:22.402Z"
+}

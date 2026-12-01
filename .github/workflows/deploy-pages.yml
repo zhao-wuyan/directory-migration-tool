@@ -7,6 +7,12 @@ on:
     paths:
       - 'website/**'
       - '.github/workflows/deploy-pages.yml'
+      - '.github/scripts/generate-website-release.mjs'
+  release:
+    types: [published, edited]
+  workflow_run:
+    workflows: ['Release']
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -20,10 +26,19 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: master
+
+      - name: Sync latest release metadata into website/release.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node .github/scripts/generate-website-release.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6

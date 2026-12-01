@@ -192,7 +192,253 @@ function fallbackCopy(text, cb) {
   }
 }
 
+// 6. Dynamic Release Metadata Sync (Same-origin release.json + Live GitHub Latest API fallback)
+const RELEASE_CACHE_KEY = 'shiftspace_latest_release_v1';
+const RELEASE_CACHE_TTL_MS = 30 * 60 * 1000;
+const GITHUB_LATEST_API = 'https://api.github.com/repos/zhao-wuyan/ShiftSpaceTool/releases/latest';
+
+function parseSemverTuple(tag) {
+  const m = String(tag || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function compareSemver(a, b) {
+  const ta = parseSemverTuple(a);
+  const tb = parseSemverTuple(b);
+  if (!ta || !tb) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (ta[i] !== tb[i]) return ta[i] - tb[i];
+  }
+  return 0;
+}
+
+function formatSizeMB(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatUtc8Date(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(d.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function parseReleaseHighlights(body) {
+  if (!body) return [];
+  const lines = String(body).split(/\r?\n/);
+  const firstPerSection = [];
+  const all = [];
+  let sawInSection = false;
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^###\s+/.test(line)) {
+      sawInSection = false;
+      continue;
+    }
+    const m = line.match(/^[-*]\s+\*\*([^*]+)\*\*[：:]\s*(.+)$/);
+    if (m) {
+      const clean = (s) =>
+        String(s || '')
+          .replace(/`([^`]+)`/g, '$1')
+          .replace(/\*\*([^*]+)\*\*/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/\s+/g, ' ')
+          .trim();
+      let detail = clean(m[2]);
+      if (detail.length > 74) {
+        const cut = detail.slice(0, 74);
+        const stop = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('；'), cut.lastIndexOf('，'));
+        detail = stop >= 37 ? `${cut.slice(0, stop)}。` : `${cut.replace(/[（(][^)）]*$/, '').trimEnd()}…`;
+      }
+      const item = { title: clean(m[1]), detail };
+      all.push(item);
+      if (!sawInSection) {
+        firstPerSection.push(item);
+        sawInSection = true;
+      }
+    }
+  }
+
+  const picked = [...firstPerSection];
+  for (const item of all) {
+    if (picked.length >= 4) break;
+    if (!picked.some((p) => p.title === item.title)) picked.push(item);
+  }
+  return picked.slice(0, 4);
+}
+
+function normalizeGitHubRelease(rel) {
+  if (!rel || !rel.tag_name) return null;
+  const assets = Array.isArray(rel.assets) ? rel.assets : [];
+  const findAsset = (pred) => {
+    const a = assets.find(pred);
+    return a
+      ? {
+          name: a.name,
+          sizeBytes: a.size,
+          sizeLabel: formatSizeMB(a.size),
+          downloadUrl: a.browser_download_url
+        }
+      : null;
+  };
+  return {
+    version: rel.tag_name,
+    publishedDate: formatUtc8Date(rel.published_at),
+    htmlUrl: rel.html_url || 'https://github.com/zhao-wuyan/ShiftSpaceTool/releases/latest',
+    fullAsset: findAsset((a) => /\.exe$/i.test(a.name) && !/-lite\.exe$/i.test(a.name) && !/-debug\.exe$/i.test(a.name)),
+    liteAsset: findAsset((a) => /-lite\.exe$/i.test(a.name)),
+    highlights: parseReleaseHighlights(rel.body)
+  };
+}
+
+function applyReleaseMetadata(meta) {
+  if (!meta || !meta.version) return;
+
+  document.querySelectorAll('[data-release-version]').forEach((el) => {
+    el.textContent = meta.version;
+  });
+
+  if (meta.publishedDate) {
+    document.querySelectorAll('[data-release-date-line]').forEach((el) => {
+      el.textContent = `${meta.publishedDate} · MIT License`;
+    });
+  }
+
+  if (meta.htmlUrl) {
+    document.querySelectorAll('[data-release-page-link]').forEach((el) => {
+      el.href = meta.htmlUrl;
+    });
+  }
+
+  if (meta.fullAsset && meta.fullAsset.downloadUrl) {
+    document.querySelectorAll('[data-release-full-link]').forEach((el) => {
+      el.href = meta.fullAsset.downloadUrl;
+    });
+    if (meta.fullAsset.sizeLabel) {
+      document.querySelectorAll('[data-release-full-size]').forEach((el) => {
+        el.textContent = `推荐 · ${meta.fullAsset.sizeLabel}`;
+      });
+    }
+  }
+
+  if (meta.liteAsset && meta.liteAsset.downloadUrl) {
+    document.querySelectorAll('[data-release-lite-link]').forEach((el) => {
+      el.href = meta.liteAsset.downloadUrl;
+    });
+    if (meta.liteAsset.sizeLabel) {
+      document.querySelectorAll('[data-release-lite-size]').forEach((el) => {
+        el.textContent = `体积更小 · ${meta.liteAsset.sizeLabel}`;
+      });
+    }
+  }
+
+  const listEl = document.getElementById('releaseHighlightsList');
+  if (listEl && Array.isArray(meta.highlights) && meta.highlights.length > 0) {
+    listEl.replaceChildren(
+      ...meta.highlights.slice(0, 4).map((item) => {
+        const li = document.createElement('li');
+        const strong = document.createElement('strong');
+        strong.textContent = item.title;
+        li.appendChild(strong);
+        li.appendChild(document.createTextNode(`：${item.detail}`));
+        return li;
+      })
+    );
+  }
+}
+
+async function initDynamicRelease() {
+  let activeMeta = null;
+
+  // 1. Instant same-origin release.json built by GitHub Actions (zero rate-limit, firewall-safe)
+  try {
+    const res = await fetch('release.json', { cache: 'no-cache' });
+    if (res.ok) {
+      const localMeta = await res.json();
+      if (localMeta && localMeta.version) {
+        activeMeta = localMeta;
+        applyReleaseMetadata(localMeta);
+      }
+    }
+  } catch {
+    // Keep static HTML fallback silently
+  }
+
+  // 2. Check cached live GitHub Latest API result first
+  try {
+    const raw = localStorage.getItem(RELEASE_CACHE_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (cached && cached.ts && Date.now() - cached.ts < RELEASE_CACHE_TTL_MS && cached.data) {
+        if (!activeMeta || compareSemver(cached.data.version, activeMeta.version) >= 0) {
+          const merged = {
+            ...activeMeta,
+            ...cached.data,
+            fullAsset: cached.data.fullAsset || (activeMeta ? activeMeta.fullAsset : null),
+            liteAsset: cached.data.liteAsset || (activeMeta ? activeMeta.liteAsset : null),
+            highlights:
+              cached.data.highlights && cached.data.highlights.length
+                ? cached.data.highlights
+                : activeMeta
+                  ? activeMeta.highlights
+                  : []
+          };
+          applyReleaseMetadata(merged);
+        }
+        return;
+      }
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+
+  // 3. Background silent live check against GitHub Releases API (5s timeout)
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const resp = await fetch(GITHUB_LATEST_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller ? controller.signal : undefined
+    });
+    if (!resp.ok) return;
+    const liveMeta = normalizeGitHubRelease(await resp.json());
+    if (!liveMeta) return;
+
+    try {
+      localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), data: liveMeta }));
+    } catch {
+      // Ignore quota / privacy mode errors
+    }
+
+    if (!activeMeta || compareSemver(liveMeta.version, activeMeta.version) >= 0) {
+      const isSameVersion = activeMeta && compareSemver(liveMeta.version, activeMeta.version) === 0;
+      const merged = {
+        ...activeMeta,
+        ...liveMeta,
+        fullAsset: liveMeta.fullAsset || (isSameVersion && activeMeta ? activeMeta.fullAsset : null),
+        liteAsset: liveMeta.liteAsset || (isSameVersion && activeMeta ? activeMeta.liteAsset : null),
+        highlights:
+          liveMeta.highlights && liveMeta.highlights.length
+            ? liveMeta.highlights
+            : activeMeta
+              ? activeMeta.highlights
+              : []
+      };
+      applyReleaseMetadata(merged);
+    }
+  } catch {
+    // Silently keep same-origin release.json when offline or rate-limited
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  initDynamicRelease();
+
   // --- Mobile Navigation ---
   const mobileBtn = document.getElementById('mobileMenuBtn');
   const mobileDrawer = document.getElementById('mobileDrawer');
