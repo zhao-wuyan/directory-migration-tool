@@ -324,15 +324,37 @@ function renderExecStage(store) {
   const activeIdx = Math.min(items.length - 1, Math.max(0, scan.execActiveIndex));
   const activeItem = items[activeIdx] || INITIAL_SCAN_NODES[1];
   const pct = scan.execFinished ? 100 : scan.execProgress;
-  const verifyText = scan.verifyLevel === 'sha256' ? '完整 SHA-256 逐字节核对' : '快速元数据与大小核对';
+  const verifyModeShort = scan.verifyLevel === 'sha256' ? '完整 SHA-256' : '快速核对';
+  const copiedGb = ((activeItem.sizeGb * pct) / 100).toFixed(1);
+  const speedText = scan.execFinished ? '已完成' : '642 MB/s';
+  const etaText = scan.execFinished ? '00:00' : `00:${String(Math.max(4, Math.round((100 - pct) * 0.48))).padStart(2, '0')}`;
 
+  // Authentic 4-Step Execution Pipeline (Mirrors DiskScanBatchExecutionView.xaml)
   const stages = [
-    { idx: 1, title: '1. 计划冻结与事务注册', threshold: 10, note: 'PlanDigest 冻结 + VolumeGuid/FileId 绑定' },
-    { idx: 2, title: '2. 进程占用与硬链接闭环预检', threshold: 25, note: '零外部硬链接 · 进程无独占锁' },
-    { idx: 3, title: '3. Robocopy 8 线程镜像复制', threshold: 62, note: pct >= 62 ? '镜像复制 100% · 642 MB/s' : `642 MB/s · 保留 >260 超长路径` },
-    { idx: 4, title: '4. 目标完整性与根目录 ACL 核对', threshold: 78, note: verifyText },
-    { idx: 5, title: '5. 源目录改名备份 & 原路径透明建链', threshold: 92, note: 'mklink /D + 留存 .bak_ 原盘备份' },
-    { idx: 6, title: '6. 事务落盘并登记全局备份中心', threshold: 100, note: '待启动软件验证后再双确认释放' }
+    {
+      idx: 1,
+      title: '1. 身份与占用安全复核（含重命名快检与事务落盘）',
+      threshold: 16,
+      note: 'VolumeGuid + FileId 绑定 · 零占用'
+    },
+    {
+      idx: 2,
+      title: '2. 多线程 Robocopy 复制到独占新目标目录',
+      threshold: 64,
+      note: pct >= 64 ? '镜像复制 100%' : '8 线程 · 642 MB/s'
+    },
+    {
+      idx: 3,
+      title: '3. 复制完整性核对（相对路径清单、逐文件大小、必要元数据或 SHA-256）',
+      threshold: 86,
+      note: verifyModeShort
+    },
+    {
+      idx: 4,
+      title: '4. 原目录改名保留为源盘备份 → 创建目录符号链接 → 验证可达',
+      threshold: 100,
+      note: 'mklink /D + 留存 .bak_ 备份'
+    }
   ];
 
   const queueCards = items.map((it, idx) => {
@@ -382,8 +404,8 @@ function renderExecStage(store) {
           <h2 class="ss-page-title">${scan.execFinished ? '批量迁移已完成 · 原盘备份已安全保全' : '正在串行执行安全迁移'}</h2>
           <p class="ss-page-sub">每项均执行独立安全事务；异常自动回滚，绝不自动删除原盘数据。</p>
         </div>
-        <button type="button" class="ss-btn secondary sm" data-action="toast" data-msg="Robocopy /MIR /COPY:DATSO /MT:8 /R:2 — 实时日志流零错误">
-          ${icon('terminal')} 查看详细日志
+        <button type="button" class="ss-btn secondary sm ${scan.showDetailedLogs ? 'is-toggled' : ''}" data-action="scan-toggle-logs">
+          ${icon('terminal')} ${scan.showDetailedLogs ? '收起详细日志' : '查看详细日志'}
         </button>
       </div>
 
@@ -397,7 +419,6 @@ function renderExecStage(store) {
           <div class="exec-q-list">${queueCards}</div>
           <div class="exec-left-foot">
             ${scan.execFinished ? `
-              <button type="button" class="ss-btn primary full" data-action="nav-page" data-page="backup">前往备份管理核验</button>
               <button type="button" class="ss-btn secondary full" data-action="scan-go-tree">返回目录树</button>
             ` : `
               <p class="exec-stop-note">取消将安全终止 Robocopy 子进程并暂停后续队列，不会删除源目录或已完成备份。</p>
@@ -406,7 +427,7 @@ function renderExecStage(store) {
           </div>
         </div>
 
-        <!-- Right Active Item 6-Step Progress -->
+        <!-- Right Active Item 4-Step Pipeline -->
         <div class="ss-card exec-right-col">
           <div class="exec-right-top">
             <div class="exec-right-title">
@@ -422,15 +443,57 @@ function renderExecStage(store) {
             <span class="queue-path-dst">${escapeHtml(scan.unifiedTargetRoot)}\\${escapeHtml(folderName)}</span>
           </div>
 
+          <!-- 10px Gradient Overall Progress Bar -->
+          <div class="exec-grad-track">
+            <div class="exec-grad-fill" style="width:${pct}%"></div>
+          </div>
+
+          <!-- 4-Column Real-Time Metrics -->
+          <div class="exec-kpi-grid">
+            <div class="exec-kpi-card">
+              <span>已复制数据</span>
+              <strong class="tabular">${copiedGb} / ${activeItem.sizeGb.toFixed(1)} GB</strong>
+            </div>
+            <div class="exec-kpi-card">
+              <span>平滑速度 (EMA)</span>
+              <strong class="tabular">${speedText}</strong>
+            </div>
+            <div class="exec-kpi-card">
+              <span>预计剩余</span>
+              <strong class="tabular">${etaText}</strong>
+            </div>
+            <div class="exec-kpi-card">
+              <span>核对模式</span>
+              <strong>${verifyModeShort}</strong>
+            </div>
+          </div>
+
           <div class="exec-steps-list" id="demoExecSteps">
             ${stageRows}
           </div>
 
-          <div class="exec-safety-note">
-            ${icon('shieldCheck')}
-            <span>源目录已改名留存为 <strong class="mono">${escapeHtml(folderName)}.bak_20261201</strong>（绝不自动删）；启动软件确认数据正常后再去「备份管理」双确认释放。</span>
-          </div>
+          ${scan.showDetailedLogs ? `
+            <div class="exec-log-box mono">
+              <div>[INFO] PlanDigest 冻结通过 · VolumeGuid + FileId 绑定完成</div>
+              <div>[ROBO] Robocopy /MIR /COPY:DATSO /MT:8 /R:2 /W:1 — 642 MB/s · 0 Errors</div>
+              <div>[VERIFY] ${verifyModeShort} 核对一致 · 根目录 ACL 与内部硬链接拓扑完整</div>
+              <div>[LINK] 源目录改名留存 ${escapeHtml(folderName)}.bak_20261201 · mklink /D 可达性验证通过</div>
+            </div>
+          ` : ''}
         </div>
+      </div>
+
+      <!-- Authentic S04Foot: Full-Width Green Protection Commitment Strip -->
+      <div class="exec-foot-banner">
+        <div class="exec-foot-left">
+          ${icon('shieldCheck')}
+          <span>原件保护承诺：源盘原始数据全程保留不自动删除；迁移完成后进入备份管理验证软件，再由你手动释放空间。</span>
+        </div>
+        ${scan.execFinished ? `
+          <button type="button" class="ss-btn primary sm" data-action="nav-page" data-page="backup">
+            前往备份管理验证 ${icon('arrowRight')}
+          </button>
+        ` : ''}
       </div>
     </div>
   `;

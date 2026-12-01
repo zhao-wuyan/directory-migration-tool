@@ -15,10 +15,10 @@ import { renderManualView } from './demo/views/manual.js';
 import { renderAiCenterView } from './demo/views/aiCenter.js';
 import { renderBackupCenterView } from './demo/views/backupCenter.js';
 import { renderAiReviewModal, renderBackupConfirmModal } from './demo/views/modals.js';
-import { DEMO_MODULES, DEMO_ACTS, ACT_DURATION, TOTAL_DURATION } from './demo/script.js';
+import { DEMO_MODULES, DEMO_ACTS, TOTAL_DURATION } from './demo/script.js';
 
 const APP_BASE_WIDTH = 1120;
-const APP_BASE_HEIGHT = 736;
+const APP_BASE_HEIGHT = 640;
 
 const MOBILE_SLIDES = [
   { label: '空间概览', src: 'assets/screenshots/01-overview.png', caption: '一屏看清各盘余量、权限与待核验资产' },
@@ -56,12 +56,29 @@ export function initProductCinema() {
     speed: 1,
     activeActIdx: -1,
     firedBeats: new Set(),
+    pendingBeatTimers: [],
+    focusSelector: null,
     dragging: false,
     expanded: false,
     lastFrameTs: 0,
     manualBatchTimer: null,
     mobileSlideIdx: 0
   };
+
+  function clearPendingBeatTimers() {
+    while (player.pendingBeatTimers.length) {
+      clearTimeout(player.pendingBeatTimers.pop());
+    }
+  }
+
+  function applyFocusHighlight() {
+    ssWindowInner.querySelectorAll('.ss-demo-focus, .ss-demo-pressed').forEach((el) => {
+      el.classList.remove('ss-demo-focus', 'ss-demo-pressed');
+    });
+    if (!player.playing || !player.focusSelector) return;
+    const el = ssWindowInner.querySelector(player.focusSelector);
+    if (el) el.classList.add('ss-demo-focus');
+  }
 
   // Mount skeleton DOM once
   root.innerHTML = `
@@ -113,7 +130,8 @@ export function initProductCinema() {
               <div class="timeline-fill" id="timelineFill"></div>
               <div class="timeline-nodes" id="timelineNodes" aria-hidden="true">
                 ${DEMO_MODULES.map((m) => {
-                  const startPct = (m.acts[0] / DEMO_ACTS.length) * 100;
+                  const firstAct = DEMO_ACTS[m.acts[0]];
+                  const startPct = firstAct ? (firstAct.start / TOTAL_DURATION) * 100 : 0;
                   return `<span class="timeline-node" data-mod-node="${m.id}" style="left: ${startPct}%;"></span>`;
                 }).join('')}
               </div>
@@ -162,6 +180,7 @@ export function initProductCinema() {
   const scaleStage = document.getElementById('ssScaleStage');
   const ssWindow = document.getElementById('ssWindow');
   const ssWindowInner = document.getElementById('ssWindowInner');
+  const cinemaDock = document.getElementById('cinemaDock');
   const cursorEl = document.getElementById('cinemaCursor');
   const narratorStepCode = document.getElementById('narratorStepCode');
   const narratorText = document.getElementById('narratorText');
@@ -291,6 +310,7 @@ export function initProductCinema() {
         }
       }
     }
+    applyFocusHighlight();
   }
 
   store.subscribe(renderAppShell);
@@ -299,21 +319,50 @@ export function initProductCinema() {
     if (!scaleStage || !ssWindow) return;
     if (window.innerWidth < 768) return;
 
-    const availWidth = player.expanded
-      ? Math.min(window.innerWidth - 48, 1240)
-      : scaleStage.clientWidth;
-    const availHeight = player.expanded
-      ? window.innerHeight - 150
-      : Infinity;
+    const dockH = cinemaDock ? cinemaDock.offsetHeight : 82;
+
+    if (player.expanded) {
+      // True spacious desktop dimensions in expanded theatre mode (crisp native layout, up to 1400x820)
+      const expDockH = Math.max(88, cinemaDock ? cinemaDock.offsetHeight : 88);
+      const availW = Math.max(760, window.innerWidth - 56);
+      const availH = Math.max(460, window.innerHeight - expDockH - 52);
+      const targetW = Math.max(APP_BASE_WIDTH, Math.min(1400, availW));
+      const targetH = Math.max(APP_BASE_HEIGHT, Math.min(820, availH));
+
+      const scaleByW = Math.min(1, availW / targetW);
+      const scaleByH = Math.min(1, availH / targetH);
+      const scale = Math.max(0.64, Math.min(scaleByW, scaleByH));
+
+      ssWindow.style.width = `${Math.round(targetW)}px`;
+      ssWindow.style.height = `${Math.round(targetH)}px`;
+      ssWindow.style.transform = scale < 0.999 ? `scale(${scale})` : 'none';
+      scaleStage.style.height = `${Math.round(targetH * scale)}px`;
+
+      if (cinemaDock) {
+        cinemaDock.style.maxWidth = `${Math.round(targetW * scale)}px`;
+      }
+      return;
+    }
+
+    const availWidth = scaleStage.clientWidth;
+    // Fit Hero + authentic desktop window + compact playback dock cleanly inside one PC screen
+    const stageTopDoc = scaleStage.getBoundingClientRect().top + window.scrollY;
+    const topBudget = Math.max(180, Math.min(stageTopDoc, 275));
+    const availHeight = Math.max(450, Math.min(APP_BASE_HEIGHT, window.innerHeight - topBudget - dockH - 22));
 
     const scaleByW = Math.min(1, availWidth / APP_BASE_WIDTH);
-    const scaleByH = Number.isFinite(availHeight) ? Math.min(1, availHeight / APP_BASE_HEIGHT) : 1;
-    const scale = Math.max(0.55, Math.min(scaleByW, scaleByH));
+    const scaleByH = Math.min(1, availHeight / APP_BASE_HEIGHT);
+    const scale = Math.max(0.64, Math.min(scaleByW, scaleByH));
 
     ssWindow.style.width = `${APP_BASE_WIDTH}px`;
     ssWindow.style.height = `${APP_BASE_HEIGHT}px`;
     ssWindow.style.transform = scale < 0.999 ? `scale(${scale})` : 'none';
     scaleStage.style.height = `${Math.round(APP_BASE_HEIGHT * scale)}px`;
+
+    if (cinemaDock) {
+      const targetDockW = Math.max(760, Math.min(availWidth, Math.round(APP_BASE_WIDTH * scale)));
+      cinemaDock.style.maxWidth = `${targetDockW}px`;
+    }
   }
 
   function aimCursor(selector, doClick = false) {
@@ -324,10 +373,12 @@ export function initProductCinema() {
     const targetRect = target.getBoundingClientRect();
     if (targetRect.width === 0 || targetRect.height === 0 || winRect.width === 0) return;
 
-    // Convert viewport coordinates back into unscaled internal 1120x736 coordinates
-    const scale = winRect.width / APP_BASE_WIDTH;
-    const x = Math.max(20, Math.min(APP_BASE_WIDTH - 24, (targetRect.left - winRect.left) / scale + (targetRect.width / scale) * 0.52));
-    const y = Math.max(20, Math.min(APP_BASE_HEIGHT - 24, (targetRect.top - winRect.top) / scale + (targetRect.height / scale) * 0.52));
+    // Convert viewport coordinates back into unscaled internal window coordinates
+    const baseW = ssWindow.offsetWidth || APP_BASE_WIDTH;
+    const baseH = ssWindow.offsetHeight || APP_BASE_HEIGHT;
+    const scale = winRect.width / baseW;
+    const x = Math.max(20, Math.min(baseW - 24, (targetRect.left - winRect.left) / scale + (targetRect.width / scale) * 0.52));
+    const y = Math.max(20, Math.min(baseH - 24, (targetRect.top - winRect.top) / scale + (targetRect.height / scale) * 0.52));
 
     cursorEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     if (doClick) {
@@ -353,6 +404,8 @@ export function initProductCinema() {
 
   function pauseForUserInteraction(hintText) {
     if (player.playing) {
+      clearPendingBeatTimers();
+      player.focusSelector = null;
       player.playing = false;
       player.interactiveMode = true;
       if (narratorStepCode) narratorStepCode.textContent = '自由体验';
@@ -387,39 +440,101 @@ export function initProductCinema() {
     }, 520);
   }
 
+  function findActIndexAtTime(t) {
+    for (let i = 0; i < DEMO_ACTS.length; i += 1) {
+      if (t < DEMO_ACTS[i].end) return i;
+    }
+    return DEMO_ACTS.length - 1;
+  }
+
+  function triggerBeat(beat, immediate = false) {
+    if (narratorText) narratorText.textContent = beat.text;
+    player.focusSelector = beat.target || null;
+    applyFocusHighlight();
+
+    // Instant replay when user scrubs timeline manually
+    if (immediate) {
+      if (beat.action) beat.action(store);
+      requestAnimationFrame(() => aimCursor(beat.target, false));
+      return;
+    }
+
+    // Authentic human timing: glide cursor onto target -> click ripple + press -> trigger state change
+    requestAnimationFrame(() => aimCursor(beat.target, false));
+
+    if (beat.click) {
+      const tClick = setTimeout(() => {
+        if (!player.playing) return;
+        const el = beat.target ? ssWindowInner.querySelector(beat.target) : null;
+        if (el) {
+          el.classList.add('ss-demo-pressed');
+          aimCursor(beat.target, true);
+        }
+        if (beat.action) {
+          const tAct = setTimeout(() => {
+            if (!player.playing) return;
+            beat.action(store);
+            // Keep spotlight synced after re-render
+            requestAnimationFrame(() => {
+              applyFocusHighlight();
+              aimCursor(beat.target, false);
+            });
+          }, 150);
+          player.pendingBeatTimers.push(tAct);
+        }
+      }, 420);
+      player.pendingBeatTimers.push(tClick);
+    } else if (beat.action) {
+      const tAct = setTimeout(() => {
+        if (!player.playing) return;
+        beat.action(store);
+        requestAnimationFrame(() => applyFocusHighlight());
+      }, 280);
+      player.pendingBeatTimers.push(tAct);
+    }
+  }
+
   function renderAtTime(t, forceSetup = false) {
     const clamped = ((t % TOTAL_DURATION) + TOTAL_DURATION) % TOTAL_DURATION;
     player.time = clamped;
 
-    const actIdx = Math.min(DEMO_ACTS.length - 1, Math.floor(clamped / ACT_DURATION));
-    const localTime = clamped - actIdx * ACT_DURATION;
+    const actIdx = findActIndexAtTime(clamped);
     const act = DEMO_ACTS[actIdx];
+    const localTime = clamped - act.start;
 
     if (actIdx !== player.activeActIdx || forceSetup) {
+      clearPendingBeatTimers();
       player.activeActIdx = actIdx;
       player.firedBeats.clear();
+      player.focusSelector = null;
       act.setup(store);
       if (narratorStepCode) narratorStepCode.textContent = act.code;
     }
 
     // Fire any beat whose timestamp has been reached
     let latestBeat = act.beats[0];
+    let latestIdx = 0;
     for (let i = 0; i < act.beats.length; i += 1) {
+      if (localTime >= act.beats[i].t) {
+        latestBeat = act.beats[i];
+        latestIdx = i;
+      }
+    }
+
+    for (let i = 0; i <= latestIdx; i += 1) {
       const beat = act.beats[i];
-      if (localTime >= beat.t) {
-        latestBeat = beat;
-        const bKey = `${actIdx}:${i}`;
-        if (!player.firedBeats.has(bKey)) {
-          player.firedBeats.add(bKey);
-          if (beat.action) beat.action(store);
-          if (narratorText) narratorText.textContent = beat.text;
-          requestAnimationFrame(() => aimCursor(beat.target, Boolean(beat.click)));
-        }
+      const bKey = `${actIdx}:${i}`;
+      if (!player.firedBeats.has(bKey)) {
+        player.firedBeats.add(bKey);
+        const isCatchUp = forceSetup || i < latestIdx;
+        triggerBeat(beat, isCatchUp);
       }
     }
 
     if (forceSetup && latestBeat) {
       if (narratorText) narratorText.textContent = latestBeat.text;
+      player.focusSelector = latestBeat.target || null;
+      applyFocusHighlight();
       requestAnimationFrame(() => aimCursor(latestBeat.target, false));
     }
 
@@ -442,8 +557,10 @@ export function initProductCinema() {
   }
 
   function setPlaying(shouldPlay) {
+    clearPendingBeatTimers();
     player.playing = shouldPlay;
     player.interactiveMode = !shouldPlay;
+    if (!shouldPlay) player.focusSelector = null;
     if (shouldPlay && player.manualBatchTimer) {
       clearInterval(player.manualBatchTimer);
       player.manualBatchTimer = null;
@@ -458,7 +575,9 @@ export function initProductCinema() {
   function jumpToModule(moduleId) {
     const mod = DEMO_MODULES.find((m) => m.id === moduleId);
     if (!mod) return;
-    const targetTime = mod.acts[0] * ACT_DURATION + 0.05;
+    const firstAct = DEMO_ACTS[mod.acts[0]];
+    const targetTime = (firstAct ? firstAct.start : 0) + 0.05;
+    clearPendingBeatTimers();
     player.playing = true;
     player.interactiveMode = false;
     syncPlayerChrome();
@@ -477,6 +596,7 @@ export function initProductCinema() {
       } else if (sa === 'toggle-expand') {
         player.expanded = !player.expanded;
         syncPlayerChrome();
+        renderAppShell();
       } else if (sa === 'reset-demo') {
         store.reset();
         store.showToast('已重置全部模拟数据至初始状态', 'info');
@@ -550,6 +670,9 @@ export function initProductCinema() {
       case 'scan-start-batch':
         store.startBatchExecution();
         startInteractiveBatchAnimation();
+        break;
+      case 'scan-toggle-logs':
+        store.toggleBatchDetailedLogs();
         break;
 
       // Cleanup & Quarantine
@@ -731,6 +854,17 @@ export function initProductCinema() {
     dockExpandBtn.addEventListener('click', () => {
       player.expanded = !player.expanded;
       syncPlayerChrome();
+      renderAppShell();
+    });
+  }
+
+  if (desktopShell) {
+    desktopShell.addEventListener('click', (e) => {
+      if (player.expanded && e.target === desktopShell) {
+        player.expanded = false;
+        syncPlayerChrome();
+        renderAppShell();
+      }
     });
   }
 
@@ -738,6 +872,7 @@ export function initProductCinema() {
     if (e.key === 'Escape' && player.expanded) {
       player.expanded = false;
       syncPlayerChrome();
+      renderAppShell();
     }
   });
 

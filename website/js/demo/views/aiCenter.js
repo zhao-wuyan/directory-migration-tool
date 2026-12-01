@@ -13,7 +13,7 @@ const EFFORT_LABELS = {
 const MCP_JSON_SNIPPET = `{
   "mcpServers": {
     "shiftspace": {
-      "command": "C:\\\\Users\\\\Demo\\\\AppData\\\\Local\\\\ShiftSpace\\\\McpBridge\\\\ShiftSpace.McpBridge.exe",
+      "command": "C:\\\\ProgramData\\\\ShiftSpace\\\\ShiftSpace.McpBridge.exe",
       "args": []
     }
   }

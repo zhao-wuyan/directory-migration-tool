@@ -2,6 +2,8 @@
    ShiftSpace Official Website — Interactive Controls & Widgets
    ========================================================================== */
 
+import { initEffortEnergySlider } from './demo/effortSlider.js';
+
 // 1. 3-Tier Cleanup Explorer Data
 const TIER_DATA = {
   t1: {
@@ -88,14 +90,14 @@ const SIM_DATA = {
   }
 };
 
-// 3. External MCP Client Config Snippets
+// 3. External MCP Client Config Snippets (Fixed public ProgramData path without username)
 const MCP_CONFIGS = {
   claude: {
     filename: 'claude_desktop_config.json',
     code: `{
   "mcpServers": {
     "shiftspace": {
-      "command": "C:\\\\Users\\\\<YOUR_USER>\\\\AppData\\\\Local\\\\ShiftSpace\\\\McpBridge\\\\ShiftSpace.McpBridge.exe",
+      "command": "C:\\\\ProgramData\\\\ShiftSpace\\\\ShiftSpace.McpBridge.exe",
       "args": []
     }
   }
@@ -106,7 +108,7 @@ const MCP_CONFIGS = {
     code: `{
   "mcpServers": {
     "shiftspace": {
-      "command": "C:\\\\Users\\\\<YOUR_USER>\\\\AppData\\\\Local\\\\ShiftSpace\\\\McpBridge\\\\ShiftSpace.McpBridge.exe",
+      "command": "C:\\\\ProgramData\\\\ShiftSpace\\\\ShiftSpace.McpBridge.exe",
       "args": []
     }
   }
@@ -117,7 +119,7 @@ const MCP_CONFIGS = {
     code: `{
   "mcpServers": {
     "shiftspace": {
-      "command": "C:\\\\Users\\\\<YOUR_USER>\\\\AppData\\\\Local\\\\ShiftSpace\\\\McpBridge\\\\ShiftSpace.McpBridge.exe",
+      "command": "C:\\\\ProgramData\\\\ShiftSpace\\\\ShiftSpace.McpBridge.exe",
       "args": []
     }
   }
@@ -135,28 +137,6 @@ const GALLERY_SHOTS = [
   { src: 'assets/screenshots/07-mcp-review.png', title: 'AI / MCP 建议统一审阅弹窗', desc: '规则项与 AI 疑似残留统一汇总，默认全不勾选，逐条人工核实后才加入清单' },
   { src: 'assets/screenshots/06-backup-center.png', title: '全局备份管理与安全核验中心', desc: '全模式统一 VolumeGuid + FileId 身份绑定，验证软件正常后再双确认释放' }
 ];
-
-// 5. Pixel-Matrix Effort Slider Presets
-const EFFORT_PRESETS = {
-  low: {
-    colsLit: 6,
-    cls: 'lit-low',
-    desc: '快速响应模式：适合常规目录用途解释与轻量扫描问答',
-    tag: 'reasoning_effort: low'
-  },
-  medium: {
-    colsLit: 12,
-    cls: 'lit-mid',
-    desc: '均衡模式：适合常规全盘腾空间规划与目录用途解释',
-    tag: 'reasoning_effort: medium'
-  },
-  high: {
-    colsLit: 18,
-    cls: 'lit-high',
-    desc: '深度推理模式：联合多盘扫描与清理快照排查疑似残留与复杂依赖',
-    tag: 'reasoning_effort: high'
-  }
-};
 
 function copyTextWithFeedback(text, buttonEl, defaultLabel) {
   const done = () => {
@@ -192,10 +172,13 @@ function fallbackCopy(text, cb) {
   }
 }
 
-// 6. Dynamic Release Metadata Sync (Same-origin release.json + Live GitHub Latest API fallback)
+// 6. Dynamic Release Metadata & GitHub Stars Sync (Same-origin release.json + Live GitHub API)
 const RELEASE_CACHE_KEY = 'shiftspace_latest_release_v1';
 const RELEASE_CACHE_TTL_MS = 30 * 60 * 1000;
 const GITHUB_LATEST_API = 'https://api.github.com/repos/zhao-wuyan/ShiftSpaceTool/releases/latest';
+const GITHUB_REPO_API = 'https://api.github.com/repos/zhao-wuyan/ShiftSpaceTool';
+const STARS_CACHE_KEY = 'shiftspace_gh_stars_v1';
+const STARS_CACHE_TTL_MS = 30 * 60 * 1000;
 
 function parseSemverTuple(tag) {
   const m = String(tag || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/i);
@@ -436,8 +419,61 @@ async function initDynamicRelease() {
   }
 }
 
+function formatStarCount(count) {
+  if (!Number.isFinite(count) || count < 0) return '';
+  if (count >= 10000) return `${(count / 1000).toFixed(1)}k`;
+  return count.toLocaleString('en-US');
+}
+
+function applyStarCount(count) {
+  const label = formatStarCount(count);
+  if (!label) return;
+  document.querySelectorAll('[data-gh-star-count]').forEach((el) => {
+    el.textContent = label;
+  });
+}
+
+async function initGitHubStars() {
+  try {
+    const raw = localStorage.getItem(STARS_CACHE_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (cached && Number.isFinite(cached.count)) {
+        applyStarCount(cached.count);
+        if (cached.ts && Date.now() - cached.ts < STARS_CACHE_TTL_MS) return;
+      }
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const resp = await fetch(GITHUB_REPO_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller ? controller.signal : undefined
+    });
+    if (!resp.ok) return;
+    const repo = await resp.json();
+    const count = Number(repo && repo.stargazers_count);
+    if (!Number.isFinite(count)) return;
+    applyStarCount(count);
+    try {
+      localStorage.setItem(STARS_CACHE_KEY, JSON.stringify({ ts: Date.now(), count }));
+    } catch {
+      // Ignore storage quota errors
+    }
+  } catch {
+    // Silently keep Star button clean without empty pill when offline or rate-limited
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   initDynamicRelease();
+  initGitHubStars();
 
   // --- Mobile Navigation ---
   const mobileBtn = document.getElementById('mobileMenuBtn');
@@ -552,63 +588,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   renderSim('l0-win');
 
-  // --- Interactive Pixel-Matrix Effort Slider ---
-  const matrixEl = document.getElementById('pixelMatrix');
-  const effortBtns = Array.from(document.querySelectorAll('.effort-btn'));
-  const effortDesc = document.getElementById('effortDesc');
-  const effortTag = document.getElementById('effortTokenTag');
-  const ROWS = 4;
-  const COLS = 18;
-  let currentEffort = 'medium';
-  const matrixCells = [];
-
-  if (matrixEl) {
-    for (let r = 0; r < ROWS; r += 1) {
-      for (let c = 0; c < COLS; c += 1) {
-        const cell = document.createElement('span');
-        cell.className = 'pixel-cell';
-        matrixEl.appendChild(cell);
-        matrixCells.push({ cell, r, c });
-      }
-    }
-
-    function paintMatrix(level, phase = 0) {
-      const preset = EFFORT_PRESETS[level];
-      if (!preset) return;
-      matrixCells.forEach(({ cell, r, c }) => {
-        cell.className = 'pixel-cell';
-        if (c < preset.colsLit) {
-          // Subtle flame-wave silhouette along the top row
-          const edgeWave = (c + phase) % 3 === 0 ? 1 : 0;
-          const activeRow = r >= (c >= preset.colsLit - 3 ? 1 + edgeWave : edgeWave === 1 && r === 0 && c > 2 ? 1 : 0);
-          if (activeRow) cell.classList.add(preset.cls);
-        }
-      });
-    }
-
-    function selectEffort(level) {
-      currentEffort = level;
-      const preset = EFFORT_PRESETS[level];
-      effortBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.effort === level));
-      if (effortDesc) effortDesc.textContent = preset.desc;
-      if (effortTag) effortTag.textContent = preset.tag;
-      paintMatrix(level, 0);
-    }
-
-    effortBtns.forEach((btn) => {
-      btn.addEventListener('click', () => selectEffort(btn.dataset.effort));
-    });
-
-    selectEffort('medium');
-
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      let phase = 0;
-      setInterval(() => {
-        phase = (phase + 1) % 6;
-        paintMatrix(currentEffort, phase);
-      }, 420);
-    }
-  }
+  // --- Compact Authentic Pixel-Matrix Energy Effort Slider ---
+  initEffortEnergySlider();
 
   // --- MCP Config Tabs & Copy ---
   const mcpTabs = Array.from(document.querySelectorAll('.mcp-tab'));

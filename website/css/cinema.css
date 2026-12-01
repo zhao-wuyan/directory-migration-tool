@@ -6,7 +6,7 @@
 .cinema-wrap {
   width: 100%;
   max-width: var(--cinema-max);
-  margin: 18px auto 0;
+  margin: 10px auto 0;
   padding-inline: 20px;
   position: relative;
 }
@@ -33,11 +33,18 @@ body.cinema-fullscreen-lock {
   display: flex;
   justify-content: center;
   width: 100%;
+  flex-shrink: 0;
 }
 
 .cinema-desktop-shell.is-expanded .cinema-dock {
-  width: min(1120px, 100%);
+  width: 100%;
   margin-top: 0;
+  flex-shrink: 0;
+}
+
+.cinema-desktop-shell.is-expanded .ss-modal-window.lg {
+  width: min(980px, calc(100% - 48px));
+  height: min(620px, calc(100% - 36px));
 }
 
 /* Scaling Wrapper for Medium Viewports (768px - 1159px) */
@@ -50,12 +57,12 @@ body.cinema-fullscreen-lock {
 }
 
 /* ==========================================================================
-   1. Authentic Windows 11 + WPF Application Window Shell (1120 x 736)
+   1. Authentic Windows 11 + WPF Application Window Shell (1120 x 640)
    ========================================================================== */
 .ss-window {
   position: relative;
   width: 1120px;
-  height: 736px;
+  height: 640px;
   flex-shrink: 0;
   transform-origin: top center;
   background: #F4F6F9;
@@ -101,7 +108,7 @@ body.cinema-fullscreen-lock {
 
 /* Windows 11 Title Bar */
 .ss-titlebar {
-  height: 32px;
+  height: 28px;
   background: #F8FAFC;
   border-bottom: 1px solid #E2E8F0;
   display: flex;
@@ -209,10 +216,10 @@ body.cinema-fullscreen-lock {
 
 /* Authentic Top Navigation Bar (Mirrors MainWindow.xaml) */
 .ss-topbar {
-  height: 54px;
+  height: 46px;
   background: #FFFFFF;
   border-bottom: 1px solid #E2E8F0;
-  padding: 0 18px;
+  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -372,14 +379,14 @@ body.cinema-fullscreen-lock {
 }
 
 .ss-statusbar {
-  height: 30px;
+  height: 24px;
   background: #FFFFFF;
   border-top: 1px solid #E2E8F0;
-  padding: 0 16px;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 10.5px;
   color: #64748B;
   flex-shrink: 0;
 }
@@ -389,10 +396,10 @@ body.cinema-fullscreen-lock {
    ========================================================================== */
 .ss-page {
   height: 100%;
-  padding: 14px 18px 12px;
+  padding: 10px 16px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden;
 }
 
@@ -682,8 +689,8 @@ body.cinema-fullscreen-lock {
    3. Overview Page (Mirrors 01-overview.png)
    ========================================================================== */
 .ss-overview-page {
-  gap: 8px;
-  padding: 11px 16px 10px;
+  gap: 6px;
+  padding: 9px 16px 8px;
 }
 .ov-head {
   display: flex;
@@ -692,62 +699,62 @@ body.cinema-fullscreen-lock {
   gap: 12px;
 }
 .ov-head-left { display: flex; align-items: baseline; gap: 10px; }
-.ov-head-sub { font-size: 12px; color: #64748B; }
-.ov-head-right { display: inline-flex; align-items: center; gap: 8px; }
+.ov-head-sub { font-size: 11.5px; color: #64748B; }
+.ov-head-right { display: inline-flex; align-items: center; gap: 7px; }
 
 .ov-drive-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: 9px;
 }
 .ov-drive-card {
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 10px;
-  padding: 10px 13px;
+  border-radius: 9px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 .ov-drive-card.is-hot { border-color: #FCA5A5; background: linear-gradient(180deg, #FFFBFB 0%, #FFFFFF 100%); }
 .ov-drive-card.is-healthy { border-color: #A7F3D0; background: linear-gradient(180deg, #F6FEF9 0%, #FFFFFF 100%); }
-.ov-drive-top { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; }
+.ov-drive-top { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
 .ov-drive-foot { display: flex; align-items: flex-end; justify-content: space-between; }
-.ov-drive-free { font-size: 12.5px; color: #334155; }
-.ov-drive-cap { font-size: 11px; color: #94A3B8; margin-top: 1px; }
+.ov-drive-free { font-size: 12px; color: #334155; }
+.ov-drive-cap { font-size: 10.5px; color: #94A3B8; margin-top: 1px; }
 
 .ov-feat-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  gap: 9px;
 }
 .ov-feat-card {
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 10px;
-  padding: 11px 13px;
+  border-radius: 9px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
 }
-.ov-feat-head { display: flex; align-items: center; gap: 9px; }
+.ov-feat-head { display: flex; align-items: center; gap: 8px; }
 .ov-feat-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.ov-feat-icon .ss-ico { width: 16px; height: 16px; }
+.ov-feat-icon .ss-ico { width: 15px; height: 15px; }
 .ov-feat-icon.blue { background: #EBF5FF; color: #0078D4; }
 .ov-feat-icon.green { background: #ECFDF5; color: #0F7B4B; }
 .ov-feat-icon.slate { background: #F1F5F9; color: #334155; }
-.ov-feat-title { font-size: 13.5px; font-weight: 700; color: #0F172A; }
-.ov-feat-sub { font-size: 11px; color: #64748B; }
-.ov-feat-desc { margin: 0; font-size: 11.5px; color: #475569; line-height: 1.42; min-height: 32px; }
+.ov-feat-title { font-size: 13px; font-weight: 700; color: #0F172A; }
+.ov-feat-sub { font-size: 10.5px; color: #64748B; }
+.ov-feat-desc { margin: 0; font-size: 11px; color: #475569; line-height: 1.38; min-height: 30px; }
 .ov-feat-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-.ov-feat-meta { font-size: 11px; font-weight: 500; }
+.ov-feat-meta { font-size: 10.5px; font-weight: 500; }
 .ov-feat-meta.blue { color: #0078D4; }
 .ov-feat-meta.green { color: #0F7B4B; }
 .ov-feat-meta.muted { color: #64748B; }
@@ -755,47 +762,48 @@ body.cinema-fullscreen-lock {
 .ov-ai-strip {
   background: linear-gradient(90deg, #F0F7FF 0%, #F8FAFC 100%);
   border: 1px solid #BFDBFE;
-  border-radius: 10px;
-  padding: 8px 13px;
+  border-radius: 9px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
-.ov-ai-strip-title { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #0F172A; }
+.ov-ai-strip-title { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #0F172A; }
 .ov-ai-strip-title .ss-ico { color: #0078D4; }
-.ov-ai-strip-sub { font-size: 11px; color: #475569; margin-top: 2px; }
+.ov-ai-strip-sub { font-size: 10.5px; color: #475569; margin-top: 1px; }
 
 .ov-bottom-grid {
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 9px;
 }
 .ov-panel {
-  padding: 10px 13px;
+  padding: 7px 11px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 4px;
   min-height: 0;
+  overflow: hidden;
 }
-.ov-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; }
-.ov-panel-hint { font-size: 11px; color: #64748B; }
+.ov-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; }
+.ov-panel-hint { font-size: 10.5px; color: #64748B; }
 
 .ov-asset-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 5px 9px;
   background: #F8FAFC;
   border: 1px solid #E2E8F0;
-  border-radius: 8px;
+  border-radius: 7px;
 }
 .ov-asset-ico {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -804,44 +812,44 @@ body.cinema-fullscreen-lock {
 .ov-asset-ico.amber { background: #FFFBEB; color: #B45309; }
 .ov-asset-ico.green { background: #ECFDF5; color: #0F7B4B; }
 .ov-asset-body { flex: 1; min-width: 0; }
-.ov-asset-title { font-size: 12px; font-weight: 700; color: #0F172A; }
-.ov-asset-desc { font-size: 10.5px; color: #64748B; margin-top: 1px; }
+.ov-asset-title { font-size: 11.5px; font-weight: 700; color: #0F172A; }
+.ov-asset-desc { font-size: 10px; color: #64748B; margin-top: 1px; }
 .ov-asset-foot {
   margin-top: auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 10px;
   color: #64748B;
 }
 
-.ov-recent-list { display: flex; flex-direction: column; gap: 6px; }
+.ov-recent-list { display: flex; flex-direction: column; gap: 4px; }
 .ov-recent-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 4px 8px;
   background: #F8FAFC;
   border: 1px solid #E2E8F0;
-  border-radius: 8px;
+  border-radius: 7px;
   cursor: pointer;
 }
 .ov-recent-row:hover { border-color: #BFDBFE; background: #F0F7FF; }
 .ov-src-tag {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
   background: #FFFFFF;
   border: 1px solid #CBD5E1;
   color: #334155;
   flex-shrink: 0;
 }
-.ov-recent-mid { flex: 1; min-width: 0; }
-.ov-recent-title { font-size: 12.5px; font-weight: 700; color: #0F172A; }
-.ov-recent-path { font-size: 10.5px; color: #64748B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ov-recent-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
-.ov-recent-time { font-size: 10.5px; color: #94A3B8; }
+.ov-recent-mid { flex: 1; min-width: 0; line-height: 1.25; }
+.ov-recent-title { font-size: 11.5px; font-weight: 700; color: #0F172A; }
+.ov-recent-path { font-size: 10px; color: #64748B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-recent-right { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; line-height: 1.2; }
+.ov-recent-time { font-size: 10px; color: #94A3B8; }
 
 /* ==========================================================================
    4. Disk Scan Page (Tree + Queue + Batch Execution)
@@ -1095,18 +1103,80 @@ body.cinema-fullscreen-lock {
 .exec-left-foot { display: flex; flex-direction: column; gap: 7px; }
 .exec-stop-note { margin: 0; font-size: 11px; color: #64748B; line-height: 1.45; }
 
-.exec-right-col { padding: 14px 16px; display: flex; flex-direction: column; gap: 11px; }
+.exec-right-col { padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; overflow-y: auto; }
 .exec-right-top { display: flex; align-items: center; justify-content: space-between; }
-.exec-right-title { display: flex; align-items: center; gap: 8px; font-size: 16px; }
-.exec-big-pct { font-size: 22px; font-weight: 800; color: #0078D4; }
-.exec-steps-list { display: flex; flex-direction: column; gap: 7px; }
+.exec-right-title { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.exec-big-pct { font-size: 20px; font-weight: 800; color: #0078D4; }
+
+.exec-grad-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.exec-grad-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0078D4 0%, #38BDF8 65%, #10B981 100%);
+  transition: width 320ms ease;
+}
+
+.exec-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  flex-shrink: 0;
+}
+.exec-kpi-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 7px;
+  padding: 5px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.exec-kpi-card span { font-size: 10.5px; color: #64748B; }
+.exec-kpi-card strong { font-size: 12px; color: #0F172A; }
+
+.exec-steps-list { display: flex; flex-direction: column; gap: 5px; }
+.exec-log-box {
+  background: #0F172A;
+  color: #E2E8F0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  flex-shrink: 0;
+}
+
+.exec-foot-banner {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.exec-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #0F7B4B;
+}
 .exec-step-row {
   position: relative;
   border: 1px solid #E2E8F0;
   background: #F8FAFC;
   border-radius: 7px;
   overflow: hidden;
-  min-height: 36px;
+  min-height: 31px;
   display: flex;
   align-items: center;
 }
@@ -1728,7 +1798,7 @@ body.cinema-fullscreen-lock {
   overflow: hidden;
   max-height: 100%;
 }
-.ss-modal-window.lg { width: 860px; height: 550px; }
+.ss-modal-window.lg { width: 860px; height: 492px; }
 .ss-modal-window.md { width: 610px; }
 
 .ss-modal-titlebar {
@@ -1858,6 +1928,17 @@ body.cinema-fullscreen-lock {
 .ss-toast.is-danger { background: #C42B1C; }
 .ss-toast.is-amber { background: #B45309; }
 
+/* Auto-Demo Target Spotlight & Tactile Click Feedback */
+.ss-demo-focus {
+  outline: 2px solid rgba(0, 120, 212, 0.72) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(0, 120, 212, 0.14), 0 6px 16px rgba(0, 120, 212, 0.12) !important;
+  transition: box-shadow 220ms ease, outline-color 220ms ease, transform 140ms ease;
+}
+.ss-demo-pressed {
+  transform: scale(0.97);
+}
+
 /* Virtual Animated Pointer */
 .cinema-cursor {
   position: absolute;
@@ -1887,14 +1968,14 @@ body.cinema-fullscreen-lock {
 }
 
 /* ==========================================================================
-   10. Integrated Narrator Bar + Module Playback Dock (Below Window)
+   10. Integrated Narrator Bar + Module Playback Dock (Below Window, Slim)
    ========================================================================== */
 .cinema-dock {
-  margin: 14px auto 0;
+  margin: 10px auto 0;
   max-width: 1120px;
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: var(--shadow-capsule);
   overflow: hidden;
 }
@@ -1903,42 +1984,42 @@ body.cinema-fullscreen-lock {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 9px 16px;
+  gap: 10px;
+  padding: 6px 14px;
   background: #F8FAFC;
   border-bottom: 1px solid #E2E8F0;
 }
-.narrator-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.narrator-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .narrator-badge {
-  padding: 2px 9px;
+  padding: 1px 8px;
   border-radius: 999px;
   background: #0F172A;
   color: #FFFFFF;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .narrator-text {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: #1E293B;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.narrator-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.narrator-actions { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .dock-mini-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 27px;
-  padding: 0 10px;
-  border-radius: 7px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
   border: 1px solid #CBD5E1;
   background: #FFFFFF;
   color: #334155;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1947,13 +2028,13 @@ body.cinema-fullscreen-lock {
 .cinema-controls-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 11px 16px;
+  gap: 12px;
+  padding: 8px 14px;
 }
 
 .play-toggle-btn {
-  width: 38px;
-  height: 38px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: none;
   background: #0078D4;
@@ -1967,10 +2048,10 @@ body.cinema-fullscreen-lock {
 }
 .play-toggle-btn:hover { background: #005A9E; }
 
-.timeline-center { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+.timeline-center { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .timeline-rail {
   position: relative;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: #E2E8F0;
   cursor: pointer;
@@ -1984,8 +2065,8 @@ body.cinema-fullscreen-lock {
 .timeline-node {
   position: absolute;
   top: 50%;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #FFFFFF;
   border: 2px solid #94A3B8;
@@ -1995,11 +2076,11 @@ body.cinema-fullscreen-lock {
 .timeline-thumb {
   position: absolute;
   top: 50%;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: #FFFFFF;
-  border: 3px solid #0078D4;
+  border: 2.5px solid #0078D4;
   transform: translate(-50%, -50%);
   box-shadow: 0 2px 6px rgba(0, 120, 212, 0.35);
 }
@@ -2007,20 +2088,20 @@ body.cinema-fullscreen-lock {
 .module-tabs-row {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 .module-pill-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
   border: 1px solid #E2E8F0;
   background: #F8FAFC;
   color: #475569;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;

@@ -530,6 +530,7 @@ function createInitialState() {
       execActiveIndex: 0, // 0 or 1
       execFinished: false,
       execCancelled: false,
+      showDetailedLogs: false,
       mcpStagedCount: 0
     },
 
@@ -738,6 +739,11 @@ export class DemoStore {
     this.state.scan.execProgress = pct;
     this.state.scan.execActiveIndex = activeIndex;
     this.state.scan.execFinished = finished;
+    this.emit();
+  }
+
+  toggleBatchDetailedLogs() {
+    this.state.scan.showDetailedLogs = !this.state.scan.showDetailedLogs;
     this.emit();
   }
 
