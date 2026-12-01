@@ -36,8 +36,23 @@ internal sealed class CleanupChannelAExecutor
         IProgress<CleanupExecutionProgress>? detailedProgress,
         int ruleIndex,
         int totalRules,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyCollection<string>? selectedBuildArtifactPaths = null)
     {
+        if (ruleScan.Rule.IsBuildArtifactRule)
+        {
+            return await ExecuteBuildArtifactRuleAsync(
+                ruleScan,
+                requestedAction,
+                protectedTxPaths,
+                selectedBuildArtifactPaths,
+                progress,
+                detailedProgress,
+                ruleIndex,
+                totalRules,
+                ct).ConfigureAwait(false);
+        }
+
         CleanupRuleDefinition rule = ruleScan.Rule;
         CleanupFileAction effectiveAction = ResolveEffectiveAction(rule, requestedAction);
 
@@ -1207,6 +1222,299 @@ internal sealed class CleanupChannelAExecutor
             Volatile.Read(ref failed),
             Volatile.Read(ref bytes),
             details.ToArray());
+    }
+
+    private async Task<CleanupExecutionItemResult> ExecuteBuildArtifactRuleAsync(
+        CleanupRuleScanResult ruleScan,
+        CleanupFileAction requestedAction,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyCollection<string>? selectedBuildArtifactPaths,
+        IProgress<string>? progress,
+        IProgress<CleanupExecutionProgress>? detailedProgress,
+        int ruleIndex,
+        int totalRules,
+        CancellationToken ct)
+    {
+        CleanupRuleDefinition rule = ruleScan.Rule;
+        CleanupFileAction effectiveAction = ResolveEffectiveAction(rule, requestedAction);
+        SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
+        BuildArtifactDirectoryTarget[] chosenTargets = SelectBuildArtifactTargets(ruleScan, selectedBuildArtifactPaths);
+
+        if (chosenTargets.Length == 0)
+        {
+            return new CleanupExecutionItemResult(
+                rule.RuleId,
+                rule.DisplayName,
+                rule.Channel,
+                CleanupItemExecutionStatus.Skipped,
+                0, 0, ruleScan.BuildArtifactTargets.Length, 0, null,
+                "未勾选任何项目编译产物目录，已跳过。",
+                []);
+        }
+
+        double sliceStart = ruleIndex * 100.0 / Math.Max(1, totalRules);
+        double sliceSpan = 100.0 / Math.Max(1, totalRules);
+        var verifiedDirs = new List<BuildArtifactDirectoryTarget>(chosenTargets.Length);
+        var details = new List<string>();
+        int skippedCount = 0;
+
+        for (int i = 0; i < chosenTargets.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            BuildArtifactDirectoryTarget target = chosenTargets[i];
+            ReportBuildArtifactProgress(
+                progress, detailedProgress, ruleIndex, totalRules, rule.DisplayName,
+                "执行前锚点复核", i, chosenTargets.Length, 0,
+                sliceStart + sliceSpan * (0.05 + 0.30 * i / chosenTargets.Length),
+                $"正在复核项目锚点：{target.DisplayLabel}…");
+
+            if (!VerifyBuildArtifactTargetBeforeExecution(target, protectedTxPaths, effectiveEnv, out string? skipReason))
+            {
+                skippedCount++;
+                details.Add(skipReason!);
+                continue;
+            }
+
+            verifiedDirs.Add(target);
+        }
+
+        if (verifiedDirs.Count == 0)
+        {
+            return new CleanupExecutionItemResult(
+                rule.RuleId,
+                rule.DisplayName,
+                rule.Channel,
+                CleanupItemExecutionStatus.Skipped,
+                0, 0, skippedCount, 0, null,
+                $"所选 {skippedCount} 个项目产物目录均未通过执行前安全复核或已不存在，原目录已保留。",
+                CapDetailsSafely(details));
+        }
+
+        if (effectiveAction == CleanupFileAction.RecycleBin)
+        {
+            return await RecycleBuildArtifactDirectoriesAsync(
+                rule, verifiedDirs, skippedCount, details,
+                progress, detailedProgress, ruleIndex, totalRules, sliceStart, sliceSpan, ct).ConfigureAwait(false);
+        }
+
+        return await QuarantineBuildArtifactDirectoriesAsync(
+            rule, verifiedDirs, skippedCount, details,
+            progress, detailedProgress, ruleIndex, totalRules, sliceStart, sliceSpan, ct).ConfigureAwait(false);
+    }
+
+    private static BuildArtifactDirectoryTarget[] SelectBuildArtifactTargets(
+        CleanupRuleScanResult ruleScan,
+        IReadOnlyCollection<string>? selectedBuildArtifactPaths)
+    {
+        if (selectedBuildArtifactPaths is null)
+        {
+            return ruleScan.BuildArtifactTargets.Where(t => !t.IsActiveProtected).ToArray();
+        }
+
+        var allowed = new HashSet<string>(selectedBuildArtifactPaths, StringComparer.OrdinalIgnoreCase);
+        return ruleScan.BuildArtifactTargets
+            .Where(t => allowed.Contains(t.ArtifactPath))
+            .ToArray();
+    }
+
+    private bool VerifyBuildArtifactTargetBeforeExecution(
+        BuildArtifactDirectoryTarget target,
+        IReadOnlyList<string> protectedTxPaths,
+        SafetyPolicyEnvironment effectiveEnv,
+        out string? skipReason)
+    {
+        skipReason = null;
+
+        CleanupExclusionVerdict excl = CleanupExclusionPolicy.EvaluateFileForRuleCleanup(
+            target.ArtifactPath, protectedTxPaths, effectiveEnv, isKnownBrowserCacheRule: false);
+        if (excl.IsExcluded)
+        {
+            skipReason = $"永久排除跳过：{target.ArtifactPath}（{excl.Message}）";
+            return false;
+        }
+
+        if (BuildArtifactCatalog.IsUnderForbiddenSystemOrAppData(target.ArtifactPath, effectiveEnv))
+        {
+            skipReason = $"系统或 AppData 安全护栏跳过：{target.ArtifactPath}";
+            return false;
+        }
+
+        DirectoryIdentity? liveId = _identity.ReadIfExists(target.ArtifactPath);
+        if (liveId is null)
+        {
+            skipReason = $"已不存在（跳过）：{target.ArtifactPath}";
+            return false;
+        }
+
+        if (!liveId.IsDirectory || liveId.IsReparsePoint)
+        {
+            skipReason = $"目录变为重解析点或非普通目录（跳过）：{target.ArtifactPath}";
+            return false;
+        }
+
+        if (target.ExpectedIdentity is not null && liveId != target.ExpectedIdentity)
+        {
+            skipReason = $"目录身份漂移（跳过）：{target.ArtifactPath}";
+            return false;
+        }
+
+        if (!BuildArtifactCatalog.VerifyLiveAnchorsExist(target))
+        {
+            skipReason = $"项目锚点校验未通过（跳过）：{target.ArtifactPath}";
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<CleanupExecutionItemResult> QuarantineBuildArtifactDirectoriesAsync(
+        CleanupRuleDefinition rule,
+        List<BuildArtifactDirectoryTarget> verifiedDirs,
+        int skippedCount,
+        List<string> details,
+        IProgress<string>? progress,
+        IProgress<CleanupExecutionProgress>? detailedProgress,
+        int ruleIndex,
+        int totalRules,
+        double sliceStart,
+        double sliceSpan,
+        CancellationToken ct)
+    {
+        int totalMovedDirs = 0;
+        int totalFailedDirs = 0;
+        long totalMovedBytes = 0;
+        string? firstBatchId = null;
+
+        foreach (var volGroup in verifiedDirs.GroupBy(t => PathIdentityService.Normalize(t.ArtifactPath)[..3], StringComparer.OrdinalIgnoreCase))
+        {
+            ct.ThrowIfCancellationRequested();
+            BuildArtifactDirectoryTarget[] targets = volGroup.ToArray();
+            var units = targets.Select(t => new QuarantineMoveUnit(
+                FullPath: t.ArtifactPath,
+                SizeBytes: t.SizeBytes,
+                IsDirectory: true,
+                FileId: t.ExpectedIdentity?.FileId ?? 0UL,
+                LogicalFileCount: 1)).ToList();
+
+            string sourceSummary = $"{rule.DisplayName}（{targets.Length} 个项目目录 · {volGroup.Key}）";
+            ReportBuildArtifactProgress(
+                progress, detailedProgress, ruleIndex, totalRules, rule.DisplayName,
+                "整目录移入同卷隔离区", totalMovedDirs, verifiedDirs.Count, totalMovedBytes,
+                sliceStart + sliceSpan * 0.55,
+                $"正在整目录原子移入同卷隔离区：{rule.DisplayName}（{targets.Length} 个项目）…");
+
+            var (batch, moved, failed, bytes, qDetails) = await _quarantineStore
+                .QuarantineMoveUnitsSameVolumeAsync(rule.DisplayName, sourceSummary, rule.RuleId, false, units, ct)
+                .ConfigureAwait(false);
+
+            if (batch is not null) firstBatchId ??= batch.BatchId;
+            totalMovedDirs += moved;
+            totalFailedDirs += failed;
+            totalMovedBytes += bytes;
+            details.AddRange(qDetails);
+        }
+
+        CleanupItemExecutionStatus status = totalMovedDirs > 0
+            ? CleanupItemExecutionStatus.Quarantined
+            : totalFailedDirs > 0 ? CleanupItemExecutionStatus.Failed : CleanupItemExecutionStatus.Skipped;
+
+        string msg = status == CleanupItemExecutionStatus.Quarantined
+            ? $"已整目录移入同卷隔离区 {totalMovedDirs} 个项目产物（{FileStatsService.FormatBytes(totalMovedBytes)}，可随时在隔离区一键恢复）。"
+            : $"未能隔离项目产物目录（跳过 {skippedCount}，失败 {totalFailedDirs}），原目录已保留。";
+
+        return new CleanupExecutionItemResult(
+            rule.RuleId,
+            rule.DisplayName,
+            rule.Channel,
+            status,
+            totalMovedBytes,
+            totalMovedDirs,
+            skippedCount,
+            totalFailedDirs,
+            firstBatchId,
+            msg,
+            CapDetailsSafely(details));
+    }
+
+    private async Task<CleanupExecutionItemResult> RecycleBuildArtifactDirectoriesAsync(
+        CleanupRuleDefinition rule,
+        List<BuildArtifactDirectoryTarget> verifiedDirs,
+        int skippedCount,
+        List<string> details,
+        IProgress<string>? progress,
+        IProgress<CleanupExecutionProgress>? detailedProgress,
+        int ruleIndex,
+        int totalRules,
+        double sliceStart,
+        double sliceSpan,
+        CancellationToken ct)
+    {
+        var items = verifiedDirs
+            .Select(t => (t.ArtifactPath, t.SizeBytes, true, t.ExpectedIdentity?.FileId ?? 0UL))
+            .ToList();
+
+        var recycleProgress = new Progress<(int Done, int Total, long RecycledBytes)>(p =>
+        {
+            double frac = 0.35 + 0.65 * p.Done / Math.Max(1, p.Total);
+            ReportBuildArtifactProgress(
+                progress, detailedProgress, ruleIndex, totalRules, rule.DisplayName,
+                "整目录移入系统回收站", p.Done, p.Total, p.RecycledBytes,
+                sliceStart + sliceSpan * frac,
+                $"正在移入系统回收站：{rule.DisplayName}（{p.Done}/{p.Total} 个项目 · {FileStatsService.FormatBytes(p.RecycledBytes)}）…");
+        });
+
+        var (recycledCount, failedCount, recycledBytes, recycleDetails) = await Task.Run(
+            () => RecycleBinHelper.RecycleFilesBatchedNoPermanentFallback(items, ct, recycleProgress),
+            ct).ConfigureAwait(false);
+
+        details.AddRange(recycleDetails);
+        CleanupItemExecutionStatus status = recycledCount > 0
+            ? CleanupItemExecutionStatus.Recycled
+            : failedCount > 0 ? CleanupItemExecutionStatus.Failed : CleanupItemExecutionStatus.Skipped;
+
+        string msg = status == CleanupItemExecutionStatus.Recycled
+            ? $"已将 {recycledCount} 个项目产物目录移入回收站（{FileStatsService.FormatBytes(recycledBytes)}）。"
+            : $"回收站未能接收项目产物目录（跳过 {skippedCount}，未回收 {failedCount}），已拒绝永久删除并保留原目录。";
+
+        return new CleanupExecutionItemResult(
+            rule.RuleId,
+            rule.DisplayName,
+            rule.Channel,
+            status,
+            recycledBytes,
+            recycledCount,
+            skippedCount,
+            failedCount,
+            null,
+            msg,
+            CapDetailsSafely(details));
+    }
+
+    private static void ReportBuildArtifactProgress(
+        IProgress<string>? progress,
+        IProgress<CleanupExecutionProgress>? detailedProgress,
+        int ruleIndex,
+        int totalRules,
+        string ruleName,
+        string phaseText,
+        int done,
+        int total,
+        long bytes,
+        double percent,
+        string msg)
+    {
+        progress?.Report(msg);
+        detailedProgress?.Report(new CleanupExecutionProgress(
+            CompletedRules: ruleIndex,
+            TotalRules: totalRules,
+            CurrentRuleName: ruleName,
+            PhaseText: phaseText,
+            ProcessedFiles: done,
+            TotalFiles: total,
+            ProcessedBytes: bytes,
+            OverallPercent: Math.Clamp(percent, 0d, 100d),
+            IsIndeterminate: false,
+            Message: msg));
     }
 
     private const int MaxReceiptDetailsPerRule = 20_000;

@@ -136,6 +136,29 @@ public partial class CleanupDetailListWindow : Window
             }
         }
 
+        if (scanResult.Rule.IsBuildArtifactRule && scanResult.BuildArtifactTargets.Length > 0)
+        {
+            var artifactRows = new CleanupDetailListRow[scanResult.BuildArtifactTargets.Length];
+            for (int i = 0; i < scanResult.BuildArtifactTargets.Length; i++)
+            {
+                BuildArtifactDirectoryTarget t = scanResult.BuildArtifactTargets[i];
+                string tag = t.IsActiveProtected ? $"活跃保护({t.InactiveDays}天)" : $"{t.InactiveDays}天未改";
+                artifactRows[i] = new CleanupDetailListRow
+                {
+                    FileName = t.DisplayLabel,
+                    DirectoryPath = $"{t.ProjectRootPath}（锚点：{t.MatchedAnchor} · {t.FileCount:N0} 文件）",
+                    FullPath = t.ArtifactPath,
+                    SizeBytes = t.SizeBytes,
+                    KindTag = tag,
+                    TypeAndSizeText = $"{tag} · {FileStatsService.FormatBytes(t.SizeBytes)}",
+                    AccentFg = t.IsActiveProtected ? "#B45309" : accentFg,
+                    IsProtected = t.IsActiveProtected,
+                    ProtectionNote = t.ActiveProtectionReason ?? string.Empty
+                };
+            }
+            return artifactRows;
+        }
+
         if (expectationCount > 0)
         {
             string kindTag = scanResult.Rule.Channel == CleanupExecutionChannel.OfficialSystemApi ? "官方接口" : "隔离区";

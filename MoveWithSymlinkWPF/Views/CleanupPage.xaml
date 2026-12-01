@@ -1080,12 +1080,24 @@
                                                     </Border>
                                                 </Button>
                                                 <Button Command="{Binding ToggleAiDrawerCommand}"
-                                                        Style="{StaticResource FluentBareButtonStyle}" Margin="0,0,0,4">
+                                                        Style="{StaticResource FluentBareButtonStyle}" Margin="0,0,6,4">
                                                     <Border Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="8,3.5">
                                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                             <Path Data="{StaticResource IconBot}" Width="11" Height="11" Stretch="Uniform"
                                                                   Stroke="#0078D4" StrokeThickness="1.8" Margin="0,0,4,0" VerticalAlignment="Center"/>
                                                             <TextBlock Text="打开 AI 只读诊断" FontSize="10.5" FontWeight="SemiBold" Foreground="#0078D4"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Button>
+                                                <Button Command="{Binding OpenBuildArtifactSettingsCommand}"
+                                                        AutomationProperties.AutomationId="CleanupBuildArtifactSettingsIdleButton"
+                                                        Style="{StaticResource FluentBareButtonStyle}" Margin="0,0,0,4"
+                                                        ToolTip="管理自定义代码目录、排除目录与活跃项目保护天数">
+                                                    <Border Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="8,3.5">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Path Data="{StaticResource IconLayers}" Width="11" Height="11" Stretch="Uniform"
+                                                                  Stroke="#0078D4" StrokeThickness="1.8" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="编译产物设置" FontSize="10.5" FontWeight="SemiBold" Foreground="#334155"/>
                                                         </StackPanel>
                                                     </Border>
                                                 </Button>
@@ -1153,6 +1165,41 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- 项目编译产物：活跃保护提示 + 代码目录设置入口 + 快捷单选按钮 -->
+                                    <Border Background="#EBF5FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,8"
+                                            Visibility="{Binding SelectedRuleIsBuildArtifact, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <Button DockPanel.Dock="Right"
+                                                        Command="{Binding OpenBuildArtifactSettingsCommand}"
+                                                        AutomationProperties.AutomationId="CleanupBuildArtifactSettingsDetailButton"
+                                                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                                                        Height="23" MinWidth="0" Padding="8,0" FontSize="10.5" Margin="6,0,0,0">
+                                                    <TextBlock Text="代码目录设置"/>
+                                                </Button>
+                                                <TextBlock Text="按项目逐个勾选（活跃项目默认跳过）" FontSize="11.2" FontWeight="Bold" Foreground="#1D4ED8"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding SelectedRule.BuildArtifactProtectionHintText}" FontSize="10.2" Foreground="#1E40AF"
+                                                       TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Command="{Binding SelectInactiveBuildArtifactsOnlyCommand}"
+                                                            Style="{StaticResource FluentLinkButtonStyle}"
+                                                            FontSize="10.2" Padding="3,0" Margin="0,0,6,0" Content="仅选非活跃"/>
+                                                    <Button Command="{Binding SelectAllBuildArtifactsCommand}"
+                                                            Style="{StaticResource FluentLinkButtonStyle}"
+                                                            FontSize="10.2" Padding="3,0" Margin="0,0,6,0" Content="全选"/>
+                                                    <Button Command="{Binding ClearBuildArtifactSelectionsCommand}"
+                                                            Style="{StaticResource FluentLinkButtonStyle}"
+                                                            FontSize="10.2" Padding="3,0" Content="全不选"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding SelectedRule.BuildArtifactSelectionSummary}" FontSize="10.3" FontWeight="SemiBold"
+                                                           Foreground="#334155" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+
                                     <!-- 1/2 档普通清理项说明卡 -->
                                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,0,0,8"
                                             Visibility="{Binding SelectedRuleIsCaution, Converter={StaticResource InverseBoolToVisibilityConverter}}">
@@ -1189,10 +1236,82 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!-- 虚拟化项目编译产物可勾选列表（仅当选中 dev-artifact-* 规则时显示，支持按单个项目勾选/取消与定位） -->
+                                    <ListView Grid.Row="1"
+                                              ItemsSource="{Binding SelectedRule.BuildArtifactProjectRows}"
+                                              Visibility="{Binding SelectedRuleHasBuildArtifactProjects, Converter={StaticResource BoolToVisibilityConverter}}"
+                                              BorderThickness="0"
+                                              Background="Transparent"
+                                              ScrollViewer.CanContentScroll="True"
+                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                              ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                              VirtualizingPanel.IsVirtualizing="True"
+                                              VirtualizingPanel.VirtualizationMode="Recycling"
+                                              VirtualizingPanel.ScrollUnit="Pixel"
+                                              AutomationProperties.AutomationId="CleanupBuildArtifactProjectList">
+                                        <ListView.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel IsVirtualizing="True" VirtualizationMode="Recycling"/>
+                                            </ItemsPanelTemplate>
+                                        </ListView.ItemsPanel>
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                                <Setter Property="Padding" Value="0"/>
+                                                <Setter Property="Margin" Value="0"/>
+                                                <Setter Property="Height" Value="32"/>
+                                                <Setter Property="Background" Value="Transparent"/>
+                                                <Setter Property="BorderThickness" Value="0"/>
+                                                <Setter Property="Focusable" Value="False"/>
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListViewItem">
+                                                            <Border x:Name="rowBd" Background="{TemplateBinding Background}" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,0">
+                                                                <ContentPresenter VerticalAlignment="Center"/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="rowBd" Property="Background" Value="#F1F5F9"/>
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel VerticalAlignment="Center" ToolTip="{Binding ToolTipText}">
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                        <Border Background="{Binding AgeBadgeBg}" BorderBrush="{Binding AgeBadgeBorder}" BorderThickness="1"
+                                                                CornerRadius="6" Padding="5,0.5" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding AgeBadgeText}" FontSize="9.3" FontWeight="SemiBold" Foreground="{Binding AgeBadgeFg}"/>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding SizeText}" FontSize="10.2" FontWeight="Bold" Foreground="#0F172A"
+                                                                   MinWidth="52" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                        <Button Command="{Binding DataContext.LocateBuildArtifactFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                Style="{StaticResource FluentLinkButtonStyle}"
+                                                                FontSize="9.8" Padding="3,0" Content="定位"
+                                                                ToolTip="在资源管理器中打开此项目目录"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  IsEnabled="{Binding DataContext.IsNotExecuting, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                  VerticalAlignment="Center"
+                                                                  Margin="0,0,6,0"/>
+                                                        <TextBlock Text="{Binding DisplayLabel}" FontSize="10.6" FontWeight="Medium" Foreground="#0F172A"
+                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+
                                     <!-- 虚拟化明细列表（自动填满窗口剩余高度，仅渲染当前可见行，切换/最大化/滚动均零卡顿） -->
                                     <ListView Grid.Row="1"
                                               ItemsSource="{Binding SelectedRule.PreviewRows}"
-                                              Visibility="{Binding HasSelectedPreviewItems, Converter={StaticResource BoolToVisibilityConverter}}"
+                                              Visibility="{Binding ShowSelectedRuleRegularPreviewList, Converter={StaticResource BoolToVisibilityConverter}}"
                                               BorderThickness="0"
                                               Background="Transparent"
                                               ScrollViewer.CanContentScroll="True"
@@ -1253,7 +1372,7 @@
                                     </ListView>
 
                                     <TextBlock Grid.Row="1" Text="当前未扫描到可清理明细或已全部跳过保护。" FontSize="10.8" Foreground="#64748B" Padding="9,12" VerticalAlignment="Top"
-                                               Visibility="{Binding HasSelectedPreviewItems, Converter={StaticResource InverseBoolToVisibilityConverter}}"/>
+                                               Visibility="{Binding ShowSelectedRuleEmptyPreviewHint, Converter={StaticResource BoolToVisibilityConverter}}"/>
 
                                     <!-- 底部常驻「查看全部与搜索」悬浮底栏（始终紧贴明细框底边，绝不随滚动消失、绝不留大块空白） -->
                                     <Button Grid.Row="2"

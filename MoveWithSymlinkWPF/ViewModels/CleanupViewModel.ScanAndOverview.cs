@@ -396,7 +396,7 @@ public partial class CleanupViewModel
         }
         else
         {
-            IdleScopeHeaderText = $"本次扫描覆盖范围（内置 {allRules.Count} 项规则 · 覆盖系统、Docker 与 6 大软件生态）";
+            IdleScopeHeaderText = $"本次扫描覆盖范围（内置 {allRules.Count} 项规则 · 覆盖系统、Docker 与 7 大软件及开发生态）";
         }
 
         if (SelectedCategoryFilter == CleanupCategory.CautionItems)

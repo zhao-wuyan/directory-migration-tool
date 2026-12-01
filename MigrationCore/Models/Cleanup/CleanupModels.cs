@@ -153,7 +153,8 @@ public sealed record CleanupRuleDefinition(
     CleanupCautionReason? CautionReason = null,
     bool IsBrowserCacheRule = false,
     string? GroupId = null,
-    string? GroupDisplayName = null)
+    string? GroupDisplayName = null,
+    bool IsBuildArtifactRule = false)
 {
     /// <summary>
     /// 单一事实源：仅 1 档「建议清理」且可重建、走通道 A、未强制锁定隔离区的内置规则允许用户显式选择「直接永久删除」。
@@ -240,6 +241,12 @@ public sealed record CleanupRuleScanResult(
     public int ProtectedPackageCount => ProtectedPackageExpectations.Sum(e => e.ExpectedFiles.Count);
     public bool HasProtectedPackages => ProtectedPackageCount > 0;
     public bool IncludesProtectedPackages { get; init; }
+    public BuildArtifactDirectoryTarget[] BuildArtifactTargets { get; init; } = [];
+    public int ActiveProtectedProjectCount { get; init; }
+    public long ActiveProtectedProjectBytes { get; init; }
+    public int ActiveProjectProtectionDays { get; init; }
+    public string[] ScannedWorkspaceRoots { get; init; } = [];
+    public bool HasBuildArtifactTargets => BuildArtifactTargets.Length > 0;
     internal bool UsedMftSnapshot { get; init; }
     internal long PackageProtectionElapsedMs { get; init; }
 
@@ -304,6 +311,14 @@ public sealed record CleanupRuleScanResult(
             }
         }
 
+        foreach (BuildArtifactDirectoryTarget target in BuildArtifactTargets)
+        {
+            if (TryExtractDriveLabel(target.ArtifactPath, out string d))
+            {
+                drives.Add(d);
+            }
+        }
+
         if (drives.Count == 0 && IsAvailable && Rule.Channel == CleanupExecutionChannel.OfficialSystemApi)
         {
             string? sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
@@ -339,6 +354,27 @@ public sealed record CleanupRuleScanResult(
         foreach (string drive in affected)
         {
             totals[drive] = 0;
+        }
+
+        if (BuildArtifactTargets.Length > 0)
+        {
+            long artifactSum = 0;
+            foreach (BuildArtifactDirectoryTarget target in BuildArtifactTargets)
+            {
+                if (target.IsActiveProtected) continue;
+                long bytes = Math.Max(0, target.SizeBytes);
+                if (bytes == 0) continue;
+                if (TryExtractDriveLabel(target.ArtifactPath, out string d))
+                {
+                    totals[d] = totals.GetValueOrDefault(d) + bytes;
+                    artifactSum += bytes;
+                }
+            }
+
+            if (artifactSum > 0)
+            {
+                return totals;
+            }
         }
 
         if (VerificationExpectations.Length > 0)

@@ -878,7 +878,12 @@ public sealed class QuarantineStore
 
                 try
                 {
-                    SafeFileOperations.DeleteTreeNoReparseFollow(itemPath, innerDirWorkers, ct);
+                    bool unlinkInternalReparse = BuildArtifactCatalog.IsBuildArtifactRuleId(batch.RuleId);
+                    SafeFileOperations.DeleteTreeNoReparseFollow(
+                        itemPath,
+                        innerDirWorkers,
+                        ct,
+                        unlinkInternalReparsePoints: unlinkInternalReparse);
                     Interlocked.Increment(ref deletedCount);
                     Interlocked.Add(ref freedBytes, entry.SizeBytes);
                 }

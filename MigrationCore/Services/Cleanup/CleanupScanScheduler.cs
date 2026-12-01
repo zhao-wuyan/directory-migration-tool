@@ -36,6 +36,7 @@ internal sealed class CleanupScanScheduler
 {
     private const string DockerBucketKey = "external:docker";
     private const string SysApiBucketKey = "external:sysapi";
+    private const string BuildArtifactsBucketKey = "workspace:build-artifacts";
 
     private readonly CleanupScanConcurrencyOptions _options;
 
@@ -196,6 +197,11 @@ internal sealed class CleanupScanScheduler
         CleanupRuleDefinition rule,
         Func<CleanupRuleDefinition, string> resolvePrimaryDriveRoot)
     {
+        if (rule.IsBuildArtifactRule)
+        {
+            return (BuildArtifactsBucketKey, 1, 1);
+        }
+
         if (CleanupDockerHandlers.IsDockerApiKind(rule.OfficialApiKind))
         {
             return (DockerBucketKey, Math.Max(1, _options.MaxExternalDocker), 0);

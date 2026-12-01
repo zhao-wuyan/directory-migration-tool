@@ -1,0 +1,151 @@
+<Window x:Class="MoveWithSymlinkWPF.Views.BuildArtifactSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="项目编译产物扫描设置"
+        Width="600"
+        Height="560"
+        MinWidth="520"
+        MinHeight="460"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        Background="#F4F6F9"
+        FontFamily="Microsoft YaHei UI, Segoe UI, Microsoft YaHei"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶栏标题 -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="项目编译产物与依赖扫描设置" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+            <TextBlock Text="通过同级项目锚点（pom.xml / package.json / Cargo.toml / *.csproj 等）安全识别编译产物，绝不触碰系统目录与个人文档。"
+                       FontSize="11.2" Foreground="#475569" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+
+        <!-- 主体滚动区 -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- 1. 智能发现与活跃项目保护 -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="发现模式与活跃项目保护" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,8"/>
+
+                        <CheckBox x:Name="SmartDiscoveryCheckBox"
+                                  Content="启用项目锚点智能发现（自动探测常见代码目录、固定盘项目标记，优先秒级复用 MFT 缓存）"
+                                  FontSize="11.5" FontWeight="Medium" Foreground="#0F172A"
+                                  Margin="0,0,0,10"/>
+
+                        <DockPanel Margin="0,0,0,4">
+                            <ComboBox x:Name="ActiveDaysComboBox"
+                                      DockPanel.Dock="Right"
+                                      Width="170"
+                                      Height="28"
+                                      VerticalContentAlignment="Center"
+                                      FontSize="11.5">
+                                <ComboBoxItem Content="近 7 天（推荐默认）" Tag="7"/>
+                                <ComboBoxItem Content="近 14 天" Tag="14"/>
+                                <ComboBoxItem Content="近 30 天" Tag="30"/>
+                                <ComboBoxItem Content="不过滤活跃项目（0 天）" Tag="0"/>
+                            </ComboBox>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="活跃项目默认跳过阈值" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="近期有代码或 Git 修改的项目默认标记为「活跃保护」并跳过勾选，仍可在右侧明细手工勾选。"
+                                           FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. 自定义代码工作区根目录 -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="AddCustomRootButton"
+                                        Content="+ 添加代码目录"
+                                        Style="{StaticResource FluentSoftPrimaryButtonStyle}"
+                                        Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                        Click="AddCustomRootButton_OnClick"/>
+                                <Button x:Name="RemoveCustomRootButton"
+                                        Content="移除所选"
+                                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                                        Height="26" Padding="9,0" FontSize="11"
+                                        Click="RemoveCustomRootButton_OnClick"/>
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="自定义代码目录" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="如果你的代码放在非默认命名的文件夹（如 E:\公司源码），添加到这里即可递归发现。"
+                                           FontSize="10.5" Foreground="#64748B"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ListBox x:Name="CustomRootsListBox"
+                                 Height="96"
+                                 BorderBrush="#CBD5E1"
+                                 BorderThickness="1"
+                                 Background="#F8FAFC"
+                                 FontSize="11.2"
+                                 Foreground="#0F172A"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. 排除目录 -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="12,10">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="AddExcludedRootButton"
+                                        Content="+ 添加排除目录"
+                                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                                        Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                        Click="AddExcludedRootButton_OnClick"/>
+                                <Button x:Name="RemoveExcludedRootButton"
+                                        Content="移除所选"
+                                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                                        Height="26" Padding="9,0" FontSize="11"
+                                        Click="RemoveExcludedRootButton_OnClick"/>
+                            </StackPanel>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="永久排除的代码/项目目录" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="以下目录及其子项目将完全跳过编译产物扫描，绝不进入清理候选。"
+                                           FontSize="10.5" Foreground="#64748B"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ListBox x:Name="ExcludedRootsListBox"
+                                 Height="84"
+                                 BorderBrush="#CBD5E1"
+                                 BorderThickness="1"
+                                 Background="#F8FAFC"
+                                 FontSize="11.2"
+                                 Foreground="#0F172A"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 底部按钮栏 -->
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="取消"
+                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                        Height="32" Padding="16,0" Margin="0,0,8,0"
+                        Click="CancelButton_OnClick"/>
+                <Button x:Name="SaveButton"
+                        Content="保存设置"
+                        Style="{StaticResource FluentPrimaryButtonStyle}"
+                        Height="32" Padding="18,0" FontWeight="SemiBold"
+                        Click="SaveButton_OnClick"/>
+            </StackPanel>
+            <TextBlock x:Name="FooterHintText"
+                       Text="系统目录、Program Files、AppData、.git 与迁移备份始终受硬保护。"
+                       FontSize="10.8" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+    </Grid>
+</Window>

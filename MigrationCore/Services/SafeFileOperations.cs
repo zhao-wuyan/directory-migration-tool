@@ -107,9 +107,14 @@ internal static class SafeFileOperations
     /// <summary>
     /// 不跟随重解析点的安全删除（文件或子树）：
     /// 使用 FileSystemEnumerable 直接从 WIN32_FIND_DATA 读取属性，消除每文件二次 GetAttributes；
-    /// 遇到任意重解析点立即抛出 IOException 阻断；支持对大目录叶文件并发删除并自动清理只读属性。
+    /// 根节点为重解析点一律拒绝；树内遇到重解析点默认抛出 IOException 阻断，
+    /// 仅当显式启用 unlinkInternalReparsePoints（如清理已隔离的 pnpm node_modules/.venv）时，仅删除链接节点本身、绝不递归目标目录。
     /// </summary>
-    internal static void DeleteTreeNoReparseFollow(string path, int maxWorkers = 1, CancellationToken ct = default)
+    internal static void DeleteTreeNoReparseFollow(
+        string path,
+        int maxWorkers = 1,
+        CancellationToken ct = default,
+        bool unlinkInternalReparsePoints = false)
     {
         ct.ThrowIfCancellationRequested();
         string ext = ToExtendedPath(path);
@@ -125,10 +130,15 @@ internal static class SafeFileOperations
             return;
         }
 
-        DeleteDirectoryCore(ext, rootAttrs, Math.Max(1, maxWorkers), ct);
+        DeleteDirectoryCore(ext, rootAttrs, Math.Max(1, maxWorkers), unlinkInternalReparsePoints, ct);
     }
 
-    private static void DeleteDirectoryCore(string extDirPath, FileAttributes dirAttrs, int maxWorkers, CancellationToken ct)
+    private static void DeleteDirectoryCore(
+        string extDirPath,
+        FileAttributes dirAttrs,
+        int maxWorkers,
+        bool unlinkInternalReparsePoints,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -151,7 +161,13 @@ internal static class SafeFileOperations
             ct.ThrowIfCancellationRequested();
             if ((item.Attrs & FileAttributes.ReparsePoint) != 0)
             {
-                throw new IOException($"安全拦截：目录树内意外出现重解析点，拒绝递归删除：{StripExtendedPrefix(item.ExtPath)}");
+                if (!unlinkInternalReparsePoints)
+                {
+                    throw new IOException($"安全拦截：目录树内意外出现重解析点，拒绝递归删除：{StripExtendedPrefix(item.ExtPath)}");
+                }
+
+                UnlinkReparsePointNodeOnly(item.ExtPath, item.Attrs);
+                continue;
             }
 
             if ((item.Attrs & FileAttributes.Directory) != 0)
@@ -183,7 +199,7 @@ internal static class SafeFileOperations
         for (int i = 0; i < subDirs.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            DeleteDirectoryCore(subDirs[i].ExtPath, subDirs[i].Attrs, maxWorkers, ct);
+            DeleteDirectoryCore(subDirs[i].ExtPath, subDirs[i].Attrs, maxWorkers, unlinkInternalReparsePoints, ct);
         }
 
         if ((dirAttrs & FileAttributes.ReadOnly) != 0)
@@ -192,6 +208,18 @@ internal static class SafeFileOperations
         }
 
         Directory.Delete(extDirPath, recursive: false);
+    }
+
+    private static void UnlinkReparsePointNodeOnly(string extPath, FileAttributes attrs)
+    {
+        if ((attrs & FileAttributes.Directory) != 0)
+        {
+            Directory.Delete(extPath, recursive: false);
+        }
+        else
+        {
+            File.Delete(extPath);
+        }
     }
 
     private static void DeleteFileWithKnownAttributes(string extPath, FileAttributes attrs)
