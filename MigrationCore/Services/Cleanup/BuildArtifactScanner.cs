@@ -152,6 +152,7 @@ internal sealed class BuildArtifactScanner
             activeDays,
             session.ScannedRoots.Length,
             session.SkippedNonNtfsDrives,
+            session.Settings.EnableSmartDiscovery,
             session.UsedMftSnapshot);
 
         return new CleanupRuleScanResult(
@@ -184,6 +185,7 @@ internal sealed class BuildArtifactScanner
         int activeDays,
         int scannedRootCount,
         string[] skippedNonNtfsDrives,
+        bool smartDiscoveryEnabled,
         bool usedMft)
     {
         string mftTag = usedMft ? "（已复用 MFT 快照）" : string.Empty;
@@ -193,6 +195,11 @@ internal sealed class BuildArtifactScanner
 
         if (eligibleCount == 0 && activeCount == 0)
         {
+            if (scannedRootCount == 0 && !smartDiscoveryEnabled)
+            {
+                return "未开启自动智能发现且未添加自定义代码目录，可点击「软件与开发者缓存」旁的设置按钮按需添加代码目录或开启智能发现。";
+            }
+
             return scannedRootCount == 0
                 ? $"未发现代码工作区{nonNtfsSuffix}，可在设置中添加自定义代码目录。"
                 : $"已检查 {scannedRootCount} 处代码区域，未发现该类编译产物{mftTag}{nonNtfsSuffix}。";

@@ -320,6 +320,8 @@ internal static class BuildArtifactCleanupCases
                 string proj = Path.Combine(ws, "maven-drift");
                 CreateProjectWithArtifact(proj, "pom.xml", "target", oldUtc);
 
+                Require(!BuildArtifactScanSettings.CreateDefault().EnableSmartDiscovery,
+                    "EnableSmartDiscovery must default to false");
                 Require(!BuildArtifactScanSettings.CreateDefault().EnableNonNtfsSmartDiscovery,
                     "EnableNonNtfsSmartDiscovery must default to false");
 
@@ -328,17 +330,17 @@ internal static class BuildArtifactCleanupCases
                     CustomWorkspaceRoots = [ws, ws + "\\"],
                     ExcludedWorkspaceRoots = [Path.Combine(ws, "skip")],
                     ActiveProjectProtectionDays = 14,
-                    EnableSmartDiscovery = false,
+                    EnableSmartDiscovery = true,
                     EnableNonNtfsSmartDiscovery = true
                 });
                 BuildArtifactScanSettings reloaded = store.Load();
                 Require(reloaded.CustomWorkspaceRoots.Length == 1
                         && reloaded.ActiveProjectProtectionDays == 14
-                        && !reloaded.EnableSmartDiscovery
+                        && reloaded.EnableSmartDiscovery
                         && reloaded.EnableNonNtfsSmartDiscovery,
                     $"Settings store roundtrip failed: roots={reloaded.CustomWorkspaceRoots.Length}, days={reloaded.ActiveProjectProtectionDays}");
 
-                CleanupService svc = CreateHermeticCleanupService(tempRoot, reloaded);
+                CleanupService svc = CreateHermeticCleanupService(tempRoot, reloaded with { EnableSmartDiscovery = false });
                 CleanupRuleDefinition mavenRule = BuiltInCleanupRules.FindById(BuildArtifactCatalog.RuleJavaMaven)!;
                 CleanupScanSnapshot snapshot = await svc.ScanAsync([mavenRule]);
                 Require(snapshot.Rules[0].BuildArtifactTargets.Length == 1, "Initial scan should detect maven-drift\\target");

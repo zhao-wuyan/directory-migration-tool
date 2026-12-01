@@ -123,7 +123,7 @@
                                   Unchecked="SmartDiscoveryCheckBox_OnChanged">
                             <StackPanel>
                                 <TextBlock Text="启用项目锚点智能发现" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
-                                <TextBlock Text="自动探测常见代码工作区与固定盘项目标记，优先秒级复用 NTFS MFT 快照。"
+                                <TextBlock Text="默认关闭以保持日常扫描极速；开启后自动探测常见代码工作区与固定盘项目标记，优先秒级复用 NTFS MFT 快照。"
                                            FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
                             </StackPanel>
                         </CheckBox>

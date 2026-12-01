@@ -18,8 +18,8 @@ public sealed record BuildArtifactScanSettings
     /// <summary>活跃项目保护天数：近 N 天内有修改的项目默认跳过（0 表示不按时间跳过）。</summary>
     public int ActiveProjectProtectionDays { get; init; } = DefaultActiveProjectProtectionDays;
 
-    /// <summary>是否启用基于项目锚点文件的智能发现（常见代码目录 + 固定盘顶层浅探测 + 优先复用 MFT 快照）。</summary>
-    public bool EnableSmartDiscovery { get; init; } = true;
+    /// <summary>是否启用基于项目锚点文件的智能发现（常见代码目录 + 固定盘顶层浅探测 + 优先复用 MFT 快照；默认关闭以保持首扫极速）。</summary>
+    public bool EnableSmartDiscovery { get; init; } = false;
 
     /// <summary>
     /// 智能发现是否覆盖非 NTFS 固定盘（如 ReFS / Dev Drive / exFAT）。
