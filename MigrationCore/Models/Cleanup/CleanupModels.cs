@@ -246,6 +246,7 @@ public sealed record CleanupRuleScanResult(
     public long ActiveProtectedProjectBytes { get; init; }
     public int ActiveProjectProtectionDays { get; init; }
     public string[] ScannedWorkspaceRoots { get; init; } = [];
+    public string[] SkippedNonNtfsDrives { get; init; } = [];
     public bool HasBuildArtifactTargets => BuildArtifactTargets.Length > 0;
     internal bool UsedMftSnapshot { get; init; }
     internal long PackageProtectionElapsedMs { get; init; }

@@ -1339,6 +1339,14 @@ internal sealed class CleanupChannelAExecutor
             return false;
         }
 
+        if (BuildArtifactCatalog.HasPackageStoreOrRuntimeSegment(target.ArtifactPath)
+            || BuildArtifactCatalog.HasInstalledAppBundleSegment(target.ArtifactPath)
+            || BuildArtifactCatalog.IsInsideInstalledApplicationTree(target.ProjectRootPath))
+        {
+            skipReason = $"已安装软件或包管理器缓存安全护栏跳过：{target.ArtifactPath}";
+            return false;
+        }
+
         DirectoryIdentity? liveId = _identity.ReadIfExists(target.ArtifactPath);
         if (liveId is null)
         {

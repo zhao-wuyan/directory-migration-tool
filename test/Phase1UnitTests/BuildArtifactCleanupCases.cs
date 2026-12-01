@@ -249,6 +249,25 @@ internal static class BuildArtifactCleanupCases
                 Require(selectedMavenPaths.Length == 1 && selectedMavenPaths[0].Equals(Path.Combine(oldMaven, "target"), StringComparison.OrdinalIgnoreCase),
                     "SelectInactiveBuildArtifactsOnly must select only old-java\\target");
 
+                // 验证「查看全部明细」弹窗的复选框与主界面 ViewModel 实时双向同步
+                var rowLookup = ruleVm.BuildArtifactProjectRows.ToDictionary(r => r.ArtifactPath, StringComparer.OrdinalIgnoreCase);
+                int detailToggleEvents = 0;
+                MoveWithSymlinkWPF.Views.CleanupDetailListRow[] detailRows = MoveWithSymlinkWPF.Views.CleanupDetailListWindow.BuildAllDetailRows(
+                    mavenRes,
+                    "#0F7B4B",
+                    rowLookup,
+                    () => detailToggleEvents++);
+                Require(detailRows.Length == 2 && detailRows.All(r => r.SupportsSelection),
+                    "Build artifact detail rows must support linked checkbox selection");
+                MoveWithSymlinkWPF.Views.CleanupDetailListRow activeDetailRow = detailRows.Single(r => r.IsProtected);
+                Require(!activeDetailRow.IsSelected, "Active detail row must mirror unselected state");
+                activeDetailRow.IsSelected = true;
+                Require(ruleVm.SelectedBuildArtifactProjectCount == 2 && detailToggleEvents == 1,
+                    "Checking detail row must sync immediately back to CleanupRuleItemViewModel");
+                activeDetailRow.IsSelected = false;
+                Require(ruleVm.SelectedBuildArtifactProjectCount == 1 && detailToggleEvents == 2,
+                    "Unchecking detail row must sync immediately back to CleanupRuleItemViewModel");
+
                 // 执行同卷隔离：仅隔离 old-java\target 与 old-node\node_modules，active-java\target 保持不动
                 var selectedMap = new Dictionary<string, IReadOnlyCollection<string>>(StringComparer.OrdinalIgnoreCase)
                 {
@@ -301,15 +320,22 @@ internal static class BuildArtifactCleanupCases
                 string proj = Path.Combine(ws, "maven-drift");
                 CreateProjectWithArtifact(proj, "pom.xml", "target", oldUtc);
 
+                Require(!BuildArtifactScanSettings.CreateDefault().EnableNonNtfsSmartDiscovery,
+                    "EnableNonNtfsSmartDiscovery must default to false");
+
                 BuildArtifactScanSettings saved = store.Save(new BuildArtifactScanSettings
                 {
                     CustomWorkspaceRoots = [ws, ws + "\\"],
                     ExcludedWorkspaceRoots = [Path.Combine(ws, "skip")],
                     ActiveProjectProtectionDays = 14,
-                    EnableSmartDiscovery = false
+                    EnableSmartDiscovery = false,
+                    EnableNonNtfsSmartDiscovery = true
                 });
                 BuildArtifactScanSettings reloaded = store.Load();
-                Require(reloaded.CustomWorkspaceRoots.Length == 1 && reloaded.ActiveProjectProtectionDays == 14 && !reloaded.EnableSmartDiscovery,
+                Require(reloaded.CustomWorkspaceRoots.Length == 1
+                        && reloaded.ActiveProjectProtectionDays == 14
+                        && !reloaded.EnableSmartDiscovery
+                        && reloaded.EnableNonNtfsSmartDiscovery,
                     $"Settings store roundtrip failed: roots={reloaded.CustomWorkspaceRoots.Length}, days={reloaded.ActiveProjectProtectionDays}");
 
                 CleanupService svc = CreateHermeticCleanupService(tempRoot, reloaded);
@@ -330,9 +356,194 @@ internal static class BuildArtifactCleanupCases
                 TryDeleteTempDir(tempRoot);
             }
         });
+
+        await test("BuildArtifact-smart-discovery-deep-nested-workspace-and-multimodule-maven", async () =>
+        {
+            string tempRoot = CreateTempTestDir("ba-smart");
+            try
+            {
+                string fakeDrive = Path.Combine(tempRoot, "fake-drive");
+                DateTime oldUtc = DateTime.UtcNow.AddDays(-25);
+
+                // 模拟真实磁盘层级：E:\zwy_qm\project\zjjg-zbgs\bootstrap\target（多模块 Maven）
+                string mavenParent = Path.Combine(fakeDrive, "zwy_qm", "project", "zjjg-zbgs");
+                string mavenSubModule = Path.Combine(mavenParent, "bootstrap");
+                Directory.CreateDirectory(Path.Combine(mavenParent, ".git"));
+                WriteFileWithTimestamp(Path.Combine(mavenParent, "pom.xml"), "<project/>", oldUtc);
+                CreateProjectWithArtifact(mavenSubModule, "pom.xml", "target", oldUtc);
+                // 同目录下存在非代码文档目录与隐藏点目录（不应干扰智能发现）
+                CreateArtifactFile(Path.Combine(fakeDrive, "zwy_qm", "项目资料"), "doc.txt", 256, oldUtc);
+                CreateArtifactFile(Path.Combine(mavenParent, ".claude", "target"), "ignored.bin", 256, oldUtc);
+
+                // 模拟非标准子工作区名：E:\zwy_qm\project-web\portal-ui\dist
+                string webApp = Path.Combine(fakeDrive, "zwy_qm", "project-web", "portal-ui");
+                CreateProjectWithArtifact(webApp, "package.json", "dist", oldUtc);
+
+                // 模拟 3 层嵌套自定义目录：E:\company\dept\team\deep-rust\target
+                string deepRust = Path.Combine(fakeDrive, "company", "dept", "team", "deep-rust");
+                CreateProjectWithArtifact(deepRust, "Cargo.toml", "target", oldUtc);
+
+                // 模拟同盘运行时与缓存目录：D:\Java_Programs\nodejs\node_cache\pkg@1.0@@host@@@1\dist -> 必须拒绝
+                string fakeNodeDir = Path.Combine(fakeDrive, "Java_Programs", "nodejs");
+                Directory.CreateDirectory(fakeNodeDir);
+                WriteFileWithTimestamp(Path.Combine(fakeNodeDir, "node.exe"), "MZ", oldUtc);
+                CreateProjectWithArtifact(
+                    Path.Combine(fakeNodeDir, "node_cache", "@scope", "pkg@1.0.0@@127.0.0.1@@@1"),
+                    "package.json",
+                    "dist",
+                    oldUtc);
+
+                // 模拟已安装 Electron / IDE 软件目录：D:\Java_Programs\Trae CN\resources\app\node_modules -> 必须拒绝
+                string fakeTraeDir = Path.Combine(fakeDrive, "Java_Programs", "Trae CN");
+                Directory.CreateDirectory(fakeTraeDir);
+                WriteFileWithTimestamp(Path.Combine(fakeTraeDir, "icudtl.dat"), "icu", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeTraeDir, "ffmpeg.dll"), "MZ", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeTraeDir, "chrome_100_percent.pak"), "pak", oldUtc);
+                CreateProjectWithArtifact(Path.Combine(fakeTraeDir, "resources", "app"), "package.json", "node_modules", oldUtc);
+                CreateArtifactFile(Path.Combine(fakeTraeDir, "node_modules"), "dep.js", 512, oldUtc);
+
+                // 模拟 JetBrains IDE 与通用桌面软件安装目录 -> 必须拒绝
+                string fakeIdeaDir = Path.Combine(fakeDrive, "Java_Programs", "OpenIDEA");
+                Directory.CreateDirectory(fakeIdeaDir);
+                WriteFileWithTimestamp(Path.Combine(fakeIdeaDir, "product-info.json"), "{}", oldUtc);
+                CreateProjectWithArtifact(Path.Combine(fakeIdeaDir, "plugins", "js-plugin"), "package.json", "node_modules", oldUtc);
+
+                string fakeDesktopApp = Path.Combine(fakeDrive, "Java_Programs", "SomeDesktopApp");
+                Directory.CreateDirectory(fakeDesktopApp);
+                WriteFileWithTimestamp(Path.Combine(fakeDesktopApp, "app.exe"), "MZ", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeDesktopApp, "a.dll"), "MZ", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeDesktopApp, "b.dll"), "MZ", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeDesktopApp, "c.dll"), "MZ", oldUtc);
+                CreateProjectWithArtifact(Path.Combine(fakeDesktopApp, "embedded"), "package.json", "node_modules", oldUtc);
+
+                CleanupService svc = CreateHermeticCleanupService(
+                    tempRoot,
+                    new BuildArtifactScanSettings
+                    {
+                        CustomWorkspaceRoots = [],
+                        ActiveProjectProtectionDays = 7,
+                        EnableSmartDiscovery = true
+                    },
+                    fixedDriveRoots: [fakeDrive]);
+
+                CleanupRuleDefinition[] rules = BuiltInCleanupRules.All
+                    .Where(r => r.RuleId is BuildArtifactCatalog.RuleJavaMaven
+                             or BuildArtifactCatalog.RuleNodeModules
+                             or BuildArtifactCatalog.RuleFrontendBuild
+                             or BuildArtifactCatalog.RuleRustTarget)
+                    .ToArray();
+
+                CleanupScanSnapshot snapshot = await svc.ScanAsync(rules);
+
+                CleanupRuleScanResult mavenRes = snapshot.Rules.Single(r => r.Rule.RuleId == BuildArtifactCatalog.RuleJavaMaven);
+                CleanupRuleScanResult nodeRes = snapshot.Rules.Single(r => r.Rule.RuleId == BuildArtifactCatalog.RuleNodeModules);
+                CleanupRuleScanResult webRes = snapshot.Rules.Single(r => r.Rule.RuleId == BuildArtifactCatalog.RuleFrontendBuild);
+                CleanupRuleScanResult rustRes = snapshot.Rules.Single(r => r.Rule.RuleId == BuildArtifactCatalog.RuleRustTarget);
+
+                Require(nodeRes.BuildArtifactTargets.Length == 0,
+                    $"Installed apps (Trae CN / OpenIDEA / SomeDesktopApp) node_modules must NEVER be matched, got {nodeRes.BuildArtifactTargets.Length}");
+
+                Require(mavenRes.BuildArtifactTargets.Length == 1,
+                    $"Expected 1 multi-module Maven target under zvy_qm\\project\\zjjg-zbgs\\bootstrap, got {mavenRes.BuildArtifactTargets.Length}");
+                Require(mavenRes.BuildArtifactTargets[0].DisplayLabel.Equals(@"zjjg-zbgs\bootstrap\target", StringComparison.OrdinalIgnoreCase),
+                    $"Expected multi-module display label zjjg-zbgs\\bootstrap\\target, got {mavenRes.BuildArtifactTargets[0].DisplayLabel}");
+
+                Require(webRes.BuildArtifactTargets.Length == 1
+                    && webRes.BuildArtifactTargets[0].ArtifactPath.Equals(Path.Combine(webApp, "dist"), StringComparison.OrdinalIgnoreCase),
+                    $"Expected 1 frontend dist under project-web\\portal-ui (and zero under node_cache), got {webRes.BuildArtifactTargets.Length}");
+
+                Require(rustRes.BuildArtifactTargets.Length == 1
+                    && rustRes.BuildArtifactTargets[0].ArtifactPath.Equals(Path.Combine(deepRust, "target"), StringComparison.OrdinalIgnoreCase),
+                    $"Expected 1 deep nested Rust target, got {rustRes.BuildArtifactTargets.Length}");
+            }
+            finally
+            {
+                TryDeleteTempDir(tempRoot);
+            }
+        });
+
+        await test("BuildArtifact-non-ntfs-refs-smart-discovery-toggle-and-custom-root-override", async () =>
+        {
+            string tempRoot = CreateTempTestDir("ba-refs");
+            try
+            {
+                string fakeRefsDrive = Path.Combine(tempRoot, "fake-refs-drive");
+                DateTime oldUtc = DateTime.UtcNow.AddDays(-20);
+
+                string customWs = Path.Combine(fakeRefsDrive, "zwy_qm", "project");
+                string appA = Path.Combine(customWs, "app-a");
+                string otherRepo = Path.Combine(fakeRefsDrive, "other-repo");
+                CreateProjectWithArtifact(appA, "pom.xml", "target", oldUtc);
+                CreateProjectWithArtifact(otherRepo, "pom.xml", "target", oldUtc);
+
+                CleanupRuleDefinition mavenRule = BuiltInCleanupRules.FindById(BuildArtifactCatalog.RuleJavaMaven)!;
+
+                // 1. 默认关闭非 NTFS 卷智能发现：整块 ReFS 盘自动跳过并上报 SkippedNonNtfsDrives
+                CleanupService svcDefault = CreateHermeticCleanupService(
+                    tempRoot,
+                    new BuildArtifactScanSettings
+                    {
+                        EnableSmartDiscovery = true,
+                        EnableNonNtfsSmartDiscovery = false,
+                        CustomWorkspaceRoots = []
+                    },
+                    fixedDriveRoots: [fakeRefsDrive],
+                    isFixedNtfsVolume: false);
+
+                CleanupScanSnapshot snapDefault = await svcDefault.ScanAsync([mavenRule]);
+                Require(snapDefault.Rules[0].BuildArtifactTargets.Length == 0,
+                    $"Non-NTFS drive should be skipped by default, got {snapDefault.Rules[0].BuildArtifactTargets.Length}");
+                Require(snapDefault.Rules[0].SkippedNonNtfsDrives.Length == 1
+                    && snapDefault.Rules[0].SkippedNonNtfsDrives[0].Contains("ReFS", StringComparison.OrdinalIgnoreCase),
+                    $"Expected SkippedNonNtfsDrives to report ReFS, got [{string.Join(", ", snapDefault.Rules[0].SkippedNonNtfsDrives)}]");
+
+                // 2. 关闭非 NTFS 智能发现，但手动指定自定义目录：仅精准扫描自定义目录（app-a），不扫同盘其他目录（other-repo）
+                CleanupService svcCustomOnRefs = CreateHermeticCleanupService(
+                    tempRoot,
+                    new BuildArtifactScanSettings
+                    {
+                        EnableSmartDiscovery = true,
+                        EnableNonNtfsSmartDiscovery = false,
+                        CustomWorkspaceRoots = [customWs]
+                    },
+                    fixedDriveRoots: [fakeRefsDrive],
+                    isFixedNtfsVolume: false);
+
+                CleanupScanSnapshot snapCustom = await svcCustomOnRefs.ScanAsync([mavenRule]);
+                Require(snapCustom.Rules[0].BuildArtifactTargets.Length == 1
+                    && snapCustom.Rules[0].BuildArtifactTargets[0].ArtifactPath.Equals(Path.Combine(appA, "target"), StringComparison.OrdinalIgnoreCase),
+                    $"Explicit custom root on ReFS must still be scanned even when EnableNonNtfsSmartDiscovery=false, got {snapCustom.Rules[0].BuildArtifactTargets.Length}");
+
+                // 3. 开启非 NTFS 卷智能发现：自动发现整块 ReFS 盘上的两个项目，SkippedNonNtfsDrives 为空
+                CleanupService svcEnabled = CreateHermeticCleanupService(
+                    tempRoot,
+                    new BuildArtifactScanSettings
+                    {
+                        EnableSmartDiscovery = true,
+                        EnableNonNtfsSmartDiscovery = true,
+                        CustomWorkspaceRoots = []
+                    },
+                    fixedDriveRoots: [fakeRefsDrive],
+                    isFixedNtfsVolume: false);
+
+                CleanupScanSnapshot snapEnabled = await svcEnabled.ScanAsync([mavenRule]);
+                Require(snapEnabled.Rules[0].BuildArtifactTargets.Length == 2,
+                    $"Expected both ReFS projects when EnableNonNtfsSmartDiscovery=true, got {snapEnabled.Rules[0].BuildArtifactTargets.Length}");
+                Require(snapEnabled.Rules[0].SkippedNonNtfsDrives.Length == 0,
+                    "SkippedNonNtfsDrives must be empty when EnableNonNtfsSmartDiscovery=true");
+            }
+            finally
+            {
+                TryDeleteTempDir(tempRoot);
+            }
+        });
     }
 
-    private static CleanupService CreateHermeticCleanupService(string tempRoot, BuildArtifactScanSettings settings)
+    private static CleanupService CreateHermeticCleanupService(
+        string tempRoot,
+        BuildArtifactScanSettings settings,
+        string[]? fixedDriveRoots = null,
+        bool isFixedNtfsVolume = true)
     {
         var identity = new PathIdentityService();
         string qRoot = Path.Combine(tempRoot, ".quarantine");
@@ -348,7 +559,7 @@ internal static class BuildArtifactCleanupCases
             UserProfileRoots: [@"Z:\FakeUsers\Test"],
             AppDataRoots: [@"Z:\FakeUsers\Test\AppData"],
             ToolAndStateDirectories: [txDir],
-            IsFixedNtfsVolume: _ => true);
+            IsFixedNtfsVolume: _ => isFixedNtfsVolume);
 
         return new CleanupService(
             quarantineStore: new QuarantineStore(identity, qRoot),
@@ -363,7 +574,7 @@ internal static class BuildArtifactCleanupCases
             scanConcurrencyOptions: null,
             buildArtifactSettingsStore: new BuildArtifactSettingsStore(Path.Combine(tempRoot, "ba-settings.json")),
             buildArtifactSettingsOverride: () => settings,
-            buildArtifactFixedDrivesOverride: () => []);
+            buildArtifactFixedDrivesOverride: () => fixedDriveRoots ?? []);
     }
 
     private static void CreateProjectWithArtifact(string projectDir, string anchorFileName, string artifactDirName, DateTime utcTime)

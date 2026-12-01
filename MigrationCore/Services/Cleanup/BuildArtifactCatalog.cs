@@ -27,6 +27,30 @@ public static class BuildArtifactCatalog
     public const string RuleGameEngine = "dev-artifact-game-engine";
     public const string RuleOtherLanguages = "dev-artifact-other-langs";
 
+    /// <summary>
+    /// 检测本机非 NTFS 固定磁盘列表（例如 ["E: (ReFS)"]），用于设置弹窗与扫描状态提示。
+    /// </summary>
+    public static string[] DetectLocalNonNtfsFixedDrives()
+    {
+        try
+        {
+            var result = new List<string>();
+            foreach (DriveInfo drive in DriveInfo.GetDrives())
+            {
+                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                string format = string.IsNullOrWhiteSpace(drive.DriveFormat) ? "未知" : drive.DriveFormat.Trim();
+                if (format.Equals("NTFS", StringComparison.OrdinalIgnoreCase)) continue;
+                string label = drive.Name.TrimEnd('\\');
+                result.Add($"{label} ({format})");
+            }
+            return result.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
     public static bool IsBuildArtifactRuleId(string? ruleId) =>
         !string.IsNullOrWhiteSpace(ruleId)
         && ruleId.StartsWith(RuleIdPrefix, StringComparison.OrdinalIgnoreCase);
@@ -255,7 +279,6 @@ public static class BuildArtifactCatalog
         "clionprojects",
         "androidstudioprojects",
         "java",
-        "nodejs",
         "frontend",
         "backend",
         "rust",
@@ -422,6 +445,134 @@ public static class BuildArtifactCatalog
         "go.exe",
         "php.exe"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 已安装桌面软件 / Electron / Chromium / IDE 的典型发行版指纹文件。
+    /// 一旦目录内直接包含这些文件，说明它是已安装的软件本体目录（例如 D:\Java_Programs\Trae CN、VS Code、Apifox、JetBrains IDE），
+    /// 其内部的 node_modules / resources\app 属于软件运行依赖，严禁当作用户项目编译产物扫描或清理。
+    /// </summary>
+    public static FrozenSet<string> InstalledAppMarkerFileNames { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "icudtl.dat",
+        "v8_context_snapshot.bin",
+        "snapshot_blob.bin",
+        "chrome_100_percent.pak",
+        "chrome_200_percent.pak",
+        "resources.pak",
+        "ffmpeg.dll",
+        "libEGL.dll",
+        "libGLESv2.dll",
+        "vk_swiftshader.dll",
+        "LICENSES.chromium.html",
+        "electron.exe",
+        "product-info.json",
+        ".eclipseproduct",
+        "Qt5Core.dll",
+        "Qt6Core.dll",
+        "UnityPlayer.dll",
+        "unins000.exe",
+        "unins001.exe",
+        "uninst.exe",
+        "uninstall.exe"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly string[] AncestorInstalledAppFastCheckFiles =
+    [
+        "icudtl.dat",
+        "ffmpeg.dll",
+        "chrome_100_percent.pak",
+        "resources.pak",
+        "product-info.json",
+        "unins000.exe",
+        "uninstall.exe",
+        "node.exe",
+        "python.exe"
+    ];
+
+    /// <summary>
+    /// 判断单个文件名是否属于语言运行时或已安装桌面软件指纹文件。
+    /// </summary>
+    public static bool IsRuntimeOrInstalledAppMarkerFile(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        if (RuntimeExecutableMarkerFileNames.Contains(fileName)) return true;
+        if (InstalledAppMarkerFileNames.Contains(fileName)) return true;
+        if (fileName.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)
+            && fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 根据目录内的直接文件列表判断其是否为语言运行时或已安装桌面软件根目录。
+    /// </summary>
+    public static bool LooksLikeInstalledApplicationOrRuntimeDirectory(
+        IEnumerable<string> directFileNames,
+        bool hasProjectAnchor)
+    {
+        int exeCount = 0;
+        int dllCount = 0;
+        foreach (string name in directFileNames)
+        {
+            if (IsRuntimeOrInstalledAppMarkerFile(name)) return true;
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exeCount++;
+            else if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) dllCount++;
+        }
+
+        // 无任何源码项目锚点，且直接包含 .exe 与 >=3 个 .dll，判定为已安装软件二进制目录
+        return !hasProjectAnchor && exeCount >= 1 && dllCount >= 3;
+    }
+
+    /// <summary>
+    /// 判断完整路径是否命中 Electron / 打包桌面应用的内部资源路径段（如 \resources\app、\app.asar.unpacked）。
+    /// </summary>
+    public static bool HasInstalledAppBundleSegment(string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return false;
+        string[] segments = fullPath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 1; i < segments.Length; i++)
+        {
+            string seg = segments[i];
+            if (seg.EndsWith(".asar.unpacked", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (i + 1 < segments.Length
+                && seg.Equals("resources", StringComparison.OrdinalIgnoreCase)
+                && (segments[i + 1].Equals("app", StringComparison.OrdinalIgnoreCase)
+                    || segments[i + 1].EndsWith(".asar.unpacked", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 向上检查有限层祖先目录是否包含已安装软件/运行时指纹文件（防止用户自定义扫描目录或 MFT 绕过顶层剪枝）。
+    /// </summary>
+    public static bool IsInsideInstalledApplicationTree(string? dirPath, int maxLevelsUp = 4)
+    {
+        if (string.IsNullOrWhiteSpace(dirPath)) return false;
+        string? current = dirPath.TrimEnd('\\');
+        for (int level = 0; level <= maxLevelsUp && !string.IsNullOrWhiteSpace(current) && current.Length > 3; level++)
+        {
+            string ext = SafeFileOperations.ToExtendedPath(current);
+            foreach (string marker in AncestorInstalledAppFastCheckFiles)
+            {
+                if (File.Exists(Path.Combine(ext, marker)))
+                {
+                    return true;
+                }
+            }
+
+            current = Path.GetDirectoryName(current);
+        }
+        return false;
+    }
 
     /// <summary>
     /// 判断单个目录名是否属于包管理器缓存、解包仓库（如 Bun 的 pkg@1.0.0@@@1）或语言运行时目录。

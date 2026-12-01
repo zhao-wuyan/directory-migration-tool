@@ -775,7 +775,9 @@ public partial class CleanupViewModel : ObservableObject
     {
         if (SelectedRule is null || !SelectedRule.HasAnyDetailItems) return;
 
-        var win = new CleanupDetailListWindow(SelectedRule.EffectiveScanResult);
+        var win = new CleanupDetailListWindow(
+            SelectedRule.EffectiveScanResult,
+            SelectedRule.IsBuildArtifactRule ? SelectedRule : null);
         if (Application.Current?.MainWindow is { IsVisible: true } owner)
         {
             win.Owner = owner;

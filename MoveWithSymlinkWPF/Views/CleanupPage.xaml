@@ -148,45 +148,72 @@
                                 <ItemsControl ItemsSource="{Binding CategoryNavItems}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Button Command="{Binding DataContext.SelectCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource FluentBareButtonStyle}"
+                                            <Border Background="{Binding CardBg}"
+                                                    BorderBrush="{Binding CardBorder}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="7"
                                                     Margin="0,0,0,5">
-                                                <Border Background="{Binding CardBg}"
-                                                        BorderBrush="{Binding CardBorder}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="7"
-                                                        Padding="9,7">
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"
-                                                              Stroke="{Binding IconStroke}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
-                                                            <Path.Style>
-                                                                <Style TargetType="Path">
-                                                                    <Setter Property="Data" Value="{StaticResource IconCpu}"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IconKey}" Value="IconRefreshCw">
-                                                                            <Setter Property="Data" Value="{StaticResource IconRefreshCw}"/>
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding IconKey}" Value="IconLayers">
-                                                                            <Setter Property="Data" Value="{StaticResource IconLayers}"/>
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding IconKey}" Value="IconBox">
-                                                                            <Setter Property="Data" Value="{StaticResource IconBox}"/>
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding IconKey}" Value="IconTriangleAlert">
-                                                                            <Setter Property="Data" Value="{StaticResource IconTriangleAlert}"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Path.Style>
-                                                        </Path>
-                                                        <StackPanel>
-                                                            <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding TitleFg}" TextTrimming="CharacterEllipsis"/>
-                                                            <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#64748B" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                                                        </StackPanel>
-                                                    </StackPanel>
-                                                </Border>
-                                            </Button>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <Button Grid.Column="0"
+                                                            Command="{Binding DataContext.SelectCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource FluentBareButtonStyle}"
+                                                            HorizontalContentAlignment="Stretch">
+                                                        <Border Background="Transparent" Padding="9,7">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"
+                                                                      Stroke="{Binding IconStroke}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                                                    <Path.Style>
+                                                                        <Style TargetType="Path">
+                                                                            <Setter Property="Data" Value="{StaticResource IconCpu}"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding IconKey}" Value="IconRefreshCw">
+                                                                                    <Setter Property="Data" Value="{StaticResource IconRefreshCw}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IconKey}" Value="IconLayers">
+                                                                                    <Setter Property="Data" Value="{StaticResource IconLayers}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IconKey}" Value="IconBox">
+                                                                                    <Setter Property="Data" Value="{StaticResource IconBox}"/>
+                                                                                </DataTrigger>
+                                                                                <DataTrigger Binding="{Binding IconKey}" Value="IconTriangleAlert">
+                                                                                    <Setter Property="Data" Value="{StaticResource IconTriangleAlert}"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Path.Style>
+                                                                </Path>
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding TitleFg}" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="#64748B" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Button>
+
+                                                    <Button Grid.Column="1"
+                                                            Visibility="{Binding ShowBuildArtifactSettingsAction, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                            Command="{Binding DataContext.OpenBuildArtifactSettingsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            AutomationProperties.AutomationId="CleanupCategoryBuildArtifactSettingsButton"
+                                                            ToolTip="编译产物与非 NTFS 卷扫描设置"
+                                                            Style="{StaticResource FluentBareButtonStyle}"
+                                                            VerticalAlignment="Center"
+                                                            Margin="0,0,6,0">
+                                                        <Border Width="26" Height="26" CornerRadius="6"
+                                                                Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1">
+                                                            <Path Data="{StaticResource IconSettings}" Width="13" Height="13" Stretch="Uniform"
+                                                                  Stroke="#475569" StrokeThickness="1.8"
+                                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

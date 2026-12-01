@@ -21,6 +21,13 @@ public sealed record BuildArtifactScanSettings
     /// <summary>是否启用基于项目锚点文件的智能发现（常见代码目录 + 固定盘顶层浅探测 + 优先复用 MFT 快照）。</summary>
     public bool EnableSmartDiscovery { get; init; } = true;
 
+    /// <summary>
+    /// 智能发现是否覆盖非 NTFS 固定盘（如 ReFS / Dev Drive / exFAT）。
+    /// 非 NTFS 卷无法使用 NTFS MFT 秒级索引，需目录遍历，默认关闭以保证常规扫描速度；
+    /// 关闭时仍会扫描用户在 <see cref="CustomWorkspaceRoots"/> 中手动指定的目录。
+    /// </summary>
+    public bool EnableNonNtfsSmartDiscovery { get; init; } = false;
+
     public static BuildArtifactScanSettings CreateDefault() => new();
 }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Enumeration;
 using MigrationCore.Models;
@@ -18,6 +19,7 @@ internal sealed class BuildArtifactScanSessionCache
     private bool _discovered;
     private Dictionary<string, List<BuildArtifactDirectoryTarget>> _targetsByRule = new(StringComparer.OrdinalIgnoreCase);
     private string[] _scannedRoots = [];
+    private string[] _skippedNonNtfsDrives = [];
     private bool _usedMftSnapshot;
     private BuildArtifactScanSettings _settings = BuildArtifactScanSettings.CreateDefault();
 
@@ -31,12 +33,18 @@ internal sealed class BuildArtifactScanSessionCache
                 BuildArtifactSessionSnapshot created = factory();
                 _targetsByRule = created.TargetsByRule;
                 _scannedRoots = created.ScannedRoots;
+                _skippedNonNtfsDrives = created.SkippedNonNtfsDrives;
                 _usedMftSnapshot = created.UsedMftSnapshot;
                 _settings = created.Settings;
                 _discovered = true;
             }
 
-            return new BuildArtifactSessionSnapshot(_targetsByRule, _scannedRoots, _usedMftSnapshot, _settings);
+            return new BuildArtifactSessionSnapshot(
+                _targetsByRule,
+                _scannedRoots,
+                _skippedNonNtfsDrives,
+                _usedMftSnapshot,
+                _settings);
         }
     }
 }
@@ -44,6 +52,7 @@ internal sealed class BuildArtifactScanSessionCache
 internal sealed record BuildArtifactSessionSnapshot(
     Dictionary<string, List<BuildArtifactDirectoryTarget>> TargetsByRule,
     string[] ScannedRoots,
+    string[] SkippedNonNtfsDrives,
     bool UsedMftSnapshot,
     BuildArtifactScanSettings Settings);
 
@@ -57,10 +66,13 @@ internal sealed record BuildArtifactSessionSnapshot(
 internal sealed class BuildArtifactScanner
 {
     private const int CustomRootMaxDepth = 8;
-    private const int KnownWorkspaceMaxDepth = 6;
-    private const int ProbedProjectMaxDepth = 5;
+    private const int KnownWorkspaceMaxDepth = 7;
+    private const int ProbedProjectMaxDepth = 6;
     private const int MaxArtifactsPerSession = 2_000;
     private const int MaxDirectoriesVisitedPerDrive = 40_000;
+    private const int MaxProbeDepthUnderSubRoot = 2;
+    private const int MaxProbedDirsPerSubRoot = 40;
+    private const int MaxTopDirMissProbeBudget = 320;
 
     private readonly PathIdentityService _identity;
     private readonly VolumeSnapshotCache? _snapshotCache;
@@ -139,6 +151,7 @@ internal sealed class BuildArtifactScanner
             activeProtectedBytes,
             activeDays,
             session.ScannedRoots.Length,
+            session.SkippedNonNtfsDrives,
             session.UsedMftSnapshot);
 
         return new CleanupRuleScanResult(
@@ -159,7 +172,8 @@ internal sealed class BuildArtifactScanner
             ActiveProtectedProjectCount = activeProtected.Length,
             ActiveProtectedProjectBytes = activeProtectedBytes,
             ActiveProjectProtectionDays = activeDays,
-            ScannedWorkspaceRoots = session.ScannedRoots
+            ScannedWorkspaceRoots = session.ScannedRoots,
+            SkippedNonNtfsDrives = session.SkippedNonNtfsDrives
         };
     }
 
@@ -169,25 +183,30 @@ internal sealed class BuildArtifactScanner
         long activeBytes,
         int activeDays,
         int scannedRootCount,
+        string[] skippedNonNtfsDrives,
         bool usedMft)
     {
         string mftTag = usedMft ? "（已复用 MFT 快照）" : string.Empty;
+        string nonNtfsSuffix = skippedNonNtfsDrives.Length > 0
+            ? $"；已默认跳过非 NTFS 卷（{string.Join("、", skippedNonNtfsDrives)}），可在设置中开启或单独添加代码目录"
+            : string.Empty;
+
         if (eligibleCount == 0 && activeCount == 0)
         {
             return scannedRootCount == 0
-                ? "未发现代码工作区，可在右侧添加自定义代码目录。"
-                : $"已检查 {scannedRootCount} 处代码区域，未发现该类编译产物{mftTag}。";
+                ? $"未发现代码工作区{nonNtfsSuffix}，可在设置中添加自定义代码目录。"
+                : $"已检查 {scannedRootCount} 处代码区域，未发现该类编译产物{mftTag}{nonNtfsSuffix}。";
         }
 
         if (eligibleCount == 0)
         {
-            return $"发现 {activeCount} 个项目产物（{FileStatsService.FormatBytes(activeBytes)}），均在近 {activeDays} 天内活跃已默认跳过；可在右侧手动勾选{mftTag}。";
+            return $"发现 {activeCount} 个项目产物（{FileStatsService.FormatBytes(activeBytes)}），均在近 {activeDays} 天内活跃已默认跳过；可在右侧手动勾选{mftTag}{nonNtfsSuffix}。";
         }
 
         string activeSuffix = activeCount > 0
             ? $"；另跳过 {activeCount} 个近 {activeDays} 天活跃项目（{FileStatsService.FormatBytes(activeBytes)}，可右侧手动勾选）"
             : string.Empty;
-        return $"共发现 {eligibleCount} 个非活跃项目产物目录{activeSuffix}{mftTag}。";
+        return $"共发现 {eligibleCount} 个非活跃项目产物目录{activeSuffix}{mftTag}{nonNtfsSuffix}。";
     }
 
     private BuildArtifactSessionSnapshot DiscoverAllArtifacts(
@@ -202,29 +221,30 @@ internal sealed class BuildArtifactScanner
         var targetsByRule = new Dictionary<string, List<BuildArtifactDirectoryTarget>>(StringComparer.OrdinalIgnoreCase);
         var seenArtifactPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var scannedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var skippedNonNtfsDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool usedMftAny = false;
 
-        string[] fixedDriveRoots = ResolveFixedDriveRoots();
+        ResolvedFixedDrive[] fixedDrives = ResolveFixedDrives(effectiveEnv);
         var mftCoveredDrives = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // 1. 优先复用新鲜 MFT 快照（零磁盘枚举，毫秒级定位整卷项目锚点与产物目录）
-        foreach (string driveRoot in fixedDriveRoots)
+        // 1. 优先复用新鲜 MFT 快照（仅 NTFS 卷支持，零磁盘枚举，毫秒级定位整卷项目锚点与产物目录）
+        foreach (ResolvedFixedDrive drive in fixedDrives)
         {
             ct.ThrowIfCancellationRequested();
-            if (!TryGetFreshMftSnapshot(driveRoot, out ScanSnapshot? snap))
+            if (!drive.IsNtfs || !TryGetFreshMftSnapshot(drive.RootPath, out ScanSnapshot? snap))
             {
                 continue;
             }
 
             bool hasCustomOnDrive = settings.CustomWorkspaceRoots.Any(r =>
-                r.StartsWith(driveRoot, StringComparison.OrdinalIgnoreCase));
+                r.StartsWith(drive.RootPath, StringComparison.OrdinalIgnoreCase));
             if (!settings.EnableSmartDiscovery && !hasCustomOnDrive)
             {
-                mftCoveredDrives.Add(driveRoot);
+                mftCoveredDrives.Add(drive.RootPath);
                 continue;
             }
 
-            progress?.Report($"正在通过 MFT 快照智能发现 {driveRoot[..2]} 项目编译产物…");
+            progress?.Report($"正在通过 MFT 快照智能发现 {drive.RootPath[..2]} 项目编译产物…");
             DiscoverFromMftSnapshot(
                 snap!,
                 settings,
@@ -237,70 +257,86 @@ internal sealed class BuildArtifactScanner
                 scannedRoots,
                 ct);
             usedMftAny = true;
-            mftCoveredDrives.Add(driveRoot);
+            mftCoveredDrives.Add(drive.RootPath);
         }
 
-        // 2. 对无 MFT 快照的盘符走有界文件系统智能发现（自定义目录 + 常见开发目录 + 固定盘锚点浅探测）
+        // 2. 对无 MFT 快照的盘符走有界并行文件系统发现（自定义目录始终扫描；非 NTFS 盘仅在用户开启开关时走自动智能发现）
         List<(string RootPath, int MaxDepth)> fsRoots = ResolveFilesystemRoots(
-            fixedDriveRoots,
+            fixedDrives,
             mftCoveredDrives,
             settings,
             protectedTxPaths,
             dynamicStoreRoots,
             effectiveEnv,
+            skippedNonNtfsDrives,
             ct);
 
-        foreach (var (rootPath, maxDepth) in fsRoots)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (seenArtifactPaths.Count >= MaxArtifactsPerSession) break;
-
-            scannedRoots.Add(rootPath);
-            progress?.Report($"正在按项目锚点扫描编译产物：{rootPath}…");
-            DiscoverFromFilesystemRoot(
-                rootPath,
-                maxDepth,
-                settings,
-                protectedTxPaths,
-                dynamicStoreRoots,
-                effectiveEnv,
-                scannedAt,
-                targetsByRule,
-                seenArtifactPaths,
-                ct);
-        }
+        DiscoverAndMeasureFilesystemRootsParallel(
+            fsRoots,
+            settings,
+            protectedTxPaths,
+            dynamicStoreRoots,
+            effectiveEnv,
+            scannedAt,
+            targetsByRule,
+            seenArtifactPaths,
+            scannedRoots,
+            progress,
+            ct);
 
         return new BuildArtifactSessionSnapshot(
             targetsByRule,
             scannedRoots.OrderBy(r => r, StringComparer.OrdinalIgnoreCase).ToArray(),
+            skippedNonNtfsDrives.OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToArray(),
             usedMftAny,
             settings);
     }
 
-    private string[] ResolveFixedDriveRoots()
+    private ResolvedFixedDrive[] ResolveFixedDrives(SafetyPolicyEnvironment effectiveEnv)
     {
         if (_fixedDriveRootsOverride is not null)
         {
             return _fixedDriveRootsOverride()
                 .Where(d => !string.IsNullOrWhiteSpace(d))
-                .Select(VolumeSnapshotCache.NormalizeDriveRoot)
+                .Select(PathIdentityService.Normalize)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(root =>
+                {
+                    bool isNtfs = effectiveEnv.IsFixedNtfsVolume?.Invoke(root) ?? true;
+                    string fmt = isNtfs ? "NTFS" : "ReFS";
+                    string label = root.Length >= 2 && root[1] == ':' ? root[..2] : Path.GetFileName(root.TrimEnd('\\'));
+                    return new ResolvedFixedDrive(root, fmt, isNtfs, $"{label} ({fmt})");
+                })
                 .ToArray();
         }
 
         try
         {
-            return DriveInfo.GetDrives()
-                .Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
-                .Select(d => VolumeSnapshotCache.NormalizeDriveRoot(d.RootDirectory.FullName))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+            var drives = new List<ResolvedFixedDrive>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+            {
+                if (d.DriveType != DriveType.Fixed || !d.IsReady) continue;
+                string root = VolumeSnapshotCache.NormalizeDriveRoot(d.RootDirectory.FullName);
+                if (!seen.Add(root)) continue;
+
+                string fmt = string.IsNullOrWhiteSpace(d.DriveFormat) ? "未知" : d.DriveFormat.Trim();
+                bool isNtfs = fmt.Equals("NTFS", StringComparison.OrdinalIgnoreCase);
+                drives.Add(new ResolvedFixedDrive(root, fmt, isNtfs, $"{root[..2]} ({fmt})"));
+            }
+            return drives.ToArray();
         }
         catch
         {
             return [];
         }
     }
+
+    private readonly record struct ResolvedFixedDrive(
+        string RootPath,
+        string DriveFormat,
+        bool IsNtfs,
+        string DisplayTag);
 
     private bool TryGetFreshMftSnapshot(string driveRoot, out ScanSnapshot? snapshot)
     {
@@ -407,14 +443,14 @@ internal sealed class BuildArtifactScanner
             var childDirs = new List<(int Id, string Name)>();
             ClassifyMftChildren(snapshot, children, childFiles, childDirs);
 
-            // 若当前目录含语言运行时可执行文件（如 node.exe / python.exe），直接跳过整棵运行时安装树
-            if (childFiles.Any(f => BuildArtifactCatalog.RuntimeExecutableMarkerFileNames.Contains(f.Name)))
+            bool hasAnyAnchor = HasAnyProjectAnchorInLists(childFiles, childDirs);
+            // 若当前目录含语言运行时或已安装软件指纹（如 node.exe / icudtl.dat / ffmpeg.dll / product-info.json），直接跳过整棵树
+            if (BuildArtifactCatalog.LooksLikeInstalledApplicationOrRuntimeDirectory(childFiles.Select(f => f.Name), hasAnyAnchor))
             {
                 continue;
             }
 
             var matchedChildDirIds = new HashSet<int>();
-            bool hasAnyAnchor = HasAnyProjectAnchorInLists(childFiles, childDirs);
             if (hasAnyAnchor && depth > 0)
             {
                 MatchMftProjectArtifacts(
@@ -484,7 +520,7 @@ internal sealed class BuildArtifactScanner
         HashSet<string> seenArtifactPaths,
         HashSet<int> matchedChildDirIds)
     {
-        string projectName = Path.GetFileName(projectPath.TrimEnd('\\'));
+        string projectName = ResolveDisplayProjectName(projectPath);
         long? cachedProjectTicks = null;
 
         foreach (BuildArtifactMatcherSpec spec in BuildArtifactCatalog.AllMatchers)
@@ -597,17 +633,18 @@ internal sealed class BuildArtifactScanner
     }
 
     private List<(string RootPath, int MaxDepth)> ResolveFilesystemRoots(
-        string[] fixedDriveRoots,
+        ResolvedFixedDrive[] fixedDrives,
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
         IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
+        HashSet<string> skippedNonNtfsDrives,
         CancellationToken ct)
     {
         var rawCandidates = new List<(string Path, int MaxDepth)>();
 
-        // 1. 用户显式配置的自定义工作区（无论是否有 MFT，只要所在盘未走 MFT 就加入）
+        // 1. 用户显式配置的自定义工作区（无论是否为 ReFS/NTFS，只要所在盘未走 MFT 就始终扫描）
         foreach (string customRoot in settings.CustomWorkspaceRoots)
         {
             ct.ThrowIfCancellationRequested();
@@ -622,7 +659,7 @@ internal sealed class BuildArtifactScanner
         if (settings.EnableSmartDiscovery)
         {
             CollectCommonUserProfileRoots(rawCandidates, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, ct);
-            CollectFixedDriveSmartRoots(rawCandidates, fixedDriveRoots, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, ct);
+            CollectFixedDriveSmartRoots(rawCandidates, fixedDrives, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, skippedNonNtfsDrives, ct);
         }
 
         return DeduplicateRoots(rawCandidates);
@@ -637,43 +674,49 @@ internal sealed class BuildArtifactScanner
         SafetyPolicyEnvironment effectiveEnv,
         CancellationToken ct)
     {
-        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (string.IsNullOrWhiteSpace(userProfile)) return;
-
-        foreach (string rel in BuildArtifactCatalog.CommonUserProfileRelativeRoots)
+        foreach (string userProfile in effectiveEnv.UserProfileRoots)
         {
-            ct.ThrowIfCancellationRequested();
-            string full = Path.Combine(userProfile, rel);
-            if (TryValidateCandidateRoot(full, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
+            if (string.IsNullOrWhiteSpace(userProfile)) continue;
+
+            foreach (string rel in BuildArtifactCatalog.CommonUserProfileRelativeRoots)
             {
-                candidates.Add((norm!, KnownWorkspaceMaxDepth));
+                ct.ThrowIfCancellationRequested();
+                string full = Path.Combine(userProfile, rel);
+                if (TryValidateCandidateRoot(full, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
+                {
+                    candidates.Add((norm!, KnownWorkspaceMaxDepth));
+                }
             }
         }
     }
 
     private void CollectFixedDriveSmartRoots(
         List<(string Path, int MaxDepth)> candidates,
-        string[] fixedDriveRoots,
+        ResolvedFixedDrive[] fixedDrives,
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
         IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
+        HashSet<string> skippedNonNtfsDrives,
         CancellationToken ct)
     {
-        foreach (string driveRoot in fixedDriveRoots)
+        foreach (ResolvedFixedDrive drive in fixedDrives)
         {
             ct.ThrowIfCancellationRequested();
-            if (mftCoveredDrives.Contains(driveRoot)) continue;
+            if (mftCoveredDrives.Contains(drive.RootPath)) continue;
 
-            foreach (string topDir in EnumerateSafeChildDirectories(driveRoot))
+            if (!drive.IsNtfs && !settings.EnableNonNtfsSmartDiscovery)
+            {
+                skippedNonNtfsDrives.Add(drive.DisplayTag);
+                continue;
+            }
+
+            foreach (string topDir in EnumerateSafeChildDirectories(drive.RootPath))
             {
                 ct.ThrowIfCancellationRequested();
                 string dirName = Path.GetFileName(topDir);
-                if (string.IsNullOrWhiteSpace(dirName)) continue;
-                if (dirName.Equals("Users", StringComparison.OrdinalIgnoreCase)) continue;
-                if (BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(dirName)) continue;
-                if (BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(dirName)) continue;
+                if (ShouldSkipSmartProbeDirectoryName(dirName, isDriveTopLevel: true)) continue;
 
                 if (!TryValidateCandidateRoot(topDir, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
                 {
@@ -686,46 +729,137 @@ internal sealed class BuildArtifactScanner
                     continue;
                 }
 
-                // 基于项目锚点文件的浅层智能发现（探测 1~2 层是否含 .git / pom.xml / package.json 等标记文件）
-                if (HasProjectMarkerWithinShallowDepth(norm!, maxProbeDepth: 2, ct))
-                {
-                    candidates.Add((norm!, ProbedProjectMaxDepth));
-                }
+                // 对自定义命名的顶层目录（如 E:\zwy_qm），先探测自身，再向下探测子工作区与深层项目锚点（覆盖 3 层嵌套工作区，如 E:\zwy_qm\project\zjjg-zbgs）
+                CollectProbedRootsUnderTopDir(
+                    norm!,
+                    candidates,
+                    mftCoveredDrives,
+                    settings,
+                    protectedTxPaths,
+                    dynamicStoreRoots,
+                    effectiveEnv,
+                    ct);
             }
         }
     }
 
-    private bool HasProjectMarkerWithinShallowDepth(string rootDir, int maxProbeDepth, CancellationToken ct)
+    private void CollectProbedRootsUnderTopDir(
+        string topDir,
+        List<(string Path, int MaxDepth)> candidates,
+        HashSet<string> mftCoveredDrives,
+        BuildArtifactScanSettings settings,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
+        SafetyPolicyEnvironment effectiveEnv,
+        CancellationToken ct)
     {
-        var queue = new Queue<(string Dir, int Depth)>();
-        queue.Enqueue((rootDir, 0));
-        int probedDirs = 0;
+        var directSubDirs = new List<string>();
+        if (!TryScanDirectEntriesForMarker(topDir, directSubDirs, out bool foundDirectMarker, out bool hasRuntimeExe))
+        {
+            return;
+        }
 
-        while (queue.Count > 0 && probedDirs < 120)
+        if (hasRuntimeExe) return;
+        if (foundDirectMarker)
+        {
+            candidates.Add((topDir, ProbedProjectMaxDepth));
+            return;
+        }
+
+        directSubDirs.Sort(CompareSubDirProbePriority);
+        int remainingMissBudget = MaxTopDirMissProbeBudget;
+
+        foreach (string subDir in directSubDirs)
         {
             ct.ThrowIfCancellationRequested();
-            var (dir, depth) = queue.Dequeue();
-            probedDirs++;
+            string subName = Path.GetFileName(subDir);
+            if (ShouldSkipSmartProbeDirectoryName(subName, isDriveTopLevel: false)) continue;
 
-            var subDirs = new List<string>();
-            if (!TryScanDirectEntriesForMarker(dir, subDirs, out bool foundMarker))
+            if (!TryValidateCandidateRoot(subDir, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? subNorm))
             {
                 continue;
             }
 
+            if (BuildArtifactCatalog.KnownWorkspaceFolderNames.Contains(subName))
+            {
+                candidates.Add((subNorm!, KnownWorkspaceMaxDepth));
+                continue;
+            }
+
+            if (remainingMissBudget <= 0) continue;
+
+            if (HasProjectMarkerWithinDepth(subNorm!, MaxProbeDepthUnderSubRoot, MaxProbedDirsPerSubRoot, ref remainingMissBudget, ct))
+            {
+                candidates.Add((subNorm!, ProbedProjectMaxDepth));
+            }
+        }
+    }
+
+    private static bool ShouldSkipSmartProbeDirectoryName(string? name, bool isDriveTopLevel)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return true;
+        if (name[0] == '.') return true;
+        if (isDriveTopLevel && name.Equals("Users", StringComparison.OrdinalIgnoreCase)) return true;
+        if (BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(name)) return true;
+        if (BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name)) return true;
+        if (BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(name)) return true;
+        return false;
+    }
+
+    private static int CompareSubDirProbePriority(string leftPath, string rightPath)
+    {
+        int leftRank = GetWorkspaceProbePriorityRank(Path.GetFileName(leftPath));
+        int rightRank = GetWorkspaceProbePriorityRank(Path.GetFileName(rightPath));
+        int cmp = leftRank.CompareTo(rightRank);
+        return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(leftPath, rightPath);
+    }
+
+    private static int GetWorkspaceProbePriorityRank(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return 2;
+        if (BuildArtifactCatalog.KnownWorkspaceFolderNames.Contains(name)) return 0;
+
+        ReadOnlySpan<string> hints = ["project", "code", "repo", "work", "dev", "src", "git", "web", "app", "service", "front", "back", "java"];
+        foreach (string hint in hints)
+        {
+            if (name.Contains(hint, StringComparison.OrdinalIgnoreCase)) return 1;
+        }
+        return 2;
+    }
+
+    private bool HasProjectMarkerWithinDepth(
+        string rootDir,
+        int maxProbeDepth,
+        int maxDirsPerSubRoot,
+        ref int remainingTopDirMissBudget,
+        CancellationToken ct)
+    {
+        var queue = new Queue<(string Dir, int Depth)>();
+        queue.Enqueue((rootDir, 0));
+        int probedInSub = 0;
+
+        while (queue.Count > 0 && probedInSub < maxDirsPerSubRoot && remainingTopDirMissBudget > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (dir, depth) = queue.Dequeue();
+            probedInSub++;
+
+            var subDirs = new List<string>();
+            if (!TryScanDirectEntriesForMarker(dir, subDirs, out bool foundMarker, out bool hasRuntimeExe))
+            {
+                continue;
+            }
+
+            if (hasRuntimeExe) continue;
             if (foundMarker) return true;
-            if (depth + 1 >= maxProbeDepth) continue;
+
+            remainingTopDirMissBudget--;
+            if (depth >= maxProbeDepth) continue;
 
             foreach (string sub in subDirs)
             {
                 string name = Path.GetFileName(sub);
-                if (BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(name)
-                    || BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name)
-                    || BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(name))
-                {
-                    continue;
-                }
-
+                if (ShouldSkipSmartProbeDirectoryName(name, isDriveTopLevel: false)) continue;
                 queue.Enqueue((sub, depth + 1));
             }
         }
@@ -733,11 +867,18 @@ internal sealed class BuildArtifactScanner
         return false;
     }
 
-    private static bool TryScanDirectEntriesForMarker(string dir, List<string> subDirs, out bool foundMarker)
+    private static bool TryScanDirectEntriesForMarker(
+        string dir,
+        List<string> subDirs,
+        out bool foundMarker,
+        out bool hasRuntimeExe)
     {
         foundMarker = false;
+        hasRuntimeExe = false;
         try
         {
+            int exeCount = 0;
+            int dllCount = 0;
             var enumerable = new FileSystemEnumerable<(string FullPath, string Name, FileAttributes Attrs, bool IsDir)>(
                 SafeFileOperations.ToExtendedPath(dir),
                 static (ref FileSystemEntry e) => (SafeFileOperations.StripExtendedPrefix(e.ToFullPath()), e.FileName.ToString(), e.Attributes, e.IsDirectory),
@@ -756,16 +897,36 @@ internal sealed class BuildArtifactScanner
                     continue;
                 }
 
+                if (!entry.IsDir)
+                {
+                    if (BuildArtifactCatalog.IsRuntimeOrInstalledAppMarkerFile(entry.Name))
+                    {
+                        hasRuntimeExe = true;
+                        foundMarker = false;
+                        subDirs.Clear();
+                        return true;
+                    }
+
+                    if (entry.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) exeCount++;
+                    else if (entry.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) dllCount++;
+                }
+
                 if (BuildArtifactCatalog.IsProjectMarkerEntryName(entry.Name))
                 {
                     foundMarker = true;
-                    return true;
+                    continue;
                 }
 
                 if (entry.IsDir)
                 {
                     subDirs.Add(entry.FullPath);
                 }
+            }
+
+            if (!foundMarker && exeCount >= 1 && dllCount >= 3)
+            {
+                hasRuntimeExe = true;
+                subDirs.Clear();
             }
 
             return true;
@@ -776,9 +937,8 @@ internal sealed class BuildArtifactScanner
         }
     }
 
-    private void DiscoverFromFilesystemRoot(
-        string rootPath,
-        int maxDepth,
+    private void DiscoverAndMeasureFilesystemRootsParallel(
+        List<(string RootPath, int MaxDepth)> fsRoots,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
         IReadOnlyList<string> dynamicStoreRoots,
@@ -786,13 +946,184 @@ internal sealed class BuildArtifactScanner
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
         HashSet<string> seenArtifactPaths,
+        HashSet<string> scannedRoots,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+        if (fsRoots.Count == 0 || seenArtifactPaths.Count >= MaxArtifactsPerSession) return;
+
+        foreach (var (rootPath, _) in fsRoots)
+        {
+            scannedRoots.Add(rootPath);
+        }
+
+        // 严格遵循 CleanupScanScheduler 的物理盘限流原则：
+        // 按 StorageMediaDetector 归并物理盘号（同一物理盘的不同分区共享同一桶），每块物理盘严守 1 路顺序扫描，
+        // 绝不在同盘/机械盘上做小文件并发争抢；仅不同物理盘之间可各自 1 路并行。
+        List<List<(string RootPath, int MaxDepth)>> diskBuckets = GroupRootsByPhysicalDisk(fsRoots);
+
+        var claimedPaths = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+        foreach (string existing in seenArtifactPaths)
+        {
+            claimedPaths.TryAdd(existing, 0);
+        }
+
+        var collectedTargets = new ConcurrentBag<BuildArtifactDirectoryTarget>();
+        int remainingBudget = Math.Max(0, MaxArtifactsPerSession - seenArtifactPaths.Count);
+
+        if (diskBuckets.Count <= 1)
+        {
+            ProcessSinglePhysicalDiskBucket(
+                diskBuckets[0],
+                settings,
+                protectedTxPaths,
+                dynamicStoreRoots,
+                effectiveEnv,
+                scannedAt,
+                claimedPaths,
+                collectedTargets,
+                ref remainingBudget,
+                progress,
+                ct);
+        }
+        else
+        {
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Min(diskBuckets.Count, 3),
+                CancellationToken = ct
+            };
+            Parallel.ForEach(diskBuckets, parallelOptions, bucket =>
+                ProcessSinglePhysicalDiskBucket(
+                    bucket,
+                    settings,
+                    protectedTxPaths,
+                    dynamicStoreRoots,
+                    effectiveEnv,
+                    scannedAt,
+                    claimedPaths,
+                    collectedTargets,
+                    ref remainingBudget,
+                    progress,
+                    ct));
+        }
+
+        foreach (BuildArtifactDirectoryTarget target in collectedTargets)
+        {
+            AddDiscoveredTarget(targetsByRule, seenArtifactPaths, target);
+        }
+    }
+
+    private List<List<(string RootPath, int MaxDepth)>> GroupRootsByPhysicalDisk(List<(string RootPath, int MaxDepth)> fsRoots)
+    {
+        var buckets = new Dictionary<string, List<(string RootPath, int MaxDepth)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in fsRoots)
+        {
+            string diskKey = ResolvePhysicalDiskBucketKey(item.RootPath);
+            if (!buckets.TryGetValue(diskKey, out List<(string RootPath, int MaxDepth)>? list))
+            {
+                list = [];
+                buckets[diskKey] = list;
+            }
+            list.Add(item);
+        }
+        return buckets.Values.ToList();
+    }
+
+    private string ResolvePhysicalDiskBucketKey(string rootPath)
+    {
+        if (_fixedDriveRootsOverride is not null)
+        {
+            return "test-disk:0";
+        }
+
+        string driveRoot = rootPath.Length >= 3 && rootPath[1] == ':'
+            ? VolumeSnapshotCache.NormalizeDriveRoot(rootPath[..3])
+            : rootPath;
+        int? physicalDisk = StorageMediaDetector.GetPhysicalDiskNumber(driveRoot);
+        if (physicalDisk.HasValue)
+        {
+            return $"disk:{physicalDisk.Value}";
+        }
+
+        string label = driveRoot.Length >= 2 ? driveRoot[..2].ToUpperInvariant() : "DEFAULT";
+        return $"drive:{label}";
+    }
+
+    private void ProcessSinglePhysicalDiskBucket(
+        List<(string RootPath, int MaxDepth)> bucketRoots,
+        BuildArtifactScanSettings settings,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
+        SafetyPolicyEnvironment effectiveEnv,
+        DateTimeOffset scannedAt,
+        ConcurrentDictionary<string, byte> claimedPaths,
+        ConcurrentBag<BuildArtifactDirectoryTarget> collectedTargets,
+        ref int remainingBudget,
+        IProgress<string>? progress,
+        CancellationToken ct)
+    {
+        var diskCandidates = new List<PendingFsArtifact>();
+
+        foreach (var (rootPath, maxDepth) in bucketRoots)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref remainingBudget) <= 0) break;
+
+            progress?.Report($"正在按项目锚点扫描编译产物：{rootPath}…");
+            DiscoverCandidatesFromFilesystemRoot(
+                rootPath,
+                maxDepth,
+                settings,
+                protectedTxPaths,
+                dynamicStoreRoots,
+                effectiveEnv,
+                claimedPaths,
+                diskCandidates,
+                ref remainingBudget,
+                ct);
+        }
+
+        // 同物理盘内严格单路顺序统计产物目录体积，杜绝小文件随机读争抢与机械盘磁头抖动
+        foreach (PendingFsArtifact item in diskCandidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (sizeBytes, fileCount) = MeasureDirectorySizeNoReparseFollow(item.ArtifactPath, ct);
+            if (sizeBytes <= 0 && fileCount <= 0) continue;
+
+            collectedTargets.Add(CreateTarget(
+                item.Spec,
+                item.ArtifactPath,
+                item.ProjectPath,
+                item.ProjectName,
+                item.ArtifactFolderName,
+                item.MatchedAnchor,
+                sizeBytes,
+                fileCount,
+                item.ProjectLastWriteUtcTicks,
+                scannedAt,
+                settings.ActiveProjectProtectionDays,
+                item.LiveIdentity));
+        }
+    }
+
+    private void DiscoverCandidatesFromFilesystemRoot(
+        string rootPath,
+        int maxDepth,
+        BuildArtifactScanSettings settings,
+        IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
+        SafetyPolicyEnvironment effectiveEnv,
+        ConcurrentDictionary<string, byte> claimedPaths,
+        List<PendingFsArtifact> pendingCandidates,
+        ref int remainingBudget,
         CancellationToken ct)
     {
         var stack = new Stack<(string Dir, int Depth)>();
         stack.Push((rootPath, 0));
         int visited = 0;
 
-        while (stack.Count > 0 && seenArtifactPaths.Count < MaxArtifactsPerSession && visited < MaxDirectoriesVisitedPerDrive)
+        while (stack.Count > 0 && Volatile.Read(ref remainingBudget) > 0 && visited < MaxDirectoriesVisitedPerDrive)
         {
             ct.ThrowIfCancellationRequested();
             var (currentDir, depth) = stack.Pop();
@@ -806,16 +1137,17 @@ internal sealed class BuildArtifactScanner
                 continue;
             }
 
-            // 若目录直接包含运行时可执行文件（如 node.exe / python.exe），直接跳过整棵运行时安装树
-            if (childFiles.Any(f => BuildArtifactCatalog.RuntimeExecutableMarkerFileNames.Contains(f.Name)))
+            bool hasAnyAnchor = HasAnyProjectAnchorInFsLists(childFiles, childDirs);
+            // 若目录直接包含运行时或已安装桌面软件指纹（如 node.exe / icudtl.dat / ffmpeg.dll / product-info.json），直接跳过整棵树
+            if (BuildArtifactCatalog.LooksLikeInstalledApplicationOrRuntimeDirectory(childFiles.Select(f => f.Name), hasAnyAnchor))
             {
                 continue;
             }
 
             var matchedChildPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (HasAnyProjectAnchorInFsLists(childFiles, childDirs))
+            if (hasAnyAnchor)
             {
-                MatchFsProjectArtifacts(
+                CollectFsProjectArtifactCandidates(
                     currentDir,
                     childFiles,
                     childDirs,
@@ -823,25 +1155,27 @@ internal sealed class BuildArtifactScanner
                     protectedTxPaths,
                     dynamicStoreRoots,
                     effectiveEnv,
-                    scannedAt,
-                    targetsByRule,
-                    seenArtifactPaths,
+                    claimedPaths,
+                    pendingCandidates,
                     matchedChildPaths,
+                    ref remainingBudget,
                     ct);
             }
 
             if (depth >= maxDepth) continue;
 
+            bool isJavaBuildModule = HasJavaBuildManifest(childFiles);
             foreach (FsDirectChild sub in childDirs)
             {
                 if (matchedChildPaths.Contains(sub.FullPath)) continue;
                 if (IsForbiddenOrPrunedDirectoryName(sub.Name, depth + 1)) continue;
+                if (isJavaBuildModule && IsJavaStandardSourceSubtree(sub.Name, sub.FullPath)) continue;
                 stack.Push((sub.FullPath, depth + 1));
             }
         }
     }
 
-    private void MatchFsProjectArtifacts(
+    private void CollectFsProjectArtifactCandidates(
         string projectPath,
         List<FsDirectChild> childFiles,
         List<FsDirectChild> childDirs,
@@ -849,13 +1183,13 @@ internal sealed class BuildArtifactScanner
         IReadOnlyList<string> protectedTxPaths,
         IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
-        DateTimeOffset scannedAt,
-        Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
-        HashSet<string> seenArtifactPaths,
+        ConcurrentDictionary<string, byte> claimedPaths,
+        List<PendingFsArtifact> pendingCandidates,
         HashSet<string> matchedChildPaths,
+        ref int remainingBudget,
         CancellationToken ct)
     {
-        string projectName = Path.GetFileName(projectPath.TrimEnd('\\'));
+        string projectName = ResolveDisplayProjectName(projectPath);
         long? cachedProjectTicks = null;
 
         foreach (BuildArtifactMatcherSpec spec in BuildArtifactCatalog.AllMatchers)
@@ -866,8 +1200,8 @@ internal sealed class BuildArtifactScanner
             foreach (var (artifactPath, artifactFolderName) in FindFsMatchingArtifactDirs(projectPath, spec, childDirs))
             {
                 ct.ThrowIfCancellationRequested();
-                if (seenArtifactPaths.Count >= MaxArtifactsPerSession) return;
-                if (seenArtifactPaths.Contains(artifactPath)) continue;
+                if (Volatile.Read(ref remainingBudget) <= 0) return;
+                if (claimedPaths.ContainsKey(artifactPath)) continue;
                 if (IsPathExcludedByUserOrPolicy(artifactPath, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv)) continue;
                 if (Directory.Exists(Path.Combine(SafeFileOperations.ToExtendedPath(artifactPath), ".git"))) continue;
                 if (!FsDirSatisfiesInnerAnchor(spec, artifactFolderName, artifactPath)) continue;
@@ -875,30 +1209,55 @@ internal sealed class BuildArtifactScanner
                 DirectoryIdentity? liveId = TryReadLiveArtifactDirectoryIdentity(artifactPath);
                 if (liveId is null) continue;
 
-                var (sizeBytes, fileCount) = MeasureDirectorySizeNoReparseFollow(artifactPath, ct);
-                if (sizeBytes <= 0 && fileCount <= 0) continue;
+                if (!claimedPaths.TryAdd(artifactPath, 0)) continue;
+                if (Interlocked.Decrement(ref remainingBudget) < 0) return;
 
                 matchedChildPaths.Add(artifactPath);
                 cachedProjectTicks ??= ComputeFsProjectLastWriteUtcTicks(projectPath, childFiles, childDirs, matchedChildPaths);
 
-                BuildArtifactDirectoryTarget target = CreateTarget(
+                pendingCandidates.Add(new PendingFsArtifact(
                     spec,
                     artifactPath,
                     projectPath,
                     projectName,
                     artifactFolderName,
                     matchedAnchor,
-                    sizeBytes,
-                    fileCount,
                     cachedProjectTicks.Value,
-                    scannedAt,
-                    settings.ActiveProjectProtectionDays,
-                    liveId);
-
-                AddDiscoveredTarget(targetsByRule, seenArtifactPaths, target);
+                    liveId));
             }
         }
     }
+
+    private static bool HasJavaBuildManifest(List<FsDirectChild> childFiles)
+    {
+        foreach (FsDirectChild f in childFiles)
+        {
+            if (f.Name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase)
+                || f.Name.Equals("build.gradle", StringComparison.OrdinalIgnoreCase)
+                || f.Name.Equals("build.gradle.kts", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsJavaStandardSourceSubtree(string dirName, string fullPath)
+    {
+        if (!dirName.Equals("src", StringComparison.OrdinalIgnoreCase)) return false;
+        string ext = SafeFileOperations.ToExtendedPath(fullPath);
+        return Directory.Exists(Path.Combine(ext, "main")) || Directory.Exists(Path.Combine(ext, "test"));
+    }
+
+    private sealed record PendingFsArtifact(
+        BuildArtifactMatcherSpec Spec,
+        string ArtifactPath,
+        string ProjectPath,
+        string ProjectName,
+        string ArtifactFolderName,
+        string MatchedAnchor,
+        long ProjectLastWriteUtcTicks,
+        DirectoryIdentity LiveIdentity);
 
     private static List<(string ArtifactPath, string FolderName)> FindFsMatchingArtifactDirs(
         string projectPath,
@@ -1001,8 +1360,46 @@ internal sealed class BuildArtifactScanner
             latest = Math.Max(latest, f.LastWriteUtcTicks);
         }
 
-        // 快速检查 .git/index 与 .git/logs/HEAD（能精准反映最近 git 提交/暂存活动）
-        string gitDir = Path.Combine(projectPath, ".git");
+        // 快速检查当前目录及多模块父工程的 .git/index、.git/HEAD、.git/logs/HEAD（能精准反映最近 git 提交/暂存活动）
+        latest = Math.Max(latest, ReadGitActivityTicksUpToParent(projectPath));
+
+        foreach (FsDirectChild d in childDirs)
+        {
+            if (matchedArtifactPaths.Contains(d.FullPath)) continue;
+            if (d.Name.Length > 0 && d.Name[0] == '.') continue;
+            if (BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(d.Name)) continue;
+
+            latest = Math.Max(latest, d.LastWriteUtcTicks);
+            // 向源码子目录再探测一层文件修改时间，避免只改 src 下文件时父目录时间戳未变
+            latest = Math.Max(latest, ReadDirectChildrenLatestTicks(d.FullPath));
+        }
+
+        return latest;
+    }
+
+    private static long ReadGitActivityTicksUpToParent(string projectPath)
+    {
+        long latest = ReadGitDirActivityTicks(projectPath);
+        string? current = Path.GetDirectoryName(projectPath.TrimEnd('\\'));
+
+        for (int level = 0; level < 2 && !string.IsNullOrWhiteSpace(current); level++)
+        {
+            if (!DirectoryLooksLikeParentProject(current)) break;
+            long parentGit = ReadGitDirActivityTicks(current);
+            if (parentGit > 0)
+            {
+                return Math.Max(latest, parentGit);
+            }
+            current = Path.GetDirectoryName(current.TrimEnd('\\'));
+        }
+
+        return latest;
+    }
+
+    private static long ReadGitDirActivityTicks(string dirPath)
+    {
+        long latest = 0;
+        string gitDir = Path.Combine(dirPath, ".git");
         foreach (string gitSignal in new[] { Path.Combine(gitDir, "index"), Path.Combine(gitDir, "HEAD"), Path.Combine(gitDir, "logs", "HEAD") })
         {
             try
@@ -1017,18 +1414,52 @@ internal sealed class BuildArtifactScanner
             {
             }
         }
+        return latest;
+    }
 
-        foreach (FsDirectChild d in childDirs)
+    private static string ResolveDisplayProjectName(string projectPath)
+    {
+        string trimmed = projectPath.TrimEnd('\\');
+        string leaf = Path.GetFileName(trimmed);
+        if (string.IsNullOrWhiteSpace(leaf)) return trimmed;
+
+        string? parentDir = Path.GetDirectoryName(trimmed);
+        if (string.IsNullOrWhiteSpace(parentDir) || parentDir.Length <= 3) return leaf;
+
+        if (DirectoryLooksLikeParentProject(parentDir))
         {
-            if (matchedArtifactPaths.Contains(d.FullPath)) continue;
-            if (BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(d.Name)) continue;
-
-            latest = Math.Max(latest, d.LastWriteUtcTicks);
-            // 向源码子目录再探测一层文件修改时间，避免只改 src 下文件时父目录时间戳未变
-            latest = Math.Max(latest, ReadDirectChildrenLatestTicks(d.FullPath));
+            string parentLeaf = Path.GetFileName(parentDir.TrimEnd('\\'));
+            if (!string.IsNullOrWhiteSpace(parentLeaf))
+            {
+                return $"{parentLeaf}\\{leaf}";
+            }
         }
 
-        return latest;
+        return leaf;
+    }
+
+    private static bool DirectoryLooksLikeParentProject(string dirPath)
+    {
+        string ext = SafeFileOperations.ToExtendedPath(dirPath);
+        if (Directory.Exists(Path.Combine(ext, ".git"))) return true;
+
+        string[] parentMarkers =
+        [
+            "pom.xml",
+            "settings.gradle",
+            "settings.gradle.kts",
+            "Cargo.toml",
+            "package.json",
+            "pnpm-workspace.yaml",
+            "Directory.Build.props"
+        ];
+
+        foreach (string marker in parentMarkers)
+        {
+            if (File.Exists(Path.Combine(ext, marker))) return true;
+        }
+
+        return false;
     }
 
     private static long ReadDirectChildrenLatestTicks(string dir)
@@ -1196,7 +1627,8 @@ internal sealed class BuildArtifactScanner
         IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv)
     {
-        if (BuildArtifactCatalog.HasPackageStoreOrRuntimeSegment(path))
+        if (BuildArtifactCatalog.HasPackageStoreOrRuntimeSegment(path)
+            || BuildArtifactCatalog.HasInstalledAppBundleSegment(path))
         {
             return true;
         }
@@ -1311,6 +1743,7 @@ internal sealed class BuildArtifactScanner
     private static bool IsForbiddenOrPrunedDirectoryName(string name, int depth)
     {
         if (string.IsNullOrWhiteSpace(name)) return true;
+        if (name[0] == '.') return true;
         if (depth <= 1 && BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(name)) return true;
         if (BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name)) return true;
         if (BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(name)) return true;

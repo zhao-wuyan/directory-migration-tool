@@ -77,7 +77,8 @@ public sealed class BuildArtifactSettingsStore
             CustomWorkspaceRoots = NormalizePathList(settings.CustomWorkspaceRoots),
             ExcludedWorkspaceRoots = NormalizePathList(settings.ExcludedWorkspaceRoots),
             ActiveProjectProtectionDays = clampedDays,
-            EnableSmartDiscovery = settings.EnableSmartDiscovery
+            EnableSmartDiscovery = settings.EnableSmartDiscovery,
+            EnableNonNtfsSmartDiscovery = settings.EnableNonNtfsSmartDiscovery
         };
     }
 

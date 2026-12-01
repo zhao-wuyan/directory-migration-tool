@@ -32,6 +32,7 @@ public partial class CleanupCategoryNavItem : ObservableObject
     public string Title { get; }
     public string IconKey { get; }
     public bool IsCautionCategory => Category == CleanupCategory.CautionItems;
+    public bool ShowBuildArtifactSettingsAction => Category == CleanupCategory.SoftwareAndDeveloperCache;
 
     [ObservableProperty]
     private string _subtitle = "等待扫描…";
@@ -147,7 +148,10 @@ public partial class CleanupRuleItemViewModel : ObservableObject
             int days = EffectiveScanResult.ActiveProjectProtectionDays;
             int rootCount = EffectiveScanResult.ScannedWorkspaceRoots.Length;
             string daysText = days > 0 ? $"近 {days} 天活跃项目默认跳过" : "未启用活跃项目过滤";
-            return $"{daysText} · 已检查 {rootCount} 处代码区域";
+            string nonNtfsNote = EffectiveScanResult.SkippedNonNtfsDrives.Length > 0
+                ? $" · 已跳过 {string.Join("/", EffectiveScanResult.SkippedNonNtfsDrives)}"
+                : string.Empty;
+            return $"{daysText} · 已检查 {rootCount} 处代码区域{nonNtfsNote}";
         }
     }
 

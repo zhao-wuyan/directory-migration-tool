@@ -83,6 +83,17 @@ This file provides guidance to agents when working with code in this repository.
 - 使用条件编译指令 `#if DEBUG` 包围调试代码
 - **扁平方法拆分与嵌套深度约束**：复杂并发队列、Win32 P/Invoke 句柄操作或多阶段工作流必须拆分为单一职责的小方法，善用卫语句（early return / continue）并复用公共并行执行辅助器，单块代码缩进嵌套控制在 ≤3 层以内，禁止深层嵌套“箭头代码”
 
+## WPF UI 开发规范（详细约束见 Wiki `entries/entry-bdc39487e9`）
+
+- **统一设计语言与可控组件源**：所有颜色令牌、按钮/开关/卡片/滚动条样式统一收口于 `MoveWithSymlinkWPF/Resources/FluentTheme.xaml`（对齐 `docs/untitled.pen`）；MVVM 统一使用 `CommunityToolkit.Mvvm`，行为统一使用 `Microsoft.Xaml.Behaviors.Wpf`，**严禁引入第二套第三方 UI 框架或启用 WinForms**。
+- **严禁裸用原生 Win32 灰白控件**：
+  - 布尔设置项必须用 `FluentSettingToggleSwitchStyle`（设置行）或 `FluentToggleSwitchStyle`（紧凑开关），禁止在设置页/弹窗裸放原生方框 `CheckBox`。
+  - 按钮按语义显式指定 `FluentPrimary/SoftPrimary/Secondary/Danger/AmberPrimary/Icon/Link/NavPill/BareButtonStyle`，严禁卡片或图标按钮裸继承 `App.xaml` 隐式 `Button`（带缩放/阴影），严禁 `<Button>` 内嵌套 `<Button>`。
+  - 2~4 项固定阈值/模式优先用圆角分段胶囊单选组，避免裸放原生灰白 `ComboBox`；滚动区统一用 `FluentScrollViewerStyle`，目录/配置列表用圆角容器 + 空状态 + 行内移除按钮替代原生 `ListBox`。
+  - 消息框统一用 `CustomMessageBox`（禁用 `MessageBox.Show`），选目录用 `Microsoft.Win32.OpenFolderDialog`。
+- **统一图标体系（24×24 Lucide）**：所有图标统一定义并复用 `FluentTheme.xaml` 中的 `<Geometry x:Key="Icon...">`（高 DPI 锐利，禁用 Emoji/位图替代），新增前必须核验图形语义与命名一致。
+- **布局与性能纪律**：标题+右侧按钮行统一用 `<Grid>`（`*` + `Auto` 并预留间距）防文本截断；大数据量动态列表必须启用 UI 虚拟化（`VirtualizingStackPanel` + `Recycling`），切页遵循 UI 线程零阻塞与分层异步加载。
+
 ## 重要测试注意事项
 
 - 应用需要管理员权限才能创建符号链接

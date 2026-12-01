@@ -178,6 +178,7 @@ public partial class CleanupViewModel
                 ScanProgressPercent = 100;
                 ScanProgressBadgeText = "100%";
                 ApplyPostCleanupSnapshot(updated, artifactRuleIds);
+                _aiAssistant?.SyncCleanupScanSnapshot(updated);
                 StatusMessage = "已按最新设置完成项目编译产物局部刷新。";
             });
         }
