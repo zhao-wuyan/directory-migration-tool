@@ -228,7 +228,7 @@ function renderQueueStage(store) {
   const totalGb = checkedNodes.reduce((s, n) => s + n.sizeGb, 0);
 
   const cardsHtml = checkedNodes.map((n) => {
-    const folderName = n.fullPath.split('\\').pop();
+    const folderName = n.targetFolder || n.fullPath.split('\\').pop();
     const targetPath = `${scan.unifiedTargetRoot}\\${folderName}`;
     return `
       <div class="queue-item-card">
@@ -395,7 +395,7 @@ function renderExecStage(store) {
     `;
   }).join('');
 
-  const folderName = activeItem.fullPath.split('\\').pop();
+  const folderName = activeItem.targetFolder || activeItem.fullPath.split('\\').pop();
 
   return `
     <div class="ss-page ss-exec-page" id="viewDiskScanExec">

@@ -267,7 +267,7 @@ export function renderAiCenterView(store) {
                 <strong>建议按「先安全清理 → 再无感迁移」释放约 100+ GB：</strong>
                 <ul>
                   <li><strong>1 档清理 (7.46 GB)</strong>：临时文件、着色器与浏览器网络缓存；</li>
-                  <li><strong>无感迁移 (88.4 GB)</strong>：WeChat Files (L1) 与 Ollama Models (L3) 迁至 D: 盘；</li>
+                  <li><strong>无感迁移 (88.4 GB)</strong>：Android SDK (L1) 与 Ollama Models (L3) 迁至 D: 盘；</li>
                   <li><strong>Docker Desktop (42.3 GB · L2)</strong>：保留原生设置迁移指引，不直接建软链。</li>
                 </ul>
               </div>

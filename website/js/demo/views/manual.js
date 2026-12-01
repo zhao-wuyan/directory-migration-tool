@@ -123,7 +123,7 @@ export function renderManualView(store) {
         <div class="manual-mode-box is-${preset.modeTone}">
           <div class="manual-mode-title">安全事务预案已就绪</div>
           <p>${isRestore
-            ? '将从 D:\\ShiftSpaceMigrated\\WeChat Files 镜像复制回 C: 原路径，并保留目标端 .bak_ 还原副本供核验。'
+            ? '将从 D:\\ShiftSpaceMigrated\\AndroidSdk 镜像复制回 C: 原路径，并保留目标端 .bak_ 还原副本供核验。'
             : '将使用 Robocopy 8 线程镜像复制到目标盘，核验通过后原目录改名留存 .bak_ 备份并在原路径建透明符号链接。'}</p>
         </div>
         <div class="manual-actions-row">

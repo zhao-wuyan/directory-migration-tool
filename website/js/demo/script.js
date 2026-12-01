@@ -58,15 +58,15 @@ const RAW_ACTS = [
       store.state.scan.subView = 'tree';
       store.state.scan.viewMode = 'tree';
       store.state.scan.expandedIds = ['users'];
-      store.state.scan.checkedIds = ['wechat'];
-      store.state.scan.selectedId = 'wechat';
+      store.state.scan.checkedIds = ['android-sdk'];
+      store.state.scan.selectedId = 'android-sdk';
       store.emit();
     },
     beats: [
       {
         t: 0.0,
-        text: '【模块 2 · 磁盘扫描 1/3】2.4 秒只读解析 MFT，WeChat Files 命中 L1 推荐迁移（56.80 GB）',
-        target: '#demoScanRow_wechat'
+        text: '【模块 2 · 磁盘扫描 1/3】2.4 秒只读解析 MFT，Android SDK 命中 L1 推荐迁移（56.80 GB）',
+        target: '#demoScanRow_android-sdk'
       },
       {
         t: 2.1,
@@ -108,7 +108,7 @@ const RAW_ACTS = [
     title: '待迁移清单与安全预检',
     setup(store) {
       store.setPage('scan');
-      store.state.scan.checkedIds = ['wechat', 'ollama'];
+      store.state.scan.checkedIds = ['android-sdk', 'ollama'];
       store.state.scan.verifyLevel = 'fast';
       store.state.scan.subView = 'queue';
       store.emit();
@@ -142,7 +142,7 @@ const RAW_ACTS = [
     title: '批量无感迁移执行',
     setup(store) {
       store.setPage('scan');
-      store.state.scan.checkedIds = ['wechat', 'ollama'];
+      store.state.scan.checkedIds = ['android-sdk', 'ollama'];
       store.state.scan.subView = 'exec';
       store.setBatchProgress(24, 0, false);
     },
@@ -155,7 +155,7 @@ const RAW_ACTS = [
       },
       {
         t: 2.4,
-        text: 'WeChat 完成并开始第 2 项 Ollama：完整保留 ACL、内部闭环硬链接与 >260 超长路径',
+        text: 'Android SDK 完成并开始第 2 项 Ollama：完整保留 ACL、内部闭环硬链接与 >260 超长路径',
         target: '#demoExecSteps',
         action(store) { store.setBatchProgress(84, 1, false); }
       },
@@ -383,11 +383,11 @@ const RAW_ACTS = [
       },
       {
         t: 2.3,
-        text: '人工核实后勾选 WeChat Files 迁移建议（56.80 GB）',
-        target: '#demoRevItem_prop-wechat-mig',
+        text: '人工核实后勾选 Android SDK 迁移建议（56.80 GB）',
+        target: '#demoRevItem_prop-android-mig',
         click: true,
         action(store) {
-          store.state.ai.reviewCheckedIds = ['prop-wechat-mig'];
+          store.state.ai.reviewCheckedIds = ['prop-android-mig'];
           store.emit();
         }
       },
@@ -397,7 +397,7 @@ const RAW_ACTS = [
         target: '#demoRevItem_prop-npm-cache',
         click: true,
         action(store) {
-          store.state.ai.reviewCheckedIds = ['prop-wechat-mig', 'prop-npm-cache'];
+          store.state.ai.reviewCheckedIds = ['prop-android-mig', 'prop-npm-cache'];
           store.emit();
         }
       },
@@ -429,10 +429,10 @@ const RAW_ACTS = [
       store.state.ai.reviewModalOpen = false;
       store.state.backup.filter = 'all';
       store.state.backup.confirmModalId = null;
-      const wc = store.state.backup.items.find((b) => b.id === 'bak-wechat');
-      if (wc) {
-        wc.status = 'pending';
-        wc.statusBadge = '待用户验证';
+      const bak = store.state.backup.items.find((b) => b.id === 'bak-android');
+      if (bak) {
+        bak.status = 'pending';
+        bak.statusBadge = '待用户验证';
       }
       store.state.reclaimedFromCGb = 0;
       store.emit();
@@ -441,14 +441,14 @@ const RAW_ACTS = [
       {
         t: 0.0,
         text: '【模块 6 · 备份核验 1/2】全模式原盘 .bak_ 备份按 VolumeGuid + FileId 绑定，绝不自动删除',
-        target: '#demoBakCard_bak-wechat'
+        target: '#demoBakCard_bak-android'
       },
       {
         t: 2.5,
-        text: '启动微信核验正常后，点击「验证与处理备份」弹出独立双确认弹窗（默认聚焦取消）',
-        target: '#demoBakVerifyBtn_bak-wechat',
+        text: '启动 Android Studio 核验构建正常后，点击「验证与处理备份」弹出独立双确认弹窗（默认聚焦取消）',
+        target: '#demoBakVerifyBtn_bak-android',
         click: true,
-        action(store) { store.openBackupConfirmModal('bak-wechat'); }
+        action(store) { store.openBackupConfirmModal('bak-android'); }
       },
       {
         t: 5.8,
@@ -467,10 +467,10 @@ const RAW_ACTS = [
     title: '盖章归档与空间释放成果',
     setup(store) {
       store.setPage('backup');
-      const wc = store.state.backup.items.find((b) => b.id === 'bak-wechat');
-      if (wc && wc.status !== 'recycled') {
-        wc.status = 'recycled';
-        wc.statusBadge = '已完成归档';
+      const bak = store.state.backup.items.find((b) => b.id === 'bak-android');
+      if (bak && bak.status !== 'recycled') {
+        bak.status = 'recycled';
+        bak.statusBadge = '已完成归档';
         store.state.reclaimedFromCGb = 56.8;
       }
       store.state.backup.confirmModalId = null;
@@ -479,8 +479,8 @@ const RAW_ACTS = [
     beats: [
       {
         t: 0.0,
-        text: '【模块 6 · 备份核验 2/2】微信原盘备份盖上绿色「✓ 已处理 · 已移入回收站」印章，顶栏待核验角标实时减 1',
-        target: '#demoBakCard_bak-wechat'
+        text: '【模块 6 · 备份核验 2/2】Android SDK 原盘备份盖上绿色「✓ 已处理 · 已移入回收站」印章，顶栏待核验角标实时减 1',
+        target: '#demoBakCard_bak-android'
       },
       {
         t: 3.1,

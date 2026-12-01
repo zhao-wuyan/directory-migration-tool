@@ -187,9 +187,9 @@
                     <span>C: 原路径（软链）</span>
                     <span class="topo-pill">ReparsePoint</span>
                   </div>
-                  <div class="drive-node-path">C:\Users\&lt;USER&gt;\Documents\WeChat Files</div>
+                  <div class="drive-node-path">C:\Users\&lt;USER&gt;\AppData\Local\Android\Sdk</div>
                   <div class="drive-node-meta">
-                    <span>原备份保留：WeChat Files.bak</span>
+                    <span>原备份保留：Sdk.bak</span>
                     <span>软件零配置感知</span>
                   </div>
                 </div>
@@ -208,7 +208,7 @@
                     <span>D: 目标盘（实体）</span>
                     <span class="topo-pill green">ACL 完整一致</span>
                   </div>
-                  <div class="drive-node-path">D:\ShiftSpaceMigrated\WeChat Files</div>
+                  <div class="drive-node-path">D:\ShiftSpaceMigrated\AndroidSdk</div>
                   <div class="drive-node-meta">
                     <span>Owner / DACL / Audit 保留</span>
                     <span>支持 SHA-256 核对</span>
@@ -272,7 +272,7 @@
                 <tbody>
                   <tr>
                     <td>磁盘扫描批量迁移</td>
-                    <td>按真实占用勾选微信、游戏、本地 AI 模型统一迁往 D/E 盘</td>
+                    <td>按真实占用勾选开发 SDK、游戏库、本地 AI 模型统一迁往 D/E 盘</td>
                     <td>计划冻结 + 禁止父子重叠 + 保留源备份</td>
                   </tr>
                   <tr>
@@ -321,7 +321,7 @@
               <span class="level-badge l1">L1 推荐迁移</span>
               <div>
                 <h3 class="safety-row-title">已验证的常见软件数据与缓存目录</h3>
-                <p class="safety-row-desc">命中内置经过验证的应用迁移规则（如微信数据、JetBrains 索引、Steam 游戏库、Gradle 缓存等），直接放行并附带中文用途说明。</p>
+                <p class="safety-row-desc">命中内置经过验证的应用迁移规则（如 Android SDK、JetBrains 索引、Steam 游戏库、Gradle 缓存等），直接放行并附带中文用途说明。</p>
               </div>
             </div>
             <div class="safety-row" data-level-row="L2">
@@ -349,8 +349,8 @@
                 <span>C:\Windows\System32</span>
                 <span class="sc-pill red">L0</span>
               </button>
-              <button type="button" class="path-chip" data-sim="l1-wechat">
-                <span>C:\Users\Demo\Documents\WeChat Files</span>
+              <button type="button" class="path-chip" data-sim="l1-android">
+                <span>C:\Users\Demo\AppData\Local\Android\Sdk</span>
                 <span class="sc-pill green">L1</span>
               </button>
               <button type="button" class="path-chip" data-sim="l2-docker">

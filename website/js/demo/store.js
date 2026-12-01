@@ -19,15 +19,16 @@ export const INITIAL_SCAN_NODES = [
     isContainer: true,
     appTitle: 'Windows 用户配置容器根',
     summary: '承载系统用户凭据、注册表配置与桌面沙箱，禁止整目录迁移；请展开进入具体软件数据目录后再迁移。',
-    advice: '展开 Users 节点，单独勾选微信、Ollama、JetBrains 等具体应用目录。',
+    advice: '展开 Users 节点，单独勾选 Android SDK、Ollama、JetBrains 等具体应用目录。',
     checks: ['命中 L0 容器根保护红线', '防止系统登录态与 UWP 权限损坏', '支持展开勾选内部子目录']
   },
   {
-    id: 'wechat',
+    id: 'android-sdk',
     parentId: 'users',
-    name: 'Demo\\Documents\\WeChat Files',
-    fullPath: 'C:\\Users\\Demo\\Documents\\WeChat Files',
-    tagHint: '微信',
+    name: 'Demo\\AppData\\Local\\Android\\Sdk',
+    fullPath: 'C:\\Users\\Demo\\AppData\\Local\\Android\\Sdk',
+    targetFolder: 'AndroidSdk',
+    tagHint: 'Android SDK',
     sizeGb: 56.8,
     ratioPct: 28.7,
     files: 94120,
@@ -35,10 +36,10 @@ export const INITIAL_SCAN_NODES = [
     levelText: 'L1 推荐迁移',
     checkable: true,
     isAppDir: true,
-    appTitle: '微信 / WeChat Files',
-    summary: '存放聊天数据库、图片与接收文件，长期使用常占数十 GB 系统盘空间。',
-    advice: '建议：退出微信后通过符号链接迁至 D:/E: 本地 NTFS 盘，无需修改微信设置。',
-    checks: ['命中内置 L1 推荐规则（微信本地数据）', '无外部硬链接，无重解析点嵌套，扫描完整', '实占 56.80 GB（逻辑 56.40 GB，无膨胀）']
+    appTitle: 'Android SDK 与模拟器镜像',
+    summary: '存放各版本 SDK Platforms、NDK 工具链与模拟器系统镜像，长期开发极易占满数十 GB 系统盘空间。',
+    advice: '建议：关闭 Android Studio 与模拟器后通过符号链接迁至 D:/E: 本地 NTFS 盘，无需修改环境变量与项目配置。',
+    checks: ['命中内置 L1 推荐规则（开发者 SDK 与工具链）', '无外部硬链接，无重解析点嵌套，扫描完整', '实占 56.80 GB（逻辑 56.40 GB，无膨胀）']
   },
   {
     id: 'docker',
@@ -63,6 +64,7 @@ export const INITIAL_SCAN_NODES = [
     parentId: 'users',
     name: 'Demo\\.ollama\\models',
     fullPath: 'C:\\Users\\Demo\\.ollama\\models',
+    targetFolder: 'OllamaModels',
     tagHint: 'Ollama 本地模型',
     sizeGb: 31.6,
     ratioPct: 16.0,
@@ -361,18 +363,18 @@ export const INITIAL_AI_PROPOSALS = [
     addable: true
   },
   {
-    id: 'prop-wechat-mig',
+    id: 'prop-android-mig',
     kind: 'migrate',
     badge: 'L1 推荐迁移',
     badgeTone: 'green',
-    title: 'WeChat Files（微信本地数据）',
-    path: 'C:\\Users\\<USER>\\Documents\\WeChat Files',
+    title: 'Android SDK 与模拟器镜像',
+    path: 'C:\\Users\\<USER>\\AppData\\Local\\Android\\Sdk',
     sizeGb: 56.8,
-    reason: '命中内置 L1 推荐迁移规则，零外部硬链接；无感迁至 D:\\ShiftSpaceMigrated 可直接释放 C 盘 56.8 GB。',
-    risk: '迁移前请退出微信客户端；原盘保留 .bak_ 备份，核验正常后再双确认回收。',
+    reason: '命中内置 L1 推荐迁移规则，零外部硬链接；无感迁至 D:\\ShiftSpaceMigrated 可直接释放 C 盘 56.8 GB 且无需改环境变量。',
+    risk: '迁移前请退出 Android Studio 与 ADB/模拟器进程；原盘保留 .bak_ 备份，核验正常后再双确认回收。',
     actionLabel: '加入待迁移清单',
     addable: true,
-    scanNodeId: 'wechat'
+    scanNodeId: 'android-sdk'
   },
   {
     id: 'prop-feishu-cache',
@@ -418,17 +420,17 @@ export const INITIAL_AI_PROPOSALS = [
 
 export const INITIAL_BACKUPS = [
   {
-    id: 'bak-wechat',
-    title: 'WeChat Files（微信数据）',
+    id: 'bak-android',
+    title: 'Android SDK 与模拟器镜像',
     status: 'pending', // pending | verified | recycled
     statusBadge: '待用户验证',
     sourceTag: '磁盘扫描迁移',
     verifyLevel: '完整内容 SHA-256 核对',
     sizeGb: 56.8,
     time: '10 分钟前',
-    sourceLink: 'C:\\Users\\Demo\\Documents\\WeChat Files',
-    targetPath: 'D:\\ShiftSpaceMigrated\\WeChat Files',
-    backupPath: 'C:\\Users\\Demo\\Documents\\WeChat Files.bak_20261129_2210',
+    sourceLink: 'C:\\Users\\Demo\\AppData\\Local\\Android\\Sdk',
+    targetPath: 'D:\\ShiftSpaceMigrated\\AndroidSdk',
+    backupPath: 'C:\\Users\\Demo\\AppData\\Local\\Android\\Sdk.bak_20261129_2210',
     reclaimFromC: true
   },
   {
@@ -481,8 +483,8 @@ export const MANUAL_PRESETS = {
     label: '已迁移符号链接（橙色还原）',
     modeText: '还原模式',
     modeTone: 'amber',
-    sourcePath: 'C:\\Users\\Demo\\Documents\\WeChat Files',
-    targetPath: 'D:\\ShiftSpaceMigrated\\WeChat Files',
+    sourcePath: 'C:\\Users\\Demo\\AppData\\Local\\Android\\Sdk',
+    targetPath: 'D:\\ShiftSpaceMigrated\\AndroidSdk',
     targetReadOnly: true,
     canRepair: false,
     btnText: '开始验证',
@@ -521,8 +523,8 @@ function createInitialState() {
       showFiles: false,
       search: '',
       expandedIds: ['users'],
-      selectedId: 'wechat',
-      checkedIds: ['wechat', 'ollama'],
+      selectedId: 'android-sdk',
+      checkedIds: ['android-sdk', 'ollama'],
       unifiedTargetRoot: 'D:\\ShiftSpaceMigrated',
       verifyLevel: 'fast', // fast | sha256
       preflightChecked: true,
@@ -931,8 +933,8 @@ export class DemoStore {
     if (!text) return;
     this.state.ai.inputText = '';
     const replyMap = {
-      '全盘腾空间': '已联合 C: 盘扫描与清理快照：建议优先执行 1 档隔离清理（7.46 GB），再将 WeChat Files 与 Ollama Models 无感迁至 D: 盘，合计安全腾出 95+ GB。',
-      '迁移 vs 清理': '判定原则：临时缓存与包下载缓存走「同卷隔离清理」；微信聊天、模型权重、IDE 索引等不可再生数据走「符号链接无感迁移」。',
+      '全盘腾空间': '已联合 C: 盘扫描与清理快照：建议优先执行 1 档隔离清理（7.46 GB），再将 Android SDK 与 Ollama Models 无感迁至 D: 盘，合计安全腾出 95+ GB。',
+      '迁移 vs 清理': '判定原则：临时缓存与包下载缓存走「同卷隔离清理」；SDK 工具链、模型权重、IDE 索引与游戏库等大体积数据走「符号链接无感迁移」。',
       '本机环境体检': '环境健康：管理员权限已就绪，D:/E: 均为本地固定 NTFS 卷（剩余 1.48 TB），当前有 2 项原盘备份待使用后核验释放。'
     };
     const answer = replyMap[text] || `已针对「${text}」完成只读元数据检索（未读取任何文件内容），共匹配 4 条建议，可点击下方「统一查看与添加」逐条人工核实。`;
