@@ -1,0 +1,317 @@
+<Window x:Class="MoveWithSymlinkWPF.Views.BuildArtifactSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="项目编译产物扫描设置"
+        Width="630"
+        Height="680"
+        MinWidth="540"
+        MinHeight="520"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResizeWithGrip"
+        Background="#F4F6F9"
+        FontFamily="Microsoft YaHei UI, Segoe UI, Microsoft YaHei"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        UseLayoutRounding="True">
+
+    <Window.Resources>
+        <!-- 分段胶囊单选样式（替代原生灰白 ComboBox） -->
+        <Style x:Key="FluentSegmentPillRadioStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="11.2"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Pill"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#E2E8F0"/>
+                                <Setter Property="Foreground" Value="#0F172A"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="#FFFFFF"/>
+                                <Setter TargetName="Pill" Property="BorderBrush" Value="#BFDBFE"/>
+                                <Setter Property="Foreground" Value="#0078D4"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 目录列表行内移除按钮 -->
+        <Style x:Key="InlineRemovePathButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="22"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="5">
+                            <TextBlock Text="×" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Margin="0,-1,0,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#FEE2E2"/>
+                                <Setter Property="Foreground" Value="#C42B1C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="18,16,18,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶栏标题 -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="28" Height="28" CornerRadius="7" Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" Margin="0,0,10,0">
+                    <Path Data="{StaticResource IconSettings}" Width="14" Height="14" Stretch="Uniform"
+                          Stroke="#0078D4" StrokeThickness="1.8"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <TextBlock Text="项目编译产物与依赖扫描设置" FontSize="16" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Text="通过同级项目锚点（pom.xml / package.json / Cargo.toml / *.csproj 等）安全识别编译产物，自动排除系统目录、已安装软件与包缓存。"
+                       FontSize="11.2" Foreground="#475569" TextWrapping="Wrap" LineHeight="17" Margin="0,6,0,0"/>
+        </StackPanel>
+
+        <!-- 主体滚动区 -->
+        <ScrollViewer Grid.Row="1"
+                      Style="{StaticResource FluentScrollViewerStyle}"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,4,0">
+                <!-- 1. 智能发现与活跃项目保护 -->
+                <Border Style="{StaticResource FluentCardBorderStyle}" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="发现策略与活跃项目保护" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Margin="2,0,0,8"/>
+
+                        <!-- 开关 1：智能发现 -->
+                        <CheckBox x:Name="SmartDiscoveryCheckBox"
+                                  Style="{StaticResource FluentSettingToggleSwitchStyle}"
+                                  Checked="SmartDiscoveryCheckBox_OnChanged"
+                                  Unchecked="SmartDiscoveryCheckBox_OnChanged">
+                            <StackPanel>
+                                <TextBlock Text="启用项目锚点智能发现" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="默认关闭以保持日常扫描极速；开启后自动探测常见代码工作区与固定盘项目标记，优先秒级复用 NTFS MFT 快照。"
+                                           FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+
+                        <Border Height="1" Background="#F1F5F9" Margin="4,6"/>
+
+                        <!-- 开关 2：非 NTFS 卷智能发现 -->
+                        <CheckBox x:Name="NonNtfsSmartDiscoveryCheckBox"
+                                  Style="{StaticResource FluentSettingToggleSwitchStyle}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="智能发现覆盖非 NTFS 卷" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    <Border Background="#FEF3C7" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="4" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="ReFS / exFAT" FontSize="9.8" FontWeight="SemiBold" Foreground="#B45309"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="NonNtfsDriveHintText"
+                                           Text="默认关闭以保持常规扫描流畅；关闭时仍会精准扫描下方「自定义代码目录」中的非 NTFS 目录。"
+                                           FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" LineHeight="16" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+
+                        <Border Height="1" Background="#F1F5F9" Margin="4,6,4,10"/>
+
+                        <!-- 活跃项目默认跳过阈值（分段胶囊） -->
+                        <Grid Margin="6,0,6,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="活跃项目默认跳过阈值" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="近期有代码或 Git 修改的项目默认标记「活跃保护」跳过勾选，仍可在明细手工勾选。"
+                                           FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ActiveDays7Radio" GroupName="ActiveDays" Content="7 天" Tag="7"
+                                                 ToolTip="近 7 天内修改的项目默认跳过（推荐）"
+                                                 Style="{StaticResource FluentSegmentPillRadioStyle}"/>
+                                    <RadioButton x:Name="ActiveDays14Radio" GroupName="ActiveDays" Content="14 天" Tag="14"
+                                                 ToolTip="近 14 天内修改的项目默认跳过"
+                                                 Style="{StaticResource FluentSegmentPillRadioStyle}"/>
+                                    <RadioButton x:Name="ActiveDays30Radio" GroupName="ActiveDays" Content="30 天" Tag="30"
+                                                 ToolTip="近 30 天内修改的项目默认跳过"
+                                                 Style="{StaticResource FluentSegmentPillRadioStyle}"/>
+                                    <RadioButton x:Name="ActiveDays0Radio" GroupName="ActiveDays" Content="不过滤" Tag="0"
+                                                 ToolTip="所有项目均默认可勾选"
+                                                 Style="{StaticResource FluentSegmentPillRadioStyle}"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 2. 自定义代码工作区根目录 -->
+                <Border Style="{StaticResource FluentCardBorderStyle}" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="自定义代码目录" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="将常用源码目录（含 ReFS 盘下的 E:\zwy_qm\project 等）添加到这里即可精准递归发现，不受非 NTFS 开关限制。"
+                                           FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    x:Name="AddCustomRootButton"
+                                    Content="+ 添加目录"
+                                    Style="{StaticResource FluentSoftPrimaryButtonStyle}"
+                                    Height="28" Padding="12,0" FontSize="11.2" VerticalAlignment="Center"
+                                    Click="AddCustomRootButton_OnClick"/>
+                        </Grid>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="6" MinHeight="64">
+                            <Grid>
+                                <TextBlock x:Name="CustomRootsEmptyText"
+                                           Text="尚未添加自定义代码目录 · 点击右上角「+ 添加目录」可精准指定工作区"
+                                           FontSize="11" Foreground="#94A3B8"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Margin="8"/>
+                                <ItemsControl x:Name="CustomRootsItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Path Grid.Column="0" Data="{StaticResource IconFolder}" Width="13" Height="13" Stretch="Uniform"
+                                                          Stroke="#0078D4" StrokeThickness="1.7" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding}" FontSize="11.5" Foreground="#0F172A"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                                                    <Button Grid.Column="2" Style="{StaticResource InlineRemovePathButtonStyle}"
+                                                            Tag="{Binding}" ToolTip="移除此目录" Margin="6,0,0,0"
+                                                            Click="RemoveCustomRootItem_OnClick"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 3. 排除目录 -->
+                <Border Style="{StaticResource FluentCardBorderStyle}" CornerRadius="10" Padding="14,12">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="永久排除的代码 / 项目目录" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"/>
+                                <TextBlock Text="以下目录及其子项目将完全跳过编译产物扫描，绝不进入清理候选。"
+                                           FontSize="10.8" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    x:Name="AddExcludedRootButton"
+                                    Content="+ 添加排除"
+                                    Style="{StaticResource FluentSecondaryButtonStyle}"
+                                    Height="28" Padding="12,0" FontSize="11.2" VerticalAlignment="Center"
+                                    Click="AddExcludedRootButton_OnClick"/>
+                        </Grid>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="6" MinHeight="60">
+                            <Grid>
+                                <TextBlock x:Name="ExcludedRootsEmptyText"
+                                           Text="尚未添加排除目录 · 可排除长期保留或不想被扫描的项目目录"
+                                           FontSize="11" Foreground="#94A3B8"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Margin="8"/>
+                                <ItemsControl x:Name="ExcludedRootsItemsControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,0,0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Path Grid.Column="0" Data="{StaticResource IconShield}" Width="13" Height="13" Stretch="Uniform"
+                                                          Stroke="#64748B" StrokeThickness="1.7" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding}" FontSize="11.5" Foreground="#334155"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                                                    <Button Grid.Column="2" Style="{StaticResource InlineRemovePathButtonStyle}"
+                                                            Tag="{Binding}" ToolTip="移除此排除项" Margin="6,0,0,0"
+                                                            Click="RemoveExcludedRootItem_OnClick"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 底部按钮栏 -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0"
+                       x:Name="FooterHintText"
+                       Text="系统目录、Program Files、AppData、已安装软件与迁移备份始终受硬保护。"
+                       FontSize="10.8" Foreground="#64748B" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="取消"
+                        Style="{StaticResource FluentSecondaryButtonStyle}"
+                        Height="32" Padding="16,0" Margin="0,0,8,0"
+                        Click="CancelButton_OnClick"/>
+                <Button x:Name="SaveButton"
+                        Content="保存设置"
+                        Style="{StaticResource FluentPrimaryButtonStyle}"
+                        Height="32" Padding="18,0" FontWeight="SemiBold"
+                        Click="SaveButton_OnClick"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

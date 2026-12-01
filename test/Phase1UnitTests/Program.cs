@@ -31,11 +31,14 @@ internal static class Program
         MainViewModel.SuppressAutoUpdateCheckForTests = true;
 
         string? selectedGroup = Environment.GetEnvironmentVariable("PHASE1_TEST_GROUP");
-        if (selectedGroup is "PackageCacheProtectionCases" or "Phase3CleanupCases")
+        if (selectedGroup is "PackageCacheProtectionCases" or "Phase3CleanupCases" or "BuildArtifactCleanupCases")
         {
-            GroupResult selected = selectedGroup == "PackageCacheProtectionCases"
-                ? await RunGroupAsync(selectedGroup, PackageCacheProtectionCases.RunAsync)
-                : await RunGroupAsync(selectedGroup, Phase3CleanupCases.RunAsync);
+            GroupResult selected = selectedGroup switch
+            {
+                "PackageCacheProtectionCases" => await RunGroupAsync(selectedGroup, PackageCacheProtectionCases.RunAsync),
+                "BuildArtifactCleanupCases" => await RunGroupAsync(selectedGroup, BuildArtifactCleanupCases.RunAsync),
+                _ => await RunGroupAsync(selectedGroup, Phase3CleanupCases.RunAsync)
+            };
             Console.WriteLine(JsonSerializer.Serialize(selected));
             return selected.Failed == 0 ? 0 : 1;
         }
@@ -53,6 +56,7 @@ internal static class Program
             await RunGroupAsync("Phase2AiCases", Phase2AiCases.RunAsync),
             await RunGroupAsync("CacheAndTargetedVerifyCases", CacheAndTargetedVerifyCases.RunAsync),
             await RunGroupAsync("Phase3CleanupCases", Phase3CleanupCases.RunAsync),
+            await RunGroupAsync("BuildArtifactCleanupCases", BuildArtifactCleanupCases.RunAsync),
             await RunGroupAsync("PackageCacheProtectionCases", PackageCacheProtectionCases.RunAsync),
             await RunGroupAsync("SystemCommandProgressCases", SystemCommandProgressCases.RunAsync),
             await RunGroupAsync("OverviewHomeCases", OverviewHomeCases.RunAsync),

@@ -36,44 +36,69 @@
             </StackPanel>
         </DockPanel>
 
-        <!-- 工具栏：实时搜索框 + 排序切换 -->
+        <!-- 工具栏：实时搜索框 + 排序切换 + 编译产物快捷勾选 -->
         <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,0,0,9">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                <Grid Grid.Column="0" Margin="0,0,10,0">
-                    <TextBox x:Name="SearchTextBox"
-                             Style="{StaticResource FluentCompactTextBoxStyle}"
-                             Padding="30,0,28,0"
-                             Tag="按文件名、扩展名或路径关键词搜索（支持空格多关键词）…"
-                             TextChanged="SearchTextBox_OnTextChanged"
-                             AutomationProperties.AutomationId="CleanupDetailSearchBox"/>
-                    <Path Data="{StaticResource IconSearch}" Width="13" Height="13" Stretch="Uniform"
-                          Stroke="#94A3B8" StrokeThickness="1.9"
-                          HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
-                    <Button x:Name="ClearSearchButton" Visibility="Collapsed"
-                            Click="ClearSearchButton_OnClick"
-                            Style="{StaticResource FluentIconButtonStyle}"
-                            Width="22" Height="22"
-                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"
-                            ToolTip="清空搜索关键词">
-                        <Path Data="{StaticResource IconX}" Width="11" Height="11" Stretch="Uniform" Stroke="#64748B" StrokeThickness="2"/>
-                    </Button>
+                    <Grid Grid.Column="0" Margin="0,0,10,0">
+                        <TextBox x:Name="SearchTextBox"
+                                 Style="{StaticResource FluentCompactTextBoxStyle}"
+                                 Padding="30,0,28,0"
+                                 Tag="按文件名、扩展名或路径关键词搜索（支持空格多关键词）…"
+                                 TextChanged="SearchTextBox_OnTextChanged"
+                                 AutomationProperties.AutomationId="CleanupDetailSearchBox"/>
+                        <Path Data="{StaticResource IconSearch}" Width="13" Height="13" Stretch="Uniform"
+                              Stroke="#94A3B8" StrokeThickness="1.9"
+                              HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False"/>
+                        <Button x:Name="ClearSearchButton" Visibility="Collapsed"
+                                Click="ClearSearchButton_OnClick"
+                                Style="{StaticResource FluentIconButtonStyle}"
+                                Width="22" Height="22"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"
+                                ToolTip="清空搜索关键词">
+                            <Path Data="{StaticResource IconX}" Width="11" Height="11" Stretch="Uniform" Stroke="#64748B" StrokeThickness="2"/>
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="排序：" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <Button x:Name="SortSizeButton" Content="按大小" Tag="Active" Height="28" Padding="10,0" Margin="0,0,5,0"
+                                FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortSizeButton_OnClick"/>
+                        <Button x:Name="SortNameButton" Content="按名称" Height="28" Padding="10,0" Margin="0,0,5,0"
+                                FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortNameButton_OnClick"/>
+                        <Button x:Name="SortPathButton" Content="按路径" Height="28" Padding="10,0"
+                                FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortPathButton_OnClick"/>
+                    </StackPanel>
                 </Grid>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="排序：" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                    <Button x:Name="SortSizeButton" Content="按大小" Tag="Active" Height="28" Padding="10,0" Margin="0,0,5,0"
-                            FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortSizeButton_OnClick"/>
-                    <Button x:Name="SortNameButton" Content="按名称" Height="28" Padding="10,0" Margin="0,0,5,0"
-                            FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortNameButton_OnClick"/>
-                    <Button x:Name="SortPathButton" Content="按路径" Height="28" Padding="10,0"
-                            FontSize="11.5" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SortPathButton_OnClick"/>
-                </StackPanel>
-            </Grid>
+                <!-- 编译产物逐项勾选快捷栏（仅编译产物规则可见，勾选与主界面实时双向同步） -->
+                <Grid x:Name="SelectionToolbarGrid" Visibility="Collapsed" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <Border Background="#EBF5FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="7,2" VerticalAlignment="Center">
+                            <TextBlock x:Name="SelectionSummaryBadgeText" FontSize="11" FontWeight="SemiBold" Foreground="#0078D4" Text="已选 0 项"/>
+                        </Border>
+                        <TextBlock Text="勾选状态与主界面实时同步，筛选后可一键勾选当前命中项。"
+                                   FontSize="10.8" Foreground="#64748B" VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="SelectInactiveButton" Content="仅选非活跃" Height="24" Padding="9,0" Margin="0,0,5,0"
+                                FontSize="11" Style="{StaticResource FluentSoftPrimaryButtonStyle}" Click="SelectInactiveButton_OnClick"/>
+                        <Button x:Name="SelectFilteredButton" Content="全选当前列表" Height="24" Padding="9,0" Margin="0,0,5,0"
+                                FontSize="11" Style="{StaticResource FluentSecondaryButtonStyle}" Click="SelectFilteredButton_OnClick"/>
+                        <Button x:Name="UnselectFilteredButton" Content="取消当前列表" Height="24" Padding="9,0"
+                                FontSize="11" Style="{StaticResource FluentSecondaryButtonStyle}" Click="UnselectFilteredButton_OnClick"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- 主列表区：严格 UI 虚拟化 + 容器回收（支持 5 万条记录丝滑滚动零卡顿） -->
@@ -88,15 +113,25 @@
                 <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" CornerRadius="9,9,0,0" Padding="12,7">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="220"/>
+                            <ColumnDefinition Width="260"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="120"/>
+                            <ColumnDefinition Width="130"/>
                             <ColumnDefinition Width="64"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="文件名 / 条目" FontSize="11" FontWeight="SemiBold" Foreground="#64748B"/>
-                        <TextBlock Grid.Column="1" Text="完整路径" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0"/>
-                        <TextBlock Grid.Column="2" Text="类型 · 大小" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right"/>
-                        <TextBlock Grid.Column="3" Text="操作" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center"/>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox x:Name="HeaderSelectAllCheckBox"
+                                      Visibility="Collapsed"
+                                      IsThreeState="False"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,8,0"
+                                      Cursor="Hand"
+                                      ToolTip="全选或取消全选当前列表中的所有项目"
+                                      Click="HeaderSelectAllCheckBox_OnClick"/>
+                            <TextBlock Text="文件名 / 条目" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="完整路径" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="类型 · 大小" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Text="操作" FontSize="11" FontWeight="SemiBold" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
 
@@ -149,22 +184,30 @@
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="220"/>
+                                    <ColumnDefinition Width="260"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="130"/>
                                     <ColumnDefinition Width="64"/>
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Background="#DBEAFE" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6"
+                                <DockPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <CheckBox DockPanel.Dock="Left"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              Visibility="{Binding SupportsSelection, Converter={StaticResource BoolToVisibilityConverter}}"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,8,0"
+                                              Cursor="Hand"
+                                              ToolTip="勾选或取消将此项目纳入本次清理（与主界面实时同步）"/>
+                                    <Border DockPanel.Dock="Left"
+                                            Background="#DBEAFE" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="6"
                                             Padding="4,0" Margin="0,0,5,0" VerticalAlignment="Center"
                                             ToolTip="{Binding ProtectionNote}"
                                             Visibility="{Binding IsProtected, Converter={StaticResource BoolToVisibilityConverter}}">
-                                        <TextBlock Text="默认保护" FontSize="9" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                        <TextBlock Text="{Binding ProtectionBadgeText}" FontSize="9" FontWeight="SemiBold" Foreground="#1D4ED8"/>
                                     </Border>
                                     <TextBlock Text="{Binding FileName}" FontSize="11.5" FontWeight="Medium" Foreground="#0F172A"
-                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding ProtectionNote}" VerticalAlignment="Center"/>
-                                </StackPanel>
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}" VerticalAlignment="Center"/>
+                                </DockPanel>
                                 <TextBlock Grid.Column="1" Text="{Binding DirectoryPath}" FontSize="11" Foreground="#64748B"
                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding FullPath}" Margin="8,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Column="2" Text="{Binding TypeAndSizeText}" FontSize="11" FontWeight="SemiBold"

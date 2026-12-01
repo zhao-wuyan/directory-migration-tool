@@ -28,6 +28,12 @@ public partial class CleanupViewModel
             .Where(i => i.HasIncludedProtectedPackages)
             .Select(i => i.RuleId)
             .ToArray();
+        Dictionary<string, IReadOnlyCollection<string>> selectedBuildArtifactPathsByRuleId = checkedItems
+            .Where(i => i.IsBuildArtifactRule)
+            .ToDictionary(
+                i => i.RuleId,
+                i => (IReadOnlyCollection<string>)i.GetSelectedBuildArtifactPaths(),
+                StringComparer.OrdinalIgnoreCase);
         CleanupScanSnapshot snapshotBeforeCleanup = CurrentSnapshot;
 
         var dialog = new CleanupConfirmWindow(checkedItems);
@@ -84,7 +90,8 @@ public partial class CleanupViewModel
                 cautionConfirmationPhrase: dialog.EnteredCautionPhrase,
                 detailedProgress: detailedProgress,
                 ct: _execCts.Token,
-                includeProtectedPackageRuleIds: includeProtectedPackageRuleIds);
+                includeProtectedPackageRuleIds: includeProtectedPackageRuleIds,
+                selectedBuildArtifactPathsByRuleId: selectedBuildArtifactPathsByRuleId);
 
             // 清理完成后：秒级定向局部复扫已执行的规则（绝不重扫全部 80 条，且不与 IsExecuting 自锁），先原地更新界面再展示回执
             DispatchToUi(() =>
@@ -141,6 +148,47 @@ public partial class CleanupViewModel
                 ResetProtectedPackageSelections();
                 RecalculateSelectionSummary();
             });
+        }
+    }
+
+    /// <summary>
+    /// 修改编译产物代码目录或活跃项目保护天数后，仅局部刷新 dev-artifact-* 规则，避免全盘 80+ 规则重扫。
+    /// </summary>
+    private async Task RescanBuildArtifactRulesOnlyAsync()
+    {
+        if (CurrentSnapshot is null || IsBusy) return;
+
+        string[] artifactRuleIds = CurrentSnapshot.Rules
+            .Where(r => r.Rule.IsBuildArtifactRule)
+            .Select(r => r.Rule.RuleId)
+            .ToArray();
+        if (artifactRuleIds.Length == 0) return;
+
+        IsScanning = true;
+        ScanProgressPercent = 25;
+        ScanProgressBadgeText = "刷新中";
+        StatusMessage = "正在按新设置局部刷新项目编译产物…";
+        try
+        {
+            CleanupScanSnapshot updated = await _cleanupService.RescanRulesAndMergeSnapshotAsync(
+                CurrentSnapshot,
+                artifactRuleIds);
+            DispatchToUi(() =>
+            {
+                ScanProgressPercent = 100;
+                ScanProgressBadgeText = "100%";
+                ApplyPostCleanupSnapshot(updated, artifactRuleIds);
+                _aiAssistant?.SyncCleanupScanSnapshot(updated);
+                StatusMessage = "已按最新设置完成项目编译产物局部刷新。";
+            });
+        }
+        catch (Exception ex)
+        {
+            DispatchToUi(() => StatusMessage = $"刷新项目编译产物失败：{ex.Message}");
+        }
+        finally
+        {
+            DispatchToUi(() => IsScanning = false);
         }
     }
 

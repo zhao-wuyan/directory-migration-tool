@@ -28,8 +28,14 @@ public sealed class CleanupService
     private readonly CleanupDockerHandlers _dockerHandlers;
     private readonly CleanupChannelAExecutor _channelAExecutor;
     private readonly CleanupScanScheduler _scanScheduler;
+    private readonly BuildArtifactScanner _buildArtifactScanner;
 
     public QuarantineStore QuarantineStore => _quarantineStore;
+
+    public BuildArtifactScanSettings GetBuildArtifactSettings() => _buildArtifactScanner.LoadSettings();
+
+    public BuildArtifactScanSettings SaveBuildArtifactSettings(BuildArtifactScanSettings settings) =>
+        _buildArtifactScanner.SaveSettings(settings);
 
     public CleanupService(
         QuarantineStore? quarantineStore = null,
@@ -57,20 +63,31 @@ public sealed class CleanupService
         Func<CleanupOfficialApiKind, CleanupRuleScanResult, CancellationToken, Task<(bool Succeeded, long ReclaimedBytes, string Message, string[] Details)>>? officialApiExecutorOverride,
         VolumeSnapshotCache? snapshotCache,
         CleanupDockerHandlers? dockerHandlers,
-        CleanupScanConcurrencyOptions? scanConcurrencyOptions = null)
+        CleanupScanConcurrencyOptions? scanConcurrencyOptions = null,
+        BuildArtifactSettingsStore? buildArtifactSettingsStore = null,
+        Func<BuildArtifactScanSettings>? buildArtifactSettingsOverride = null,
+        Func<string[]>? buildArtifactFixedDrivesOverride = null)
     {
         PathIdentityService resolvedIdentity = identity ?? new PathIdentityService();
         _quarantineStore = quarantineStore ?? new QuarantineStore(resolvedIdentity);
         _ = verifier; // 保留构造参数兼容性
         _transactionStateDirectory = transactionStateDirectory;
 
+        VolumeSnapshotCache resolvedSnapshotCache = snapshotCache ?? VolumeSnapshotCache.Shared;
         _rootResolver = new CleanupRootPathResolver(policyEnvironment);
         _scanner = new CleanupRuleScanner(
             resolvedIdentity,
-            snapshotCache ?? VolumeSnapshotCache.Shared,
+            resolvedSnapshotCache,
             policyEnvironment,
             _rootResolver,
             processRunningOverride);
+        _buildArtifactScanner = new BuildArtifactScanner(
+            resolvedIdentity,
+            resolvedSnapshotCache,
+            policyEnvironment,
+            buildArtifactSettingsStore,
+            buildArtifactSettingsOverride,
+            buildArtifactFixedDrivesOverride);
         _dockerHandlers = dockerHandlers ?? new CleanupDockerHandlers();
         _officialHandlers = new CleanupOfficialApiHandlers(
             resolvedIdentity,
@@ -100,6 +117,7 @@ public sealed class CleanupService
         var (protectedTxPaths, completedMigrations) = CleanupExclusionPolicy.LoadBuiltInRuleTransactionContext(_transactionStateDirectory);
         var rootCache = new CleanupRootResolutionCache();
         var dockerCache = new DockerScanSessionCache();
+        var buildArtifactCache = new BuildArtifactScanSessionCache();
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
         int totalRules = activeRules.Count;
@@ -108,7 +126,7 @@ public sealed class CleanupService
             rule => _rootResolver.ResolvePrimaryDriveRoot(rule, protectedTxPaths, completedMigrations, rootCache),
             (rule, stepIndex, ruleProgress, token) => ScanSingleRuleSafe(
                 rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
-                rootCache, dockerCache, runningProcesses, ruleProgress, token, "该规则只读扫描受限已跳过"),
+                rootCache, dockerCache, buildArtifactCache, runningProcesses, ruleProgress, token, "该规则只读扫描受限已跳过"),
             progress,
             detailedProgress,
             emitLiveHits: true,
@@ -157,6 +175,7 @@ public sealed class CleanupService
         var (protectedTxPaths, completedMigrations) = CleanupExclusionPolicy.LoadBuiltInRuleTransactionContext(_transactionStateDirectory);
         var rootCache = new CleanupRootResolutionCache();
         var dockerCache = new DockerScanSessionCache();
+        var buildArtifactCache = new BuildArtifactScanSessionCache();
         HashSet<string>? runningProcesses = _scanner.CaptureRunningProcessSnapshot();
 
         var updatedRules = new CleanupRuleScanResult[existingSnapshot.Rules.Length];
@@ -182,7 +201,7 @@ public sealed class CleanupService
             rule => _rootResolver.ResolvePrimaryDriveRoot(rule, protectedTxPaths, completedMigrations, rootCache),
             (rule, stepIndex, _, token) => ScanSingleRuleSafe(
                 rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalTargets,
-                rootCache, dockerCache, runningProcesses, progress: null, token, "清理后局部复核受限"),
+                rootCache, dockerCache, buildArtifactCache, runningProcesses, progress: null, token, "清理后局部复核受限"),
             progress: null,
             detailedProgress: null,
             emitLiveHits: false,
@@ -304,7 +323,8 @@ public sealed class CleanupService
         IProgress<string>? progress = null,
         CancellationToken ct = default,
         IProgress<CleanupExecutionProgress>? detailedProgress = null,
-        IReadOnlyList<string>? includeProtectedPackageRuleIds = null)
+        IReadOnlyList<string>? includeProtectedPackageRuleIds = null,
+        IReadOnlyDictionary<string, IReadOnlyCollection<string>>? selectedBuildArtifactPathsByRuleId = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(selectedRuleIds);
@@ -355,6 +375,7 @@ public sealed class CleanupService
 
         string[] affectedPaths = selectedRules
             .SelectMany(r => r.VerificationExpectations.Select(e => e.RootDirectoryPath))
+            .Concat(selectedRules.SelectMany(r => r.BuildArtifactTargets.Select(t => t.ArtifactPath)))
             .Concat(selectedRules.SelectMany(r => r.PreviewItems.Take(5).Select(p => p.FullPath)))
             .Where(p => !string.IsNullOrWhiteSpace(p) && p.Length >= 3 && p[1] == ':')
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -419,8 +440,16 @@ public sealed class CleanupService
 
                 try
                 {
+                    IReadOnlyCollection<string>? selectedArtifactPaths = null;
+                    if (rule.IsBuildArtifactRule && selectedBuildArtifactPathsByRuleId is not null)
+                    {
+                        selectedBuildArtifactPathsByRuleId.TryGetValue(rule.RuleId, out selectedArtifactPaths);
+                    }
+
                     CleanupExecutionItemResult res = rule.Channel == CleanupExecutionChannel.FileQuarantine
-                        ? await _channelAExecutor.ExecuteChannelARuleAsync(ruleScan, fileAction, protectedTxPaths, progress, detailedProgress, ruleIndex, totalRules, ct).ConfigureAwait(false)
+                        ? await _channelAExecutor.ExecuteChannelARuleAsync(
+                            ruleScan, fileAction, protectedTxPaths, progress, detailedProgress,
+                            ruleIndex, totalRules, ct, selectedArtifactPaths).ConfigureAwait(false)
                         : await _officialHandlers.ExecuteChannelBRuleAsync(ruleScan, progress, detailedProgress, ruleIndex, totalRules, ct).ConfigureAwait(false);
 
                     itemResults.Add(res);
@@ -550,6 +579,7 @@ public sealed class CleanupService
         int totalRules,
         CleanupRootResolutionCache rootCache,
         DockerScanSessionCache dockerCache,
+        BuildArtifactScanSessionCache buildArtifactCache,
         IReadOnlySet<string>? runningProcesses,
         IProgress<string>? progress,
         CancellationToken ct,
@@ -559,7 +589,7 @@ public sealed class CleanupService
         {
             return ScanSingleRule(
                 rule, protectedTxPaths, completedMigrations, scannedAt, stepIndex, totalRules,
-                rootCache, dockerCache, runningProcesses, progress, ct);
+                rootCache, dockerCache, buildArtifactCache, runningProcesses, progress, ct);
         }
         catch (OperationCanceledException)
         {
@@ -580,10 +610,16 @@ public sealed class CleanupService
         int totalRules,
         CleanupRootResolutionCache rootCache,
         DockerScanSessionCache dockerCache,
+        BuildArtifactScanSessionCache buildArtifactCache,
         IReadOnlySet<string>? runningProcesses,
         IProgress<string>? progress,
         CancellationToken ct)
     {
+        if (rule.IsBuildArtifactRule)
+        {
+            return _buildArtifactScanner.ScanRule(rule, protectedTxPaths, scannedAt, buildArtifactCache, progress, ct);
+        }
+
         string[] blockingProcesses = _scanner.DetectRunningBlockingProcesses(rule.RequiredStoppedProcesses, runningProcesses);
 
         return rule.OfficialApiKind == CleanupOfficialApiKind.None

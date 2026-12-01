@@ -829,12 +829,12 @@ internal static class Phase3CleanupCases
 
         await test("Cleanup-progress-software-grouping-and-virtualized-detail-search", async () =>
         {
-            // 1. 验证所有软件与开发者缓存规则均分配了合法分组，且覆盖 6 个业务分组
+            // 1. 验证所有软件与开发者缓存规则均分配了合法分组，且覆盖 7 个业务分组（含项目编译产物与依赖）
             var swRules = BuiltInCleanupRules.All.Where(r => r.Category == CleanupCategory.SoftwareAndDeveloperCache).ToArray();
             Require(swRules.All(r => !string.IsNullOrWhiteSpace(r.GroupId) && !string.IsNullOrWhiteSpace(r.GroupDisplayName)),
                 "Every SoftwareAndDeveloperCache rule must have GroupId and GroupDisplayName");
-            Require(swRules.Select(r => r.GroupId!).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 6,
-                "Expected 6 logical software groups");
+            Require(swRules.Select(r => r.GroupId!).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 7,
+                "Expected 7 logical software groups (including dev-build-artifacts)");
 
             // 2. 验证确定性扫描进度上报（0% -> 100%）
             var progressReports = new List<CleanupScanProgress>();
@@ -1378,7 +1378,7 @@ internal static class Phase3CleanupCases
         {
             // 1. 内嵌 JSON 清理规则加载与 4 种模板展开完整性断言
             IReadOnlyList<CleanupRuleDefinition> allCleanup = BuiltInCleanupRules.All;
-            Require(allCleanup.Count == 86, $"Expected 86 embedded cleanup rules, got {allCleanup.Count}");
+            Require(allCleanup.Count == 99, $"Expected 99 embedded cleanup rules (86 existing + 13 build artifacts), got {allCleanup.Count}");
             Require(BuiltInCleanupRules.LoadedManifestVersion == BuiltInCleanupRules.CurrentRuleVersion,
                 "Loaded manifest version must match CurrentRuleVersion");
 

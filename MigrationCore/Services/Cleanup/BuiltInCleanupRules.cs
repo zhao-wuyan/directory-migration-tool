@@ -24,6 +24,9 @@ public static class BuiltInCleanupRules
     public const string GroupDevPackagesId = "dev-packages";
     public const string GroupDevPackagesTitle = "开发者包管理器与构建缓存";
 
+    public const string GroupDevBuildArtifactsId = "dev-build-artifacts";
+    public const string GroupDevBuildArtifactsTitle = "项目编译产物与依赖（按需）";
+
     public const string GroupChatId = "chat";
     public const string GroupChatTitle = "社交与办公协同缓存";
 

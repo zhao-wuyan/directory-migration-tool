@@ -174,3 +174,11 @@ node_modules/
 # 设计预览导出产物；保留 .pen 设计源文件
 # =============================================================================
 /docs/prototype-preview/
+
+# Evolve 本地运行产物
+!/.evolve/
+/.evolve/*
+!/.evolve/openviking.json
+!/.evolve/evolution.json
+!/.evolve/skills/
+!/.evolve/agents/

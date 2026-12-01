@@ -99,7 +99,8 @@ internal static class CleanupRuleLoader
             CautionReason: caution,
             IsBrowserCacheRule: dto.IsBrowserCacheRule ?? false,
             GroupId: groupId,
-            GroupDisplayName: groupTitle);
+            GroupDisplayName: groupTitle,
+            IsBuildArtifactRule: dto.IsBuildArtifactRule ?? false);
     }
 
     private static (string? GroupId, string? GroupTitle) ResolveGroup(string? rawGroupId, IReadOnlyDictionary<string, string> groups)
@@ -305,6 +306,21 @@ internal static class CleanupRuleLoader
             throw new InvalidOperationException($"Browser rule '{rule.RuleId}' must enable IsBrowserCacheRule protection.");
         }
 
+        if (rule.IsBuildArtifactRule)
+        {
+            if (rule.Tier != CleanupRecommendationTier.OnDemand || rule.Channel != CleanupExecutionChannel.FileQuarantine)
+            {
+                throw new InvalidOperationException(
+                    $"Build artifact rule '{rule.RuleId}' must be OnDemand + FileQuarantine.");
+            }
+
+            if (!BuildArtifactCatalog.MatchersByRuleId.ContainsKey(rule.RuleId))
+            {
+                throw new InvalidOperationException(
+                    $"Build artifact rule '{rule.RuleId}' is not registered in BuildArtifactCatalog.");
+            }
+        }
+
         if (rule.Tier == CleanupRecommendationTier.Caution && rule.CautionReason is null)
         {
             throw new InvalidOperationException($"Caution tier rule '{rule.RuleId}' must define CautionReason.");
@@ -361,6 +377,7 @@ internal static class CleanupRuleLoader
         public bool? ForceSameVolumeQuarantineOnly { get; set; }
         public CleanupCautionReasonDto? CautionReason { get; set; }
         public bool? IsBrowserCacheRule { get; set; }
+        public bool? IsBuildArtifactRule { get; set; }
     }
 
     private sealed class CleanupPathRuleSpecDto

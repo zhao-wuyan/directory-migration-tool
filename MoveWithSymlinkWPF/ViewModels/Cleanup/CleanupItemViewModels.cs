@@ -32,6 +32,7 @@ public partial class CleanupCategoryNavItem : ObservableObject
     public string Title { get; }
     public string IconKey { get; }
     public bool IsCautionCategory => Category == CleanupCategory.CautionItems;
+    public bool ShowBuildArtifactSettingsAction => Category == CleanupCategory.SoftwareAndDeveloperCache;
 
     [ObservableProperty]
     private string _subtitle = "等待扫描…";
@@ -93,24 +94,66 @@ public partial class CleanupRuleItemViewModel : ObservableObject
     public bool HasCautionReason => Rule.CautionReason is not null;
     public bool HasBlockingProcesses => EffectiveScanResult.HasBlockingProcesses;
     public bool IsAvailable => EffectiveScanResult.IsAvailable;
-    public bool CanCheck => EffectiveScanResult.CanSelect;
+    public bool IsBuildArtifactRule => Rule.IsBuildArtifactRule;
+    public ObservableCollection<BuildArtifactProjectRowViewModel> BuildArtifactProjectRows { get; } = [];
+    public bool HasBuildArtifactProjects => BuildArtifactProjectRows.Count > 0;
+    public int SelectedBuildArtifactProjectCount => BuildArtifactProjectRows.Count(p => p.IsSelected);
+    public long SelectedBuildArtifactBytes => BuildArtifactProjectRows.Where(p => p.IsSelected).Sum(p => p.SizeBytes);
+
+    public bool CanCheck => IsBuildArtifactRule
+        ? (IsAvailable && !HasBlockingProcesses && SelectedBuildArtifactProjectCount > 0)
+        : EffectiveScanResult.CanSelect;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCheckNow))]
     private bool _isSelectionLocked;
 
     public bool CanCheckNow => CanCheck && !IsSelectionLocked;
-    public long TotalBytes => EffectiveScanResult.TotalBytes;
-    public int MatchedCount => EffectiveScanResult.MatchedCount;
+    public long TotalBytes => IsBuildArtifactRule ? SelectedBuildArtifactBytes : EffectiveScanResult.TotalBytes;
+    public int MatchedCount => IsBuildArtifactRule ? SelectedBuildArtifactProjectCount : EffectiveScanResult.MatchedCount;
 
-    public bool HasReclaimableContent => IsAvailable || TotalBytes > 0 || MatchedCount > 0;
+    public bool HasReclaimableContent => IsBuildArtifactRule
+        ? HasBuildArtifactProjects
+        : (IsAvailable || TotalBytes > 0 || MatchedCount > 0);
     public double CardOpacity => HasReclaimableContent ? 1.0 : 0.65;
 
-    public string SizeText => TotalBytes > 0
-        ? FileStatsService.FormatBytes(TotalBytes)
-        : (Channel == CleanupExecutionChannel.OfficialSystemApi && IsAvailable
-            ? (MatchedCount > 0 ? $"{MatchedCount} 项" : "官方接口")
-            : (MatchedCount > 0 ? "0 B" : "无缓存"));
+    public string SizeText => IsBuildArtifactRule
+        ? (TotalBytes > 0
+            ? FileStatsService.FormatBytes(TotalBytes)
+            : (HasBuildArtifactProjects ? "活跃跳过" : "未发现"))
+        : (TotalBytes > 0
+            ? FileStatsService.FormatBytes(TotalBytes)
+            : (Channel == CleanupExecutionChannel.OfficialSystemApi && IsAvailable
+                ? (MatchedCount > 0 ? $"{MatchedCount} 项" : "官方接口")
+                : (MatchedCount > 0 ? "0 B" : "无缓存")));
+
+    public string BuildArtifactSelectionSummary
+    {
+        get
+        {
+            if (!IsBuildArtifactRule) return string.Empty;
+            int total = BuildArtifactProjectRows.Count;
+            int selected = SelectedBuildArtifactProjectCount;
+            int activeCount = EffectiveScanResult.ActiveProtectedProjectCount;
+            string activeNote = activeCount > 0 ? $" · {activeCount} 个活跃项目" : string.Empty;
+            return $"已选 {selected} / {total} 个项目（{FileStatsService.FormatBytes(SelectedBuildArtifactBytes)}{activeNote}）";
+        }
+    }
+
+    public string BuildArtifactProtectionHintText
+    {
+        get
+        {
+            if (!IsBuildArtifactRule) return string.Empty;
+            int days = EffectiveScanResult.ActiveProjectProtectionDays;
+            int rootCount = EffectiveScanResult.ScannedWorkspaceRoots.Length;
+            string daysText = days > 0 ? $"近 {days} 天活跃项目默认跳过" : "未启用活跃项目过滤";
+            string nonNtfsNote = EffectiveScanResult.SkippedNonNtfsDrives.Length > 0
+                ? $" · 已跳过 {string.Join("/", EffectiveScanResult.SkippedNonNtfsDrives)}"
+                : string.Empty;
+            return $"{daysText} · 已检查 {rootCount} 处代码区域{nonNtfsNote}";
+        }
+    }
 
     public string TierBadgeText => Tier switch
     {
@@ -276,10 +319,20 @@ public partial class CleanupRuleItemViewModel : ObservableObject
             drives.Add(char.ToUpperInvariant(normalized[0]) + ":");
         }
     }
-    public long GetBytesForDrive(string? driveLabel) =>
-        string.IsNullOrWhiteSpace(driveLabel)
+    public long GetBytesForDrive(string? driveLabel)
+    {
+        if (IsBuildArtifactRule)
+        {
+            if (string.IsNullOrWhiteSpace(driveLabel)) return TotalBytes;
+            return BuildArtifactProjectRows
+                .Where(p => p.IsSelected && p.ArtifactPath.StartsWith(driveLabel, StringComparison.OrdinalIgnoreCase))
+                .Sum(p => p.SizeBytes);
+        }
+
+        return string.IsNullOrWhiteSpace(driveLabel)
             ? TotalBytes
             : BytesByDrive.GetValueOrDefault(driveLabel);
+    }
     public bool HasDriveBadge => AffectedDrives.Length > 0 && HasReclaimableContent;
     public bool HasNonSystemDrive
     {
@@ -299,7 +352,66 @@ public partial class CleanupRuleItemViewModel : ObservableObject
         ScanResult = scanResult;
         _effectiveScanResult = scanResult;
         _selectionChangedCallback = selectionChangedCallback;
+        RebuildBuildArtifactProjectRows();
         RebuildPreviewRows();
+    }
+
+    public string[] GetSelectedBuildArtifactPaths() =>
+        BuildArtifactProjectRows
+            .Where(p => p.IsSelected)
+            .Select(p => p.ArtifactPath)
+            .ToArray();
+
+    public void SelectInactiveBuildArtifactsOnly() =>
+        ApplyBuildArtifactSelection(p => !p.IsActiveProtected);
+
+    public void SelectAllBuildArtifacts() =>
+        ApplyBuildArtifactSelection(_ => true);
+
+    public void ClearBuildArtifactSelections() =>
+        ApplyBuildArtifactSelection(_ => false);
+
+    private void ApplyBuildArtifactSelection(Func<BuildArtifactProjectRowViewModel, bool> predicate)
+    {
+        if (!IsBuildArtifactRule || IsSelectionLocked || BuildArtifactProjectRows.Count == 0) return;
+
+        foreach (BuildArtifactProjectRowViewModel row in BuildArtifactProjectRows)
+        {
+            row.SetSelectedSilent(predicate(row));
+        }
+
+        HandleBuildArtifactProjectSelectionChanged();
+    }
+
+    private void RebuildBuildArtifactProjectRows()
+    {
+        BuildArtifactProjectRows.Clear();
+        if (!IsBuildArtifactRule) return;
+
+        foreach (BuildArtifactDirectoryTarget target in EffectiveScanResult.BuildArtifactTargets)
+        {
+            BuildArtifactProjectRows.Add(new BuildArtifactProjectRowViewModel(target, HandleBuildArtifactProjectSelectionChanged));
+        }
+    }
+
+    private void HandleBuildArtifactProjectSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedBuildArtifactProjectCount));
+        OnPropertyChanged(nameof(SelectedBuildArtifactBytes));
+        OnPropertyChanged(nameof(BuildArtifactSelectionSummary));
+        OnPropertyChanged(nameof(TotalBytes));
+        OnPropertyChanged(nameof(MatchedCount));
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(CanCheck));
+        OnPropertyChanged(nameof(CanCheckNow));
+
+        if (!IsSelectionLocked && IsChecked && SelectedBuildArtifactProjectCount == 0)
+        {
+            IsChecked = false;
+            return;
+        }
+
+        _selectionChangedCallback();
     }
 
     /// <summary>
@@ -334,7 +446,9 @@ public partial class CleanupRuleItemViewModel : ObservableObject
         {
             expectationTotal += exp.ExpectedFiles.Count;
         }
-        TotalDetailItemCount = expectationTotal > 0 ? expectationTotal : EffectiveScanResult.PreviewItems.Length;
+        TotalDetailItemCount = IsBuildArtifactRule
+            ? EffectiveScanResult.BuildArtifactTargets.Length
+            : (expectationTotal > 0 ? expectationTotal : EffectiveScanResult.PreviewItems.Length);
 
         var protectedPaths = new HashSet<string>(
             ScanResult.ProtectedPackageExpectations.SelectMany(e => e.ExpectedFiles).Select(f => f.FullPath),
@@ -387,6 +501,64 @@ public partial class CleanupRuleItemViewModel : ObservableObject
         {
             OnPropertyChanged(propertyName);
         }
+    }
+}
+
+/// <summary>
+/// 单个项目编译产物目录的可勾选行模型（用于右侧详情单项目逐个勾选/取消与定位）。
+/// </summary>
+public partial class BuildArtifactProjectRowViewModel : ObservableObject
+{
+    private readonly Action _onSelectionChanged;
+
+    public BuildArtifactDirectoryTarget Target { get; }
+    public string DisplayLabel => Target.DisplayLabel;
+    public string ArtifactPath => Target.ArtifactPath;
+    public string ProjectRootPath => Target.ProjectRootPath;
+    public string MatchedAnchor => Target.MatchedAnchor;
+    public long SizeBytes => Target.SizeBytes;
+    public int FileCount => Target.FileCount;
+    public int InactiveDays => Target.InactiveDays;
+    public bool IsActiveProtected => Target.IsActiveProtected;
+
+    public string SizeText => FileStatsService.FormatBytes(Target.SizeBytes);
+
+    public string AgeBadgeText => Target.IsActiveProtected
+        ? (Target.InactiveDays == 0 ? "活跃保护 · 今天" : $"活跃保护 · {Target.InactiveDays}天")
+        : (Target.InactiveDays >= 365 ? "1年以上未改" : $"{Target.InactiveDays}天未改");
+
+    public string AgeBadgeBg => Target.IsActiveProtected ? "#FFFBEB" : "#F1F5F9";
+    public string AgeBadgeBorder => Target.IsActiveProtected ? "#FDE68A" : "#E2E8F0";
+    public string AgeBadgeFg => Target.IsActiveProtected ? "#B45309" : "#475569";
+
+    public string ToolTipText => Target.IsActiveProtected
+        ? $"{Target.ArtifactPath}\n锚点：{Target.MatchedAnchor} · {Target.FileCount:N0} 个文件 · {Target.ActiveProtectionReason}"
+        : $"{Target.ArtifactPath}\n锚点：{Target.MatchedAnchor} · {Target.FileCount:N0} 个文件 · {Target.InactiveDays} 天未修改";
+
+    private bool _isSelected;
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (SetProperty(ref _isSelected, value))
+            {
+                _onSelectionChanged();
+            }
+        }
+    }
+
+    public BuildArtifactProjectRowViewModel(BuildArtifactDirectoryTarget target, Action onSelectionChanged)
+    {
+        Target = target;
+        _onSelectionChanged = onSelectionChanged;
+        _isSelected = !target.IsActiveProtected;
+    }
+
+    internal void SetSelectedSilent(bool value)
+    {
+        SetProperty(ref _isSelected, value, nameof(IsSelected));
     }
 }
 

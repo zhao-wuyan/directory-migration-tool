@@ -403,6 +403,10 @@ public partial class CleanupViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedRule))]
     [NotifyPropertyChangedFor(nameof(SelectedRuleIsCaution))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleIsBuildArtifact))]
+    [NotifyPropertyChangedFor(nameof(SelectedRuleHasBuildArtifactProjects))]
+    [NotifyPropertyChangedFor(nameof(ShowSelectedRuleRegularPreviewList))]
+    [NotifyPropertyChangedFor(nameof(ShowSelectedRuleEmptyPreviewHint))]
     [NotifyPropertyChangedFor(nameof(DetailHeaderTitle))]
     [NotifyPropertyChangedFor(nameof(HasSelectedPreviewItems))]
     [NotifyPropertyChangedFor(nameof(SelectedRuleHasProtectedPackages))]
@@ -415,8 +419,13 @@ public partial class CleanupViewModel : ObservableObject
 
     public bool HasSelectedRule => SelectedRule is not null;
     public bool SelectedRuleIsCaution => SelectedRule?.IsCaution == true && SelectedRule.HasCautionReason;
+    public bool SelectedRuleIsBuildArtifact => SelectedRule?.IsBuildArtifactRule == true;
+    public bool SelectedRuleHasBuildArtifactProjects => SelectedRuleIsBuildArtifact && SelectedRule!.HasBuildArtifactProjects;
+    public bool ShowSelectedRuleRegularPreviewList => HasSelectedPreviewItems && !SelectedRuleIsBuildArtifact;
+    public bool ShowSelectedRuleEmptyPreviewHint => HasSelectedRule
+        && (SelectedRuleIsBuildArtifact ? !SelectedRuleHasBuildArtifactProjects : !HasSelectedPreviewItems);
     public string DetailHeaderTitle => HasSelectedRule
-        ? (SelectedRuleIsCaution ? "谨慎项风险说明与明细" : "清理项安全说明与明细")
+        ? (SelectedRuleIsCaution ? "谨慎项风险说明与明细" : (SelectedRuleIsBuildArtifact ? "项目编译产物说明与单选" : "清理项安全说明与明细"))
         : "安全机制与全盘空间概览";
     public bool HasSelectedPreviewItems => SelectedRule is { PreviewRows.Count: > 0 };
 
@@ -766,13 +775,86 @@ public partial class CleanupViewModel : ObservableObject
     {
         if (SelectedRule is null || !SelectedRule.HasAnyDetailItems) return;
 
-        var win = new CleanupDetailListWindow(SelectedRule.EffectiveScanResult);
+        var win = new CleanupDetailListWindow(
+            SelectedRule.EffectiveScanResult,
+            SelectedRule.IsBuildArtifactRule ? SelectedRule : null);
         if (Application.Current?.MainWindow is { IsVisible: true } owner)
         {
             win.Owner = owner;
             win.Icon = owner.Icon;
         }
         win.ShowDialog();
+    }
+
+    [RelayCommand]
+    private async Task OpenBuildArtifactSettingsAsync()
+    {
+        if (IsBusy) return;
+
+        BuildArtifactScanSettings current = _cleanupService.GetBuildArtifactSettings();
+        var win = new BuildArtifactSettingsWindow(current, HasScanSnapshot);
+        if (Application.Current?.MainWindow is { IsVisible: true } owner)
+        {
+            win.Owner = owner;
+            win.Icon = owner.Icon;
+        }
+
+        if (win.ShowDialog() != true || win.ResultSettings is null)
+        {
+            return;
+        }
+
+        _cleanupService.SaveBuildArtifactSettings(win.ResultSettings);
+        StatusMessage = "已保存项目编译产物扫描设置。";
+
+        if (HasScanSnapshot)
+        {
+            await RescanBuildArtifactRulesOnlyAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectInactiveBuildArtifactsOnly()
+    {
+        if (SelectedRule is { IsBuildArtifactRule: true } rule && !IsExecuting)
+        {
+            rule.SelectInactiveBuildArtifactsOnly();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectAllBuildArtifacts()
+    {
+        if (SelectedRule is { IsBuildArtifactRule: true } rule && !IsExecuting)
+        {
+            rule.SelectAllBuildArtifacts();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearBuildArtifactSelections()
+    {
+        if (SelectedRule is { IsBuildArtifactRule: true } rule && !IsExecuting)
+        {
+            rule.ClearBuildArtifactSelections();
+        }
+    }
+
+    [RelayCommand]
+    private void LocateBuildArtifactFolder(BuildArtifactProjectRowViewModel? row)
+    {
+        if (row is null || string.IsNullOrWhiteSpace(row.ArtifactPath)) return;
+        try
+        {
+            string target = Directory.Exists(row.ArtifactPath)
+                ? row.ArtifactPath
+                : row.ProjectRootPath;
+            if (!Directory.Exists(target)) return;
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+        }
     }
 
     [RelayCommand]
