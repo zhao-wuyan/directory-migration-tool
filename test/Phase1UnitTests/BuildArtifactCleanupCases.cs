@@ -113,6 +113,14 @@ internal static class BuildArtifactCleanupCases
                 // 14. Excluded workspace -> MUST BE REJECTED
                 CreateProjectWithArtifact(excludedWs, "pom.xml", "target", oldUtc);
 
+                // 15. Package caches / global stores / runtime installs -> MUST ALL BE REJECTED
+                string bunCacheEntry = Path.Combine(ws, "node_cache", "@protobufjs", "aspromise@1.1.2@@192.168.3.204@@@1");
+                CreateProjectWithArtifact(bunCacheEntry, "package.json", "dist", oldUtc);
+                CreateProjectWithArtifact(Path.Combine(ws, "node_global", "some-cli"), "package.json", "node_modules", oldUtc);
+                string fakeNodeRuntime = Path.Combine(ws, "custom-node-rt");
+                CreateProjectWithArtifact(fakeNodeRuntime, "package.json", "dist", oldUtc);
+                WriteFileWithTimestamp(Path.Combine(fakeNodeRuntime, "node.exe"), "MZ", oldUtc);
+
                 CleanupService svc = CreateHermeticCleanupService(
                     tempRoot,
                     new BuildArtifactScanSettings
@@ -160,8 +168,11 @@ internal static class BuildArtifactCleanupCases
                     .SelectMany(r => r.BuildArtifactTargets)
                     .Any(t => t.ProjectRootPath.Contains("not-a-project", StringComparison.OrdinalIgnoreCase)
                            || t.ProjectRootPath.Contains("weird-maven", StringComparison.OrdinalIgnoreCase)
-                           || t.ProjectRootPath.Contains("ignored-project", StringComparison.OrdinalIgnoreCase));
-                Require(!anyFalsePositive, "False positives or excluded roots must never appear in discovered targets");
+                           || t.ProjectRootPath.Contains("ignored-project", StringComparison.OrdinalIgnoreCase)
+                           || t.ProjectRootPath.Contains("node_cache", StringComparison.OrdinalIgnoreCase)
+                           || t.ProjectRootPath.Contains("node_global", StringComparison.OrdinalIgnoreCase)
+                           || t.ProjectRootPath.Contains("custom-node-rt", StringComparison.OrdinalIgnoreCase));
+                Require(!anyFalsePositive, "False positives, package caches, runtime installs, or excluded roots must never appear in discovered targets");
             }
             finally
             {

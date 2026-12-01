@@ -198,6 +198,7 @@ internal sealed class BuildArtifactScanner
     {
         BuildArtifactScanSettings settings = LoadSettings();
         SafetyPolicyEnvironment effectiveEnv = _policyEnvironment ?? SafetyPolicyEnvironment.CreateDefault();
+        string[] dynamicStoreRoots = CollectDynamicPackageStoreAndSdkRoots();
         var targetsByRule = new Dictionary<string, List<BuildArtifactDirectoryTarget>>(StringComparer.OrdinalIgnoreCase);
         var seenArtifactPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var scannedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -228,6 +229,7 @@ internal sealed class BuildArtifactScanner
                 snap!,
                 settings,
                 protectedTxPaths,
+                dynamicStoreRoots,
                 effectiveEnv,
                 scannedAt,
                 targetsByRule,
@@ -244,6 +246,7 @@ internal sealed class BuildArtifactScanner
             mftCoveredDrives,
             settings,
             protectedTxPaths,
+            dynamicStoreRoots,
             effectiveEnv,
             ct);
 
@@ -259,6 +262,7 @@ internal sealed class BuildArtifactScanner
                 maxDepth,
                 settings,
                 protectedTxPaths,
+                dynamicStoreRoots,
                 effectiveEnv,
                 scannedAt,
                 targetsByRule,
@@ -322,6 +326,7 @@ internal sealed class BuildArtifactScanner
         ScanSnapshot snapshot,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
@@ -358,6 +363,7 @@ internal sealed class BuildArtifactScanner
                 maxDepth,
                 settings,
                 protectedTxPaths,
+                dynamicStoreRoots,
                 effectiveEnv,
                 scannedAt,
                 targetsByRule,
@@ -372,6 +378,7 @@ internal sealed class BuildArtifactScanner
         int maxDepth,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
@@ -391,7 +398,7 @@ internal sealed class BuildArtifactScanner
             if (children.Length == 0) continue;
 
             string projectPath = snapshot.GetFullPath(nodeId);
-            if (IsPathExcludedByUserOrPolicy(projectPath, settings, protectedTxPaths, effectiveEnv))
+            if (IsPathExcludedByUserOrPolicy(projectPath, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv))
             {
                 continue;
             }
@@ -399,6 +406,12 @@ internal sealed class BuildArtifactScanner
             var childFiles = new List<(int Id, string Name)>();
             var childDirs = new List<(int Id, string Name)>();
             ClassifyMftChildren(snapshot, children, childFiles, childDirs);
+
+            // 若当前目录含语言运行时可执行文件（如 node.exe / python.exe），直接跳过整棵运行时安装树
+            if (childFiles.Any(f => BuildArtifactCatalog.RuntimeExecutableMarkerFileNames.Contains(f.Name)))
+            {
+                continue;
+            }
 
             var matchedChildDirIds = new HashSet<int>();
             bool hasAnyAnchor = HasAnyProjectAnchorInLists(childFiles, childDirs);
@@ -411,6 +424,7 @@ internal sealed class BuildArtifactScanner
                     childDirs,
                     settings,
                     protectedTxPaths,
+                    dynamicStoreRoots,
                     effectiveEnv,
                     scannedAt,
                     targetsByRule,
@@ -463,6 +477,7 @@ internal sealed class BuildArtifactScanner
         List<(int Id, string Name)> childDirs,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
@@ -483,7 +498,7 @@ internal sealed class BuildArtifactScanner
 
                 string artifactPath = snapshot.GetFullPath(artifactNodeId);
                 if (seenArtifactPaths.Contains(artifactPath)) continue;
-                if (IsPathExcludedByUserOrPolicy(artifactPath, settings, protectedTxPaths, effectiveEnv)) continue;
+                if (IsPathExcludedByUserOrPolicy(artifactPath, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv)) continue;
                 if (MftDirHasChildNamed(snapshot, artifactNodeId, ".git", isDirectory: true)) continue;
                 if (!MftDirSatisfiesInnerAnchor(snapshot, spec, artifactFolderName, artifactNodeId)) continue;
 
@@ -586,6 +601,7 @@ internal sealed class BuildArtifactScanner
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         CancellationToken ct)
     {
@@ -595,7 +611,7 @@ internal sealed class BuildArtifactScanner
         foreach (string customRoot in settings.CustomWorkspaceRoots)
         {
             ct.ThrowIfCancellationRequested();
-            if (!TryValidateCandidateRoot(customRoot, mftCoveredDrives, settings, protectedTxPaths, effectiveEnv, out string? norm))
+            if (!TryValidateCandidateRoot(customRoot, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
             {
                 continue;
             }
@@ -605,8 +621,8 @@ internal sealed class BuildArtifactScanner
 
         if (settings.EnableSmartDiscovery)
         {
-            CollectCommonUserProfileRoots(rawCandidates, mftCoveredDrives, settings, protectedTxPaths, effectiveEnv, ct);
-            CollectFixedDriveSmartRoots(rawCandidates, fixedDriveRoots, mftCoveredDrives, settings, protectedTxPaths, effectiveEnv, ct);
+            CollectCommonUserProfileRoots(rawCandidates, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, ct);
+            CollectFixedDriveSmartRoots(rawCandidates, fixedDriveRoots, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, ct);
         }
 
         return DeduplicateRoots(rawCandidates);
@@ -617,6 +633,7 @@ internal sealed class BuildArtifactScanner
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         CancellationToken ct)
     {
@@ -627,7 +644,7 @@ internal sealed class BuildArtifactScanner
         {
             ct.ThrowIfCancellationRequested();
             string full = Path.Combine(userProfile, rel);
-            if (TryValidateCandidateRoot(full, mftCoveredDrives, settings, protectedTxPaths, effectiveEnv, out string? norm))
+            if (TryValidateCandidateRoot(full, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
             {
                 candidates.Add((norm!, KnownWorkspaceMaxDepth));
             }
@@ -640,6 +657,7 @@ internal sealed class BuildArtifactScanner
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         CancellationToken ct)
     {
@@ -655,8 +673,9 @@ internal sealed class BuildArtifactScanner
                 if (string.IsNullOrWhiteSpace(dirName)) continue;
                 if (dirName.Equals("Users", StringComparison.OrdinalIgnoreCase)) continue;
                 if (BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(dirName)) continue;
+                if (BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(dirName)) continue;
 
-                if (!TryValidateCandidateRoot(topDir, mftCoveredDrives, settings, protectedTxPaths, effectiveEnv, out string? norm))
+                if (!TryValidateCandidateRoot(topDir, mftCoveredDrives, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv, out string? norm))
                 {
                     continue;
                 }
@@ -701,7 +720,8 @@ internal sealed class BuildArtifactScanner
             {
                 string name = Path.GetFileName(sub);
                 if (BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(name)
-                    || BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name))
+                    || BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name)
+                    || BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(name))
                 {
                     continue;
                 }
@@ -761,6 +781,7 @@ internal sealed class BuildArtifactScanner
         int maxDepth,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
@@ -778,9 +799,15 @@ internal sealed class BuildArtifactScanner
             visited++;
 
             if (depth > maxDepth) continue;
-            if (IsPathExcludedByUserOrPolicy(currentDir, settings, protectedTxPaths, effectiveEnv)) continue;
+            if (IsPathExcludedByUserOrPolicy(currentDir, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv)) continue;
 
             if (!TryListDirectFsChildren(currentDir, out List<FsDirectChild> childFiles, out List<FsDirectChild> childDirs))
+            {
+                continue;
+            }
+
+            // 若目录直接包含运行时可执行文件（如 node.exe / python.exe），直接跳过整棵运行时安装树
+            if (childFiles.Any(f => BuildArtifactCatalog.RuntimeExecutableMarkerFileNames.Contains(f.Name)))
             {
                 continue;
             }
@@ -794,6 +821,7 @@ internal sealed class BuildArtifactScanner
                     childDirs,
                     settings,
                     protectedTxPaths,
+                    dynamicStoreRoots,
                     effectiveEnv,
                     scannedAt,
                     targetsByRule,
@@ -819,6 +847,7 @@ internal sealed class BuildArtifactScanner
         List<FsDirectChild> childDirs,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         DateTimeOffset scannedAt,
         Dictionary<string, List<BuildArtifactDirectoryTarget>> targetsByRule,
@@ -839,7 +868,7 @@ internal sealed class BuildArtifactScanner
                 ct.ThrowIfCancellationRequested();
                 if (seenArtifactPaths.Count >= MaxArtifactsPerSession) return;
                 if (seenArtifactPaths.Contains(artifactPath)) continue;
-                if (IsPathExcludedByUserOrPolicy(artifactPath, settings, protectedTxPaths, effectiveEnv)) continue;
+                if (IsPathExcludedByUserOrPolicy(artifactPath, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv)) continue;
                 if (Directory.Exists(Path.Combine(SafeFileOperations.ToExtendedPath(artifactPath), ".git"))) continue;
                 if (!FsDirSatisfiesInnerAnchor(spec, artifactFolderName, artifactPath)) continue;
 
@@ -1108,6 +1137,7 @@ internal sealed class BuildArtifactScanner
         HashSet<string> mftCoveredDrives,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv,
         out string? normalized)
     {
@@ -1128,7 +1158,7 @@ internal sealed class BuildArtifactScanner
             FileAttributes attrs = File.GetAttributes(ext);
             if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0) return false;
 
-            if (IsPathExcludedByUserOrPolicy(norm, settings, protectedTxPaths, effectiveEnv)) return false;
+            if (IsPathExcludedByUserOrPolicy(norm, settings, protectedTxPaths, dynamicStoreRoots, effectiveEnv)) return false;
 
             normalized = norm;
             return true;
@@ -1163,8 +1193,22 @@ internal sealed class BuildArtifactScanner
         string path,
         BuildArtifactScanSettings settings,
         IReadOnlyList<string> protectedTxPaths,
+        IReadOnlyList<string> dynamicStoreRoots,
         SafetyPolicyEnvironment effectiveEnv)
     {
+        if (BuildArtifactCatalog.HasPackageStoreOrRuntimeSegment(path))
+        {
+            return true;
+        }
+
+        foreach (string storeRoot in dynamicStoreRoots)
+        {
+            if (PathIdentityService.IsWithin(path, storeRoot))
+            {
+                return true;
+            }
+        }
+
         foreach (string excluded in settings.ExcludedWorkspaceRoots)
         {
             if (PathIdentityService.IsWithin(path, excluded))
@@ -1192,11 +1236,84 @@ internal sealed class BuildArtifactScanner
         return false;
     }
 
+    /// <summary>
+    /// 收集本机已配置的包管理器缓存、全局依赖 prefix 与 SDK 根目录（.npmrc + 常见环境变量），
+    /// 确保编译产物扫描器绝不进入这些工具缓存目录误清已解包依赖内部的 dist/build。
+    /// </summary>
+    private static string[] CollectDynamicPackageStoreAndSdkRoots()
+    {
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAddRoot(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            foreach (string part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string trimmed = part.Trim().Trim('"', '\'');
+                if (trimmed.Length < 4 || trimmed[1] != ':') continue;
+                try
+                {
+                    string norm = PathIdentityService.Normalize(trimmed);
+                    if (norm.Length > 3) roots.Add(norm);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        string[] envNames =
+        [
+            "NPM_CONFIG_CACHE", "npm_config_cache", "NPM_CONFIG_PREFIX", "npm_config_prefix",
+            "YARN_CACHE_FOLDER", "PNPM_HOME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR",
+            "PIP_CACHE_DIR", "UV_CACHE_DIR", "CONDA_PKGS_DIRS",
+            "GRADLE_USER_HOME", "MAVEN_HOME", "M2_HOME", "JAVA_HOME",
+            "CARGO_HOME", "RUSTUP_HOME", "GOCACHE", "GOMODCACHE", "GOPATH", "GOROOT",
+            "NUGET_PACKAGES", "COMPOSER_CACHE_DIR", "ANDROID_HOME", "ANDROID_SDK_ROOT"
+        ];
+        foreach (string envName in envNames)
+        {
+            TryAddRoot(Environment.GetEnvironmentVariable(envName));
+        }
+
+        // 读取 ~/.npmrc 中的 cache= 与 prefix=
+        string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            string npmrcPath = Path.Combine(userProfile, ".npmrc");
+            if (File.Exists(npmrcPath))
+            {
+                try
+                {
+                    foreach (string line in File.ReadLines(npmrcPath))
+                    {
+                        string trimmed = line.Trim();
+                        if (trimmed.StartsWith('#') || trimmed.StartsWith(';')) continue;
+                        int eq = trimmed.IndexOf('=');
+                        if (eq <= 0) continue;
+                        string key = trimmed[..eq].Trim();
+                        if (key.Equals("cache", StringComparison.OrdinalIgnoreCase)
+                            || key.Equals("prefix", StringComparison.OrdinalIgnoreCase))
+                        {
+                            TryAddRoot(trimmed[(eq + 1)..]);
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        return roots.ToArray();
+    }
+
     private static bool IsForbiddenOrPrunedDirectoryName(string name, int depth)
     {
         if (string.IsNullOrWhiteSpace(name)) return true;
         if (depth <= 1 && BuildArtifactCatalog.ForbiddenTraversalRootNames.Contains(name)) return true;
         if (BuildArtifactCatalog.PrunedInternalDirectoryNames.Contains(name)) return true;
+        if (BuildArtifactCatalog.IsPackageStoreOrRuntimeDirectoryName(name)) return true;
         return false;
     }
 

@@ -359,6 +359,99 @@ public static class BuildArtifactCatalog
         QuarantineStore.QuarantineFolderName
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 常见包管理器缓存、全局依赖安装目录与语言运行时/SDK 安装目录名（严禁被编译产物扫描器当作源码项目遍历）。
+    /// 例如 D:\Java_Programs\nodejs\node_cache 内含 Bun/npm 解包后的 package.json + dist，若误清 dist 会破坏缓存完整性。
+    /// </summary>
+    public static FrozenSet<string> PrunedRuntimeAndPackageStoreNames { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "node_cache",
+        "node_global",
+        "npm-cache",
+        "npm_cache",
+        "_cacache",
+        "_npx",
+        "pnpm-store",
+        ".pnpm-store",
+        "pnpm",
+        "yarn-cache",
+        "bun-cache",
+        ".bun",
+        ".npm",
+        ".m2",
+        ".cargo",
+        ".rustup",
+        ".nuget",
+        ".conda",
+        ".pip",
+        ".uv",
+        "site-packages",
+        "dist-packages",
+        "miniconda3",
+        "anaconda3",
+        "nvm",
+        "fnm",
+        "volta",
+        "scoop",
+        "chocolatey",
+        "vcpkg",
+        "nodejs",
+        "jdk",
+        "jre",
+        "android-sdk",
+        "flutter_sdk",
+        "msys64",
+        "mingw64",
+        "cygwin64"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 若目录内直接包含这些运行时/工具链可执行文件，说明是语言运行时或 SDK 安装目录，绝非用户源码项目。
+    /// </summary>
+    public static FrozenSet<string> RuntimeExecutableMarkerFileNames { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "node.exe",
+        "npm.cmd",
+        "bun.exe",
+        "python.exe",
+        "conda.exe",
+        "rustup.exe",
+        "cargo.exe",
+        "dotnet.exe",
+        "javac.exe",
+        "go.exe",
+        "php.exe"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 判断单个目录名是否属于包管理器缓存、解包仓库（如 Bun 的 pkg@1.0.0@@@1）或语言运行时目录。
+    /// </summary>
+    public static bool IsPackageStoreOrRuntimeDirectoryName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (PrunedRuntimeAndPackageStoreNames.Contains(name)) return true;
+        if (name.Contains("@@@", StringComparison.Ordinal) || name.Contains("@@", StringComparison.Ordinal)) return true;
+        if (name.EndsWith(".dist-info", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 判断完整路径是否位于任意包管理器缓存/运行时特征目录段之下。
+    /// </summary>
+    public static bool HasPackageStoreOrRuntimeSegment(string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return false;
+        string[] segments = fullPath.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 1; i < segments.Length; i++)
+        {
+            if (IsPackageStoreOrRuntimeDirectoryName(segments[i]))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static bool IsProjectMarkerEntryName(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
@@ -423,8 +516,9 @@ public static class BuildArtifactCatalog
             return false;
         }
 
-        // 额外护栏：绝不允许产物目录内部直接包含 .git 版本库
-        if (Directory.Exists(Path.Combine(artifactDirExt, ".git")))
+        // 额外护栏：绝不允许命中包缓存/全局依赖/运行时目录，也绝不允许产物目录内部直接包含 .git 版本库
+        if (HasPackageStoreOrRuntimeSegment(target.ArtifactPath)
+            || Directory.Exists(Path.Combine(artifactDirExt, ".git")))
         {
             return false;
         }
